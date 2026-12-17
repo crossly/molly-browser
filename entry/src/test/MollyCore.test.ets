@@ -1,0 +1,167 @@
+import { describe, beforeEach, afterEach, it, expect } from '@ohos/hypium';
+import { BrowserTab, RenderModeSetting, SearchEngineId } from '../main/ets/model/BrowserTypes';
+import { UrlHelper } from '../main/ets/engine/UrlHelper';
+import { UserAgentManager } from '../main/ets/engine/UserAgentManager';
+import { AppVersion } from '../main/ets/model/AppVersion';
+import { PerformanceMonitor } from '../main/ets/engine/PerformanceMonitor';
+
+export default function mollyCoreTest(): void {
+  describe('UrlHelperTest', () => {
+    it('resolvesExplicitUrlsAndDomains', 0, () => {
+      expect(UrlHelper.resolveInput('https://github.com/harmony', SearchEngineId.BING))
+        .assertEqual('https://github.com/harmony');
+      expect(UrlHelper.resolveInput('github.com', SearchEngineId.BING))
+        .assertEqual('https://github.com');
+      expect(UrlHelper.resolveInput('developer.huawei.com/consumer', SearchEngineId.BAIDU))
+        .assertEqual('https://developer.huawei.com/consumer');
+      expect(UrlHelper.resolveInput('localhost:8080/api', SearchEngineId.BING))
+        .assertEqual('http://localhost:8080/api');
+      expect(UrlHelper.resolveInput('192.168.1.1:3000', SearchEngineId.BING))
+        .assertEqual('http://192.168.1.1:3000');
+      expect(UrlHelper.resolveInput('about:blank', SearchEngineId.BING))
+        .assertEqual('about:blank');
+      expect(UrlHelper.resolveInput('   ', SearchEngineId.BING))
+        .assertEqual('');
+    });
+
+    it('resolvesSearchQueriesAcrossEngines', 0, () => {
+      const bingUrl = UrlHelper.resolveInput('harmonyos arkweb', SearchEngineId.BING);
+      expect(bingUrl).assertContain('https://cn.bing.com/search?q=');
+      expect(bingUrl).assertContain('harmonyos%20arkweb');
+
+      const baiduUrl = UrlHelper.resolveInput('鸿蒙浏览器', SearchEngineId.BAIDU);
+      expect(baiduUrl).assertContain('https://www.baidu.com/s?wd=');
+
+      const sogouUrl = UrlHelper.resolveInput('molly browser', SearchEngineId.SOGOU);
+      expect(sogouUrl).assertContain('https://m.sogou.com/web/searchList.jsp?keyword=');
+
+      const quarkUrl = UrlHelper.resolveInput('arkweb', SearchEngineId.QUARK);
+      expect(quarkUrl).assertContain('https://quark.sm.cn/s?q=');
+
+      const googleUrl = UrlHelper.resolveInput('harmonyos next', SearchEngineId.GOOGLE);
+      expect(googleUrl).assertContain('https://www.google.com/search?q=');
+
+      const ddgUrl = UrlHelper.resolveInput('molly browser', SearchEngineId.DUCKDUCKGO);
+      expect(ddgUrl).assertContain('https://duckduckgo.com/?q=');
+
+      const yahooUrl = UrlHelper.resolveInput('arkui', SearchEngineId.YAHOO);
+      expect(yahooUrl).assertContain('https://search.yahoo.com/search?p=');
+    });
+
+    it('detectsUrlLikeStringsAndFormatsHosts', 0, () => {
+      expect(UrlHelper.looksLikeUrl('https://example.com')).assertTrue();
+      expect(UrlHelper.looksLikeUrl('example.com/docs')).assertTrue();
+      expect(UrlHelper.looksLikeUrl('localhost:5173')).assertTrue();
+      expect(UrlHelper.looksLikeUrl('hello world')).assertFalse();
+      expect(UrlHelper.looksLikeUrl('')).assertFalse();
+
+      expect(UrlHelper.formatDisplayHost('https://www.github.com/trending')).assertEqual('github.com');
+      expect(UrlHelper.formatDisplayHost('http://www.example.org/a/b')).assertEqual('example.org');
+      expect(UrlHelper.formatDisplayHost('https://m.bilibili.com/video/1')).assertEqual('m.bilibili.com');
+      expect(UrlHelper.formatDisplayHost('')).assertEqual('');
+    });
+
+    it('checksSecurityAndGeneratesMonograms', 0, () => {
+      expect(UrlHelper.isSecureUrl('https://developer.mozilla.org')).assertTrue();
+      expect(UrlHelper.isSecureUrl('http://example.com')).assertFalse();
+      expect(UrlHelper.isSecureUrl('about:blank')).assertFalse();
+
+      expect(UrlHelper.getMonogram('GitHub', 'https://github.com')).assertEqual('G');
+      expect(UrlHelper.getMonogram('知乎', '')).assertEqual('知');
+      expect(UrlHelper.getMonogram('', '')).assertEqual('M');
+
+      const accent = UrlHelper.getAccentForHost('https://github.com');
+      expect(accent.startsWith('#')).assertTrue();
+      expect(accent.length).assertEqual(7);
+    });
+  });
+
+  describe('UserAgentManagerTest', () => {
+    it('providesValidChromeMobileAndDesktopUserAgents', 0, () => {
+      expect(UserAgentManager.CHROME_VERSION.startsWith('134.')).assertTrue();
+
+      const mobileUa = UserAgentManager.getUserAgent(false);
+      expect(mobileUa).assertEqual(UserAgentManager.CHROME_MOBILE_UA);
+      expect(mobileUa).assertContain('Chrome/134.');
+      expect(mobileUa).assertContain(AppVersion.UA_TOKEN);
+      expect(mobileUa).assertContain('Mobile');
+      expect(mobileUa).assertContain('Android');
+      expect(mobileUa).assertContain('AppleWebKit/537.36');
+
+      const desktopUa = UserAgentManager.getUserAgent(true);
+      expect(desktopUa).assertEqual(UserAgentManager.CHROME_DESKTOP_UA);
+      expect(desktopUa).assertContain('Chrome/134.');
+      expect(desktopUa).assertContain(AppVersion.UA_TOKEN);
+      expect(desktopUa).assertContain('X11; Linux x86_64');
+      expect(desktopUa.indexOf('Mobile') >= 0).assertFalse();
+    });
+  });
+
+  describe('PerformanceMonitorTest', () => {
+    beforeEach(() => {
+      PerformanceMonitor.reset();
+    });
+
+    afterEach(() => {
+      PerformanceMonitor.reset();
+    });
+
+    it('recordsPageLoadDurationsAndRollingAverage', 0, () => {
+      expect(PerformanceMonitor.getAverageLoadMs()).assertEqual(0);
+      expect(PerformanceMonitor.getLastLoadMs()).assertEqual(0);
+      expect(PerformanceMonitor.recordPageEnd('missing_tab', 2000)).assertEqual(0);
+
+      PerformanceMonitor.recordPageStart('tab_1', 1000);
+      const firstDuration = PerformanceMonitor.recordPageEnd('tab_1', 1420);
+      expect(firstDuration).assertEqual(420);
+      expect(PerformanceMonitor.getLastLoadMs()).assertEqual(420);
+      expect(PerformanceMonitor.getAverageLoadMs()).assertEqual(420);
+
+      PerformanceMonitor.recordPageStart('tab_2', 2000);
+      const secondDuration = PerformanceMonitor.recordPageEnd('tab_2', 2180);
+      expect(secondDuration).assertEqual(180);
+      expect(PerformanceMonitor.getLastLoadMs()).assertEqual(180);
+      expect(PerformanceMonitor.getAverageLoadMs()).assertEqual(300);
+
+      // Re-ending the same tab without a new start should return 0.
+      expect(PerformanceMonitor.recordPageEnd('tab_2', 2500)).assertEqual(0);
+    });
+
+    it('estimatesMemorySavedAccurately', 0, () => {
+      expect(PerformanceMonitor.estimateMemorySavedMb(0, 0)).assertEqual(0);
+      expect(PerformanceMonitor.estimateMemorySavedMb(2, 0)).assertEqual(84);
+      expect(PerformanceMonitor.estimateMemorySavedMb(0, 10)).assertEqual(1.8);
+      expect(PerformanceMonitor.estimateMemorySavedMb(3, 50)).assertEqual(135);
+      expect(PerformanceMonitor.estimateMemorySavedMb(-2, -10)).assertEqual(0);
+    });
+
+    it('buildsPerformanceSnapshotFromTabsAndSettings', 0, () => {
+      PerformanceMonitor.recordPageStart('tab_active', 1000);
+      PerformanceMonitor.recordPageEnd('tab_active', 1350);
+
+      const activeTab = new BrowserTab('tab_active', 'https://github.com', false, false);
+      const sleepingTab = new BrowserTab('tab_sleep', 'https://developer.mozilla.org', false, false);
+      sleepingTab.isSleeping = true;
+      const incognitoTab = new BrowserTab('tab_incog', 'https://duckduckgo.com', true, false);
+      const newTab = new BrowserTab('tab_ntp', '', false, false);
+
+      const tabs: BrowserTab[] = [activeTab, sleepingTab, incognitoTab, newTab];
+      const snapshot = PerformanceMonitor.buildSnapshot(tabs, RenderModeSetting.BALANCED_SINGLE, 20);
+
+      expect(snapshot.totalTabs).assertEqual(4);
+      expect(snapshot.liveWebTabs).assertEqual(2);
+      expect(snapshot.sleepingTabs).assertEqual(1);
+      expect(snapshot.incognitoTabs).assertEqual(1);
+      expect(snapshot.avgLoadMs).assertEqual(350);
+      expect(snapshot.lastLoadMs).assertEqual(350);
+      expect(snapshot.totalBlockedRequests).assertEqual(20);
+      expect(snapshot.estimatedMemorySavedMb).assertEqual(45.6);
+      expect(snapshot.renderModeLabel).assertEqual('单进程省内存');
+      expect(snapshot.bfCacheEnabled).assertTrue();
+
+      const multiSnapshot = PerformanceMonitor.buildSnapshot(tabs, RenderModeSetting.ISOLATED_MULTI, 0);
+      expect(multiSnapshot.renderModeLabel).assertEqual('多进程隔离');
+      expect(multiSnapshot.estimatedMemorySavedMb).assertEqual(42);
+    });
+  });
+}

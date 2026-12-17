@@ -1,0 +1,7 @@
+{
+  "string": [
+    { "name": "module_desc", "value": "Molly Browser" },
+    { "name": "EntryAbility_desc", "value": "Molly — Fast and private HarmonyOS browser" },
+    { "name": "EntryAbility_label", "value": "Molly" }
+  ]
+}

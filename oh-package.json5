@@ -1,0 +1,6 @@
+{
+  "modelVersion": "5.0.0",
+  "description": "Molly Browser - Chrome-style high-performance HarmonyOS browser powered by ArkWeb Chromium kernel.",
+  "dependencies": {},
+  "devDependencies": {}
+}

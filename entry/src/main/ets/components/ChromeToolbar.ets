@@ -1,0 +1,221 @@
+import { ToolbarPosition } from '../model/BrowserTypes';
+import { BrowserPalette } from '../theme/BrowserTheme';
+import { UrlHelper } from '../engine/UrlHelper';
+import { GestureController } from '../engine/GestureController';
+import { GripHand } from '../services/GripAwarenessService';
+
+@Component
+export struct ChromeToolbar {
+  @Prop palette: BrowserPalette;
+  @Prop toolbarPosition: ToolbarPosition = ToolbarPosition.BOTTOM;
+  @Prop isVisible: boolean = true;
+  @Prop topAvoidHeight: number = 36;
+  @Prop bottomAvoidHeight: number = 16;
+  @Prop currentUrl: string = '';
+  @Prop isNewTab: boolean = true;
+  @Prop isLoading: boolean = false;
+  @Prop progress: number = 0;
+  @Prop canGoBack: boolean = false;
+  @Prop canGoForward: boolean = false;
+  @Prop tabCount: number = 1;
+  @Prop isIncognito: boolean = false;
+  @Prop isDesktopMode: boolean = false;
+  @Prop isReaderMode: boolean = false;
+  @Prop blockedCount: number = 0;
+  @Prop activeDownloadCount: number = 0;
+  @Prop effectiveHand: GripHand = 'right';
+  @Prop smartAdaptiveLayout: boolean = true;
+  @Prop isFoldExpanded: boolean = false;
+  @State omniboxDragX: number = 0;
+  @State toolbarDragY: number = 0;
+  @State isDraggingGesture: boolean = false;
+  private gestureController: GestureController = new GestureController();
+  onBack: () => void = () => {};
+  onForward: () => void = () => {};
+  onBackLongPress: () => void = () => {};
+  onForwardLongPress: () => void = () => {};
+  onReloadOrStop: () => void = () => {};
+  onOmniboxTap: () => void = () => {};
+  onSiteInfoTap: () => void = () => {};
+  onTabSwitcherTap: () => void = () => {};
+  onTabCounterLongPress: () => void = () => {};
+  onSwipeSwitchTab: (delta: number) => void = () => {};
+  onMenuTap: () => void = () => {};
+
+  private shouldMirror(): boolean { return this.smartAdaptiveLayout && this.effectiveHand === 'left'; }
+  private isSecure(): boolean { return !this.isNewTab && !this.isIncognito && UrlHelper.isSecureUrl(this.currentUrl); }
+  private getOmniboxLabel(): string {
+    return (this.isNewTab || this.currentUrl.length === 0)
+      ? (this.isIncognito ? '无痕搜索或输入网址' : '搜索或输入网址')
+      : UrlHelper.formatDisplayHost(this.currentUrl);
+  }
+  private getLeadingIcon(): Resource {
+    if (this.isIncognito) { return $r('app.media.ic_incognito'); }
+    if (this.isNewTab) { return $r('app.media.ic_search'); }
+    return UrlHelper.isSecureUrl(this.currentUrl) ? $r('app.media.ic_lock') : $r('app.media.ic_globe');
+  }
+  private getTranslateY(): number {
+    if (!this.isVisible) {
+      return this.toolbarPosition === ToolbarPosition.TOP ? -(this.topAvoidHeight + 60) : this.bottomAvoidHeight + 92;
+    }
+    return this.toolbarDragY * 0.45;
+  }
+
+  @Builder
+  private NavButtons() {
+    Row({ space: 2 }) {
+      Button({ type: ButtonType.Circle, stateEffect: true }) {
+        Image($r('app.media.ic_back')).width(20).height(20)
+          .fillColor(this.canGoBack ? this.palette.iconPrimary : this.palette.iconDisabled)
+      }.width(34).height(34).backgroundColor(Color.Transparent).enabled(this.canGoBack)
+        .onClick(() => this.onBack())
+        .gesture(LongPressGesture({ repeat: false, duration: 420 }).onAction(() => { if (this.canGoBack) { this.onBackLongPress(); } }))
+
+      Button({ type: ButtonType.Circle, stateEffect: true }) {
+        Image($r('app.media.ic_forward')).width(20).height(20)
+          .fillColor(this.canGoForward ? this.palette.iconPrimary : this.palette.iconDisabled)
+      }.width(34).height(34).backgroundColor(Color.Transparent).enabled(this.canGoForward)
+        .onClick(() => this.onForward())
+        .gesture(LongPressGesture({ repeat: false, duration: 420 }).onAction(() => { if (this.canGoForward) { this.onForwardLongPress(); } }))
+    }
+  }
+
+  @Builder
+  private TabCounterButton() {
+    Button({ type: ButtonType.Circle, stateEffect: true }) {
+      Stack({ alignContent: Alignment.Center }) {
+        Text(this.tabCount > 99 ? ':D' : `${this.tabCount}`)
+          .fontSize(this.tabCount > 99 ? 10 : 11).fontWeight(FontWeight.Bold)
+          .fontColor(this.palette.iconPrimary).textAlign(TextAlign.Center)
+      }.width(20).height(20).borderRadius(5).border({ width: 1.8, color: this.palette.iconPrimary })
+    }.width(34).height(34).backgroundColor(Color.Transparent)
+      .onClick(() => this.onTabSwitcherTap())
+      .gesture(LongPressGesture({ repeat: false, duration: 420 }).onAction(() => this.onTabCounterLongPress()))
+  }
+
+  @Builder
+  private MenuButton() {
+    Button({ type: ButtonType.Circle, stateEffect: true }) {
+      Stack({ alignContent: Alignment.TopEnd }) {
+        Image($r('app.media.ic_more')).width(20).height(20).fillColor(this.palette.iconPrimary)
+        if (this.activeDownloadCount > 0) {
+          Row().width(7).height(7).borderRadius(4).backgroundColor(this.palette.accent).margin({ top: -1, right: -1 })
+        }
+      }
+    }.width(34).height(34).backgroundColor(Color.Transparent).onClick(() => this.onMenuTap())
+  }
+
+  @Builder
+  private OmniboxPill() {
+    Row({ space: 4 }) {
+      Stack({ alignContent: Alignment.Center }) {
+        Image(this.getLeadingIcon()).width(15).height(15).fillColor(this.isSecure() ? this.palette.success : this.palette.textSecondary)
+      }.width(28).height(28).margin({ left: 4 }).borderRadius(14).onClick(() => this.isNewTab ? this.onOmniboxTap() : this.onSiteInfoTap())
+
+      Text(this.getOmniboxLabel())
+        .fontSize(14).fontWeight(this.isNewTab ? FontWeight.Normal : FontWeight.Medium)
+        .fontColor(this.isNewTab ? this.palette.textSecondary : this.palette.textPrimary)
+        .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis }).layoutWeight(1).onClick(() => this.onOmniboxTap())
+
+      if (this.isReaderMode && !this.isNewTab) {
+        Image($r('app.media.ic_reader')).width(14).height(14).fillColor(this.palette.accent).onClick(() => this.onSiteInfoTap())
+      } else if (this.blockedCount > 0 && !this.isNewTab) {
+        Image($r('app.media.ic_shield')).width(13).height(13).fillColor(this.palette.success).onClick(() => this.onSiteInfoTap())
+      }
+      if (this.isDesktopMode && !this.isNewTab) {
+        Image($r('app.media.ic_desktop')).width(14).height(14).fillColor(this.palette.accent)
+      }
+      if (!this.isNewTab) {
+        Button({ type: ButtonType.Circle, stateEffect: true }) {
+          Image(this.isLoading ? $r('app.media.ic_close') : $r('app.media.ic_refresh')).width(16).height(16).fillColor(this.palette.iconPrimary)
+        }.width(30).height(30).margin({ right: 3 }).backgroundColor(Color.Transparent).onClick(() => this.onReloadOrStop())
+      } else {
+        Blank().width(8)
+      }
+    }
+    .height(38).layoutWeight(1).borderRadius(19).backgroundColor(this.palette.omniboxBg)
+    .alignItems(VerticalAlign.Center).translate({ x: this.omniboxDragX })
+    .animation(this.isDraggingGesture ? { duration: 0 } : { duration: 200, curve: Curve.FastOutSlowIn })
+    .gesture(PanGesture({ direction: PanDirection.All, distance: 8 })
+      .onActionStart(() => { this.isDraggingGesture = true; this.gestureController.onPanStart(this.toolbarPosition); })
+      .onActionUpdate((event: GestureEvent) => {
+        if (!event) { return; }
+        const res = this.gestureController.onPanUpdate(event.offsetX, event.offsetY, this.toolbarPosition);
+        this.omniboxDragX = res.dragOffsetX; this.toolbarDragY = res.dragOffsetY;
+      })
+      .onActionEnd((event: GestureEvent) => {
+        this.isDraggingGesture = false;
+        const res = this.gestureController.onPanEnd(event ? event.offsetX : 0, event ? event.offsetY : 0, this.toolbarPosition);
+        this.omniboxDragX = 0; this.toolbarDragY = 0;
+        if (res.action === 'switch_prev_tab') { this.onSwipeSwitchTab(-1); }
+        else if (res.action === 'switch_next_tab') { this.onSwipeSwitchTab(1); }
+        else if (res.action === 'open_tab_switcher') { this.onTabSwitcherTap(); }
+      })
+      .onActionCancel(() => {
+        this.isDraggingGesture = false; this.gestureController.onPanCancel(); this.omniboxDragX = 0; this.toolbarDragY = 0;
+      }))
+  }
+
+  @Builder
+  private ToolbarInnerRow() {
+    Row({ space: 2 }) {
+      if (this.shouldMirror()) {
+        Row({ space: 2 }) {
+          this.MenuButton()
+          this.TabCounterButton()
+        }
+        this.OmniboxPill()
+        this.NavButtons()
+      } else {
+        this.NavButtons()
+        this.OmniboxPill()
+        Row({ space: 2 }) {
+          this.TabCounterButton()
+          this.MenuButton()
+        }
+      }
+    }.width('100%').height(52).padding({ left: 6, right: 6 }).alignItems(VerticalAlign.Center)
+  }
+
+  @Builder
+  private ProgressBarLine() {
+    Row() {
+      Row().width(`${Math.max(6, Math.min(100, this.progress))}%`).height(2.5)
+        .backgroundColor(this.palette.progressColor).animation({ duration: 160, curve: Curve.EaseOut })
+    }.width('100%').height(2.5).opacity(this.isLoading && this.progress < 100 ? 1 : 0).animation({ duration: 180, curve: Curve.EaseOut })
+  }
+
+  build() {
+    if (this.toolbarPosition === ToolbarPosition.TOP) {
+      Column() {
+        Stack({ alignContent: Alignment.BottomStart }) {
+          this.ToolbarInnerRow()
+          Divider().strokeWidth(0.5).color(this.palette.divider)
+          this.ProgressBarLine()
+        }.width('100%')
+      }
+      .width('100%').backgroundColor(this.palette.toolbarBg).expandSafeArea([SafeAreaType.SYSTEM], [SafeAreaEdge.TOP])
+      .translate({ y: this.getTranslateY() }).opacity(this.isVisible ? 1 : 0)
+      .hitTestBehavior(this.isVisible ? HitTestMode.Default : HitTestMode.None)
+      .animation(this.isDraggingGesture ? { duration: 0 } : { duration: 220, curve: Curve.FastOutSlowIn })
+    } else {
+      Column() {
+        Stack({ alignContent: Alignment.TopStart }) {
+          this.ToolbarInnerRow()
+          this.ProgressBarLine()
+        }
+        .width('100%').constraintSize({ maxWidth: this.isFoldExpanded ? 540 : 720 }).height(54)
+        .borderRadius(27).clip(true).backgroundColor(this.palette.floatingBarBg).backgroundBlurStyle(BlurStyle.Thin)
+        .border({ width: 0.8, color: this.palette.floatingBorder }).shadow({ radius: 22, color: this.palette.shadowColor, offsetX: 0, offsetY: 6 })
+      }
+      .width('100%')
+      .alignItems(this.isFoldExpanded && this.smartAdaptiveLayout
+        ? (this.effectiveHand === 'left' ? HorizontalAlign.Start : HorizontalAlign.End)
+        : HorizontalAlign.Center)
+      .padding({ left: 10, right: 10, bottom: 6 }).translate({ y: this.getTranslateY() })
+      .scale({ x: this.isVisible ? 1 : 0.94, y: this.isVisible ? 1 : 0.94 })
+      .opacity(this.isVisible ? 1 : 0).hitTestBehavior(this.isVisible ? HitTestMode.Default : HitTestMode.None)
+      .animation(this.isDraggingGesture ? { duration: 0 } : { duration: 260, curve: Curve.FastOutSlowIn })
+    }
+  }
+}

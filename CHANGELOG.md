@@ -1,0 +1,18 @@
+# Changelog · 茉莉浏览器 (Molly)
+
+版本编码规范：`versionCode = MAJOR * 1_000_000 + MINOR * 10_000 + PATCH * 100 + BUILD`  
+后续迭代可通过 `node scripts/bump-version.mjs [build|patch|minor|major]` 自动同步更新 `AppScope/app.json5` 与 `AppVersion.ets`。
+
+## v1.1.0 · Build 1 (`versionCode: 1010001`)
+- **默认 User-Agent 附带 Molly 标识**：默认移动版与桌面版 Chrome 兼容 UA 末尾追加 `Molly/1.1.0`，同步接入全局版本单源 `AppVersion.ets`。
+- **规范中英文应用名**：英文/默认环境为 `Molly`，简体中文环境为 `茉莉浏览器`。
+- **完整日常主力体验**：
+  - 标签页会话自动恢复（后台标签默认休眠零额外内存开销）与关闭标签 4.5 秒「撤销」条；
+  - 原生 Chrome 长按链接/图片上下文菜单、网页 `alert`/`confirm`/`prompt` 弹窗引擎；
+  - 网页全屏视频真沉浸与自动横屏、网页 `<input type="file">` 系统文件选择器、SSL 安全证书拦截；
+  - 工具栏长按返回/前进历史栈直跳、长按 `[N]` 快捷标签菜单、标签页管理卡片左右滑关闭；
+  - 地址栏输入时单次临时切换国内外 8 款搜索引擎（百度[默认]、必应、搜狗、360、夸克、Google、DuckDuckGo、Yahoo）；
+  - 网页文字缩放（75%–150%）、设置页全项响应式实时切换与鸿蒙应用市场上架合规隐私指引。
+
+## v1.0.0 · Build 0 (`versionCode: 1000000`)
+- 初始版本：基于鸿蒙原生 ArkWeb Chromium 内核与 ArkUI 构建，支持顶部固定/底部悬浮工具栏切换、全屏沉浸、16:9.5 阔直屏与折叠屏三层握持自适应、多 UA 切换、深度下拉刷新、阅读模式、下载管理与 Memory Saver 内存省电中心。
