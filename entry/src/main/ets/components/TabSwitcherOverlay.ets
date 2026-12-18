@@ -1,9 +1,9 @@
-import { image } from '@kit.ImageKit';
 import { BrowserTab, FabPositionMode, RecentlyClosedTab } from '../model/BrowserTypes';
 import { buildGridColumnsTemplate, createDefaultLayoutMetrics, LayoutMetrics } from '../model/LayoutMetrics';
 import { BrowserPalette } from '../theme/BrowserTheme';
 import { UrlHelper } from '../engine/UrlHelper';
 import { GripAwarenessService, GripDetectionSource, GripHand, ScreenFormFactor } from '../services/GripAwarenessService';
+import { TabPreviewCache } from '../services/TabPreviewCache';
 
 @Component
 struct SwipeableTabCard {
@@ -19,8 +19,6 @@ struct SwipeableTabCard {
   @Prop isActive: boolean = false;
   @Prop cardHeight: number = 220;
   @Prop previewRevision: number = 0;
-  previewSnapshot: image.PixelMap | null = null;
-  favicon: image.PixelMap | null = null;
 
   @State dragX: number = 0;
   @State isSwiping: boolean = false;
@@ -29,7 +27,13 @@ struct SwipeableTabCard {
   onClose: () => void = () => {};
 
   private hasLivePreview(): boolean {
-    return !this.isNewTab && !this.isIncognito && this.previewSnapshot !== null;
+    const _r = this.previewRevision;
+    return _r >= 0 && !this.isNewTab && !this.isIncognito && TabPreviewCache.hasPreview(this.tabId);
+  }
+
+  private hasFavicon(): boolean {
+    const _r = this.previewRevision;
+    return _r >= 0 && !this.isIncognito && TabPreviewCache.getFavicon(this.tabId) !== null;
   }
 
   build() {
@@ -41,15 +45,15 @@ struct SwipeableTabCard {
             Image($r('app.media.ic_incognito')).width(13).height(13).fillColor(this.palette.accent)
           } else if (this.isNewTab) {
             Image($r('app.media.ic_molly_logo')).width(18).height(18).borderRadius(5).objectFit(ImageFit.Cover)
-          } else if (this.favicon !== null) {
-            Image(this.favicon).width(16).height(16).borderRadius(4).objectFit(ImageFit.Contain)
+          } else if (this.hasFavicon()) {
+            Image(TabPreviewCache.getFavicon(this.tabId)!).width(16).height(16).borderRadius(4).objectFit(ImageFit.Contain)
           } else {
             Text(UrlHelper.getMonogram(this.title, this.url)).fontSize(11).fontWeight(FontWeight.Bold).fontColor('#FFFFFF')
           }
         }
         .width(22).height(22).borderRadius(6)
         .backgroundColor(this.isIncognito ? this.palette.accentSoftBg
-          : (this.isNewTab || this.favicon !== null ? Color.Transparent : UrlHelper.getAccentForHost(this.url)))
+          : (this.isNewTab || this.hasFavicon() ? Color.Transparent : UrlHelper.getAccentForHost(this.url)))
 
         Text(this.title.length > 0 ? this.title : '新标签页')
           .fontSize(12.5).fontWeight(FontWeight.Medium).fontColor(this.palette.textPrimary)
@@ -66,15 +70,14 @@ struct SwipeableTabCard {
 
       // Preview Viewport Area
       Stack({ alignContent: Alignment.BottomStart }) {
-        if (this.hasLivePreview() && this.previewSnapshot !== null) {
-          // Real rendered webpage snapshot anchored at top (shows header + hero just like Chrome)
-          Stack({ alignContent: Alignment.Top }) {
-            Image(this.previewSnapshot)
-              .width('100%')
-              .objectFit(ImageFit.Auto)
-          }
-          .width('100%').height('100%').clip(true)
-          .backgroundColor(this.palette.pageBg)
+        if (this.hasLivePreview()) {
+          // Real rendered webpage snapshot captured from ArkWeb top viewport (edge-to-edge Cover)
+          Image(TabPreviewCache.getPreview(this.tabId)!)
+            .width('100%')
+            .height('100%')
+            .objectFit(ImageFit.Cover)
+            .interpolation(ImageInterpolation.Medium)
+            .backgroundColor(this.palette.pageBg)
 
           // Subtle bottom gradient scrim so domain + status pills stay legible on any website
           Column()
@@ -146,8 +149,8 @@ struct SwipeableTabCard {
           // Fallback card (e.g. restored sleeping tab before first render)
           Column({ space: 8 }) {
             Stack({ alignContent: Alignment.Center }) {
-              if (this.favicon !== null) {
-                Image(this.favicon).width(26).height(26).borderRadius(6).objectFit(ImageFit.Contain)
+              if (this.hasFavicon()) {
+                Image(TabPreviewCache.getFavicon(this.tabId)!).width(26).height(26).borderRadius(6).objectFit(ImageFit.Contain)
               } else {
                 Text(UrlHelper.getMonogram(this.title, this.url)).fontSize(24).fontWeight(FontWeight.Bold)
                   .fontColor(UrlHelper.getAccentForHost(this.url))
@@ -439,14 +442,12 @@ export struct TabSwitcherOverlay {
                   isMuted: tab.isMuted,
                   isActive: tab.id === this.activeTabId,
                   cardHeight: this.layout.tabCardHeight,
-                  previewRevision: tab.previewRevision,
-                  previewSnapshot: tab.previewSnapshot,
-                  favicon: tab.favicon,
+                  previewRevision: TabPreviewCache.getRevision(tab.id),
                   onSelect: () => this.onSelectTab(tab.id),
                   onClose: () => this.onCloseTab(tab.id)
                 })
               }
-            }, (tab: BrowserTab) => `${tab.id}_${tab.title}_${tab.isSleeping}_${tab.isDesktopMode}_${tab.isMuted}_${tab.id === this.activeTabId}_${tab.previewRevision}_${this.layout.tabCardHeight}_${this.uiRevision}`)
+            }, (tab: BrowserTab) => `${tab.id}_${tab.title}_${tab.isSleeping}_${tab.isDesktopMode}_${tab.isMuted}_${tab.id === this.activeTabId}_${TabPreviewCache.getRevision(tab.id)}_${this.layout.tabCardHeight}_${this.uiRevision}`)
           }.columnsTemplate(buildGridColumnsTemplate(this.layout.tabGridColumns))
             .columnsGap(12).rowsGap(12)
             .padding({ left: this.layout.horizontalPadding, right: this.layout.horizontalPadding, top: 12, bottom: 112 })

@@ -1,5 +1,7 @@
 import { webview } from '@kit.ArkWeb';
-import { fileIo } from '@kit.CoreFileKit';
+import { fileIo, fileUri, picker } from '@kit.CoreFileKit';
+import { common } from '@kit.AbilityKit';
+import { StorageService } from './StorageService';
 
 export type DownloadState = 'downloading' | 'paused' | 'completed' | 'failed' | 'canceled';
 export type DownloadStateListener = (records: DownloadRecord[]) => void;
@@ -42,9 +44,14 @@ export class DownloadManager {
   private activeItems: Map<string, webview.WebDownloadItem> = new Map<string, webview.WebDownloadItem>();
   private lastNotifyAt: Map<string, number> = new Map<string, number>();
   private records: DownloadRecord[] = [];
-  private downloadDir: string = '';
+  private sandboxDir: string = '';
+  private systemDownloadDir: string = '';
+  private hostContext: common.UIAbilityContext | undefined = undefined;
   private listener: DownloadStateListener | null = null;
+  private dirListener: ((isSystem: boolean, dir: string) => void) | null = null;
   private managerDelegateBound: boolean = false;
+  private hydrated: boolean = false;
+  private authInFlight: Promise<string> | null = null;
 
   public static formatBytes(bytes: number): string { return formatBytes(bytes); }
   public static formatSpeed(bytesPerSec: number): string { return formatSpeed(bytesPerSec); }
@@ -57,10 +64,83 @@ export class DownloadManager {
     return ext.length > 0 ? `download_${Date.now()}.${ext}` : `download_${Date.now()}`;
   }
 
+  public initStorage(
+    ctx: common.UIAbilityContext | undefined,
+    fallbackSandboxDir: string,
+    onDirChange?: (isSystem: boolean, dir: string) => void
+  ): void {
+    this.hostContext = ctx;
+    this.sandboxDir = this.trimDir(fallbackSandboxDir);
+    if (onDirChange) { this.dirListener = onDirChange; }
+    if (!this.hydrated) {
+      this.hydrated = true;
+      const savedDir = this.trimDir(StorageService.loadSystemDownloadDir());
+      if (savedDir.length > 0 && this.isDirWritable(savedDir)) {
+        this.systemDownloadDir = savedDir;
+      }
+      this.loadPersistedRecords();
+    }
+    this.notifyDirChange();
+  }
+
+  public isUsingSystemDownloadDir(): boolean {
+    return this.systemDownloadDir.length > 0;
+  }
+
+  public getEffectiveDownloadDir(): string {
+    return this.systemDownloadDir.length > 0 ? this.systemDownloadDir : this.sandboxDir;
+  }
+
+  public getDisplayDownloadDir(): string {
+    if (this.systemDownloadDir.length > 0) {
+      return '系统「下载 / dev.ricky.molly」';
+    }
+    return '应用目录（点此授权保存至系统「下载」）';
+  }
+
+  public async requestSystemDownloadDir(ctx?: common.UIAbilityContext): Promise<string> {
+    const targetCtx = ctx ?? this.hostContext;
+    if (this.systemDownloadDir.length > 0 && this.isDirWritable(this.systemDownloadDir)) {
+      return this.systemDownloadDir;
+    }
+    if (this.authInFlight !== null) { return this.authInFlight; }
+    this.authInFlight = new Promise<string>((resolve) => {
+      try {
+        const docPicker = targetCtx ? new picker.DocumentViewPicker(targetCtx) : new picker.DocumentViewPicker();
+        const opts = new picker.DocumentSaveOptions();
+        opts.pickerMode = picker.DocumentPickerMode.DOWNLOAD;
+        docPicker.save(opts).then((uris: Array<string>) => {
+          this.authInFlight = null;
+          if (Array.isArray(uris) && uris.length > 0 && uris[0].length > 0) {
+            try {
+              const resolved = this.trimDir(new fileUri.FileUri(uris[0]).path);
+              if (resolved.length > 0) {
+                this.systemDownloadDir = resolved;
+                StorageService.saveSystemDownloadDir(resolved);
+                this.notifyDirChange();
+                resolve(resolved);
+                return;
+              }
+            } catch (_e) {}
+          }
+          resolve('');
+        }).catch(() => {
+          this.authInFlight = null;
+          resolve('');
+        });
+      } catch (_e) {
+        this.authInFlight = null;
+        resolve('');
+      }
+    });
+    return this.authInFlight;
+  }
+
   public attachToController(controller: webview.WebviewController, downloadDir: string, onStateChange: DownloadStateListener): void {
-    let dir = downloadDir.trim();
-    while (dir.length > 1 && dir.endsWith('/')) dir = dir.substring(0, dir.length - 1);
-    this.downloadDir = dir; this.listener = onStateChange; this.ensureDir(dir);
+    const dir = this.trimDir(downloadDir);
+    if (dir.length > 0) { this.sandboxDir = dir; }
+    this.listener = onStateChange;
+    this.ensureDir(this.getEffectiveDownloadDir());
     if (this.delegate === null) {
       const d = new webview.WebDownloadDelegate();
       d.onBeforeDownload((item: webview.WebDownloadItem) => { this.onBefore(item); });
@@ -75,11 +155,13 @@ export class DownloadManager {
 
   public getRecords(): DownloadRecord[] { return this.records.map((r: DownloadRecord): DownloadRecord => DownloadManager.clone(r)); }
   public getActiveCount(): number { return this.records.filter((r: DownloadRecord): boolean => r.state === 'downloading').length; }
+
   public pause(guid: string): boolean {
     const item = this.activeItems.get(guid);
     if (item === undefined) return false;
     try { item.pause(); this.patch(guid, 'paused', 0); this.notify(guid, true); return true; } catch (_err) { return false; }
   }
+
   public resume(guid: string): boolean {
     const item = this.activeItems.get(guid); const rec = this.find(guid);
     if (item === undefined || rec === null) return false;
@@ -90,36 +172,67 @@ export class DownloadManager {
       this.patch(guid, 'downloading', rec.speedBytesPerSec); this.notify(guid, true); return true;
     } catch (_err) { return false; }
   }
+
+  public getRecordByGuid(guid: string): DownloadRecord | null {
+    const r = this.find(guid);
+    return r !== null ? DownloadManager.clone(r) : null;
+  }
+
   public cancel(guid: string): boolean {
     const item = this.activeItems.get(guid);
     if (item !== undefined) { try { item.cancel(); } catch (_err) {} }
     if (this.find(guid) === null) return false;
-    this.patch(guid, 'canceled', 0); this.lastNotifyAt.delete(guid); this.emit(); return true;
+    this.patch(guid, 'canceled', 0); this.lastNotifyAt.delete(guid); this.persistRecords(); this.emit(); return true;
   }
-  public removeRecord(guid: string): void {
+
+  public removeRecord(guid: string, deleteLocalFile: boolean = false): void {
     const rec = this.find(guid); const item = this.activeItems.get(guid);
     if (rec !== null && item !== undefined && (rec.state === 'downloading' || rec.state === 'paused')) { try { item.cancel(); } catch (_err) {} }
+    if (deleteLocalFile && rec !== null && rec.savePath.length > 0) {
+      try { if (fileIo.accessSync(rec.savePath)) { fileIo.unlinkSync(rec.savePath); } } catch (_e) {}
+    }
     this.activeItems.delete(guid); this.lastNotifyAt.delete(guid);
-    this.records = this.records.filter((r: DownloadRecord): boolean => r.guid !== guid); this.emit();
+    this.records = this.records.filter((r: DownloadRecord): boolean => r.guid !== guid);
+    this.persistRecords();
+    this.emit();
   }
+
   public clearCompleted(): void {
     this.records = this.records.filter((r: DownloadRecord): boolean => {
       if (r.state === 'downloading' || r.state === 'paused') return true;
       this.activeItems.delete(r.guid); this.lastNotifyAt.delete(r.guid); return false;
     });
+    this.persistRecords();
     this.emit();
   }
 
   private onBefore(item: webview.WebDownloadItem): void {
-    const guid = item.getGuid(); this.ensureDir(this.downloadDir);
-    const savePath = this.uniquePath(this.downloadDir, DownloadManager.extractFileName(item.getSuggestedFileName(), item.getUrl(), item.getMimeType()));
+    const guid = item.getGuid();
     this.activeItems.set(guid, item);
-    const rec = this.ensureRecord(item, 'downloading', savePath);
-    rec.fileName = DownloadManager.basename(savePath); rec.savePath = savePath; rec.state = 'downloading'; rec.speedBytesPerSec = 0;
-    rec.percent = DownloadManager.pct(item.getPercentComplete(), rec.receivedBytes, rec.totalBytes);
-    try { item.start(savePath); } catch (_err) { this.patch(guid, 'failed', 0); }
-    this.notify(guid, true);
+    const startInDir = (targetDir: string): void => {
+      this.ensureDir(targetDir);
+      const savePath = this.uniquePath(targetDir, DownloadManager.extractFileName(item.getSuggestedFileName(), item.getUrl(), item.getMimeType()));
+      const rec = this.ensureRecord(item, 'downloading', savePath);
+      rec.fileName = DownloadManager.basename(savePath); rec.savePath = savePath; rec.state = 'downloading'; rec.speedBytesPerSec = 0;
+      rec.percent = DownloadManager.pct(item.getPercentComplete(), rec.receivedBytes, rec.totalBytes);
+      try { item.start(savePath); } catch (_err) { this.patch(guid, 'failed', 0); }
+      this.persistRecords();
+      this.notify(guid, true);
+    };
+
+    if (this.systemDownloadDir.length > 0 && this.isDirWritable(this.systemDownloadDir)) {
+      startInDir(this.systemDownloadDir);
+      return;
+    }
+
+    // Automatically request HarmonyOS system Download folder on first download so files land in System Download by default
+    this.requestSystemDownloadDir().then((sysDir: string) => {
+      startInDir(sysDir.length > 0 ? sysDir : this.sandboxDir);
+    }).catch(() => {
+      startInDir(this.sandboxDir);
+    });
   }
+
   private onUpdate(item: webview.WebDownloadItem): void {
     const guid = item.getGuid(); this.activeItems.set(guid, item);
     const existing = this.find(guid); const prev: DownloadState | null = existing !== null ? existing.state : null;
@@ -133,14 +246,18 @@ export class DownloadManager {
     rec.state = state; if (item.getFullPath().length > 0) rec.savePath = item.getFullPath();
     this.notify(guid, prev !== state || rec.percent === 100);
   }
+
   private onFinish(item: webview.WebDownloadItem): void {
     const guid = item.getGuid(); const rec = this.ensureRecord(item, 'completed', item.getFullPath());
     const size = item.getTotalBytes() > 0 ? item.getTotalBytes() : Math.max(0, item.getReceivedBytes());
     if (size > 0) { rec.totalBytes = size; rec.receivedBytes = size; }
     rec.percent = 100; rec.speedBytesPerSec = 0; rec.state = 'completed';
     if (item.getFullPath().length > 0) rec.savePath = item.getFullPath();
-    this.activeItems.delete(guid); this.lastNotifyAt.delete(guid); this.emit();
+    this.activeItems.delete(guid); this.lastNotifyAt.delete(guid);
+    this.persistRecords();
+    this.emit();
   }
+
   private onFailed(item: webview.WebDownloadItem): void {
     const guid = item.getGuid();
     const next: DownloadState = (item.getState() === webview.WebDownloadState.CANCELED || item.getLastErrorCode() === webview.WebDownloadErrorCode.USER_CANCELED) ? 'canceled' : 'failed';
@@ -148,8 +265,11 @@ export class DownloadManager {
     const rec = this.ensureRecord(item, next, item.getFullPath());
     rec.state = next; rec.speedBytesPerSec = 0;
     if (item.getReceivedBytes() >= 0) rec.receivedBytes = item.getReceivedBytes();
-    this.lastNotifyAt.delete(guid); this.emit();
+    this.lastNotifyAt.delete(guid);
+    this.persistRecords();
+    this.emit();
   }
+
   private ensureRecord(item: webview.WebDownloadItem, state: DownloadState, path: string): DownloadRecord {
     const guid = item.getGuid(); const found = this.find(guid);
     if (found !== null) return found;
@@ -157,6 +277,50 @@ export class DownloadManager {
     const rec: DownloadRecord = { id: guid, guid: guid, fileName: name, url: item.getUrl(), mimeType: item.getMimeType(), savePath: path,
       totalBytes: Math.max(0, item.getTotalBytes()), receivedBytes: Math.max(0, item.getReceivedBytes()), percent: 0, speedBytesPerSec: 0, state: state, createdAt: Date.now() };
     this.records.unshift(rec); return rec;
+  }
+
+  private loadPersistedRecords(): void {
+    try {
+      const raw = StorageService.loadDownloadRecordsRaw();
+      if (!raw || raw.length === 0) { return; }
+      const parsed = JSON.parse(raw) as DownloadRecord[];
+      if (!Array.isArray(parsed)) { return; }
+      const loaded: DownloadRecord[] = [];
+      for (let i = 0; i < parsed.length && loaded.length < 120; i++) {
+        const r = parsed[i];
+        if (!r || !r.guid || !r.fileName) { continue; }
+        const st: DownloadState = (r.state === 'downloading' || r.state === 'paused') ? 'failed' : r.state;
+        loaded.push({
+          id: r.id || r.guid, guid: r.guid, fileName: r.fileName, url: r.url || '', mimeType: r.mimeType || '',
+          savePath: r.savePath || '', totalBytes: r.totalBytes || 0, receivedBytes: r.receivedBytes || 0,
+          percent: st === 'completed' ? 100 : (r.percent || 0), speedBytesPerSec: 0, state: st, createdAt: r.createdAt || Date.now()
+        });
+      }
+      this.records = loaded;
+    } catch (_e) {}
+  }
+
+  private persistRecords(): void {
+    try {
+      StorageService.saveDownloadRecordsRaw(JSON.stringify(this.records.slice(0, 120)));
+    } catch (_e) {}
+  }
+
+  private notifyDirChange(): void {
+    if (this.dirListener !== null) {
+      this.dirListener(this.isUsingSystemDownloadDir(), this.getEffectiveDownloadDir());
+    }
+  }
+
+  private trimDir(raw: string): string {
+    let dir = (raw || '').trim();
+    while (dir.length > 1 && dir.endsWith('/')) dir = dir.substring(0, dir.length - 1);
+    return dir;
+  }
+
+  private isDirWritable(dir: string): boolean {
+    if (!dir || dir.length === 0) { return false; }
+    try { return fileIo.accessSync(dir); } catch (_e) { return false; }
   }
 
   private find(guid: string): DownloadRecord | null { return this.records.find((r: DownloadRecord): boolean => r.guid === guid) ?? null; }

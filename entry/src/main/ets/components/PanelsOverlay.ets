@@ -6,6 +6,13 @@ import { SettingsPanel } from './SettingsPanel';
 import { GripDetectionSource, GripHand, ScreenFormFactor } from '../services/GripAwarenessService';
 
 export enum ActivePanelType { NONE = 'none', BOOKMARKS = 'bookmarks', HISTORY = 'history', OFFLINE = 'offline', SETTINGS = 'settings' }
+export type HistoryClearRange = 'hour' | 'today' | 'all';
+
+interface HistoryDateGroup {
+  key: string;
+  label: string;
+  items: HistoryItem[];
+}
 
 @Component
 export struct PanelsOverlay {
@@ -30,10 +37,12 @@ export struct PanelsOverlay {
 
   onDismiss: () => void = () => {};
   onOpenUrl: (url: string) => void = () => {};
+  onOpenUrlInNewTab: (url: string) => void = () => {};
+  onCopyUrl: (url: string) => void = () => {};
   onEditBookmark: (id: string, title: string, url: string) => void = () => {};
   onDeleteBookmark: (id: string) => void = () => {};
   onDeleteHistoryItem: (id: string) => void = () => {};
-  onClearHistory: () => void = () => {};
+  onClearHistory: (range: HistoryClearRange) => void = () => {};
   onOpenOfflinePage: (item: OfflinePageItem) => void = () => {};
   onDeleteOfflinePage: (id: string) => void = () => {};
   onClearCacheAndCookies: () => void = () => {};
@@ -62,6 +71,46 @@ export struct PanelsOverlay {
   private filteredHistory(): HistoryItem[] {
     const q = this.filterText.trim().toLowerCase();
     return q.length === 0 ? this.history : this.history.filter((i: HistoryItem) => i.title.toLowerCase().includes(q) || i.url.toLowerCase().includes(q));
+  }
+
+  private groupedHistory(): HistoryDateGroup[] {
+    const list = this.filteredHistory();
+    if (list.length === 0) { return []; }
+    const now = new Date();
+    const todayStart = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
+    const yesterdayStart = todayStart - 86400000;
+    const today: HistoryItem[] = [];
+    const yesterday: HistoryItem[] = [];
+    const earlier: HistoryItem[] = [];
+    for (let i = 0; i < list.length; i++) {
+      const it = list[i];
+      if (it.visitedAt >= todayStart) { today.push(it); }
+      else if (it.visitedAt >= yesterdayStart) { yesterday.push(it); }
+      else { earlier.push(it); }
+    }
+    const groups: HistoryDateGroup[] = [];
+    if (today.length > 0) { groups.push({ key: 'today', label: '今天', items: today }); }
+    if (yesterday.length > 0) { groups.push({ key: 'yesterday', label: '昨天', items: yesterday }); }
+    if (earlier.length > 0) { groups.push({ key: 'earlier', label: '更早', items: earlier }); }
+    return groups;
+  }
+
+  private formatVisitTime(ts: number, groupKey: string): string {
+    const d = new Date(ts);
+    const hh = d.getHours() < 10 ? `0${d.getHours()}` : `${d.getHours()}`;
+    const mm = d.getMinutes() < 10 ? `0${d.getMinutes()}` : `${d.getMinutes()}`;
+    if (groupKey === 'today' || groupKey === 'yesterday') { return `${hh}:${mm}`; }
+    return `${d.getMonth() + 1}/${d.getDate()} ${hh}:${mm}`;
+  }
+
+  @Builder
+  private HistoryGroupHeader(label: string, count: number) {
+    Row() {
+      Text(label).fontSize(12.5).fontWeight(FontWeight.Bold).fontColor(this.palette.accent).layoutWeight(1)
+      Text(`${count} 条`).fontSize(11).fontColor(this.palette.textSecondary)
+    }
+    .width('100%').padding({ left: 16, right: 16, top: 10, bottom: 6 })
+    .backgroundColor(this.palette.pageBg)
   }
 
   @Builder
@@ -186,15 +235,53 @@ export struct PanelsOverlay {
           }.layoutWeight(1).width('100%')
         } else if (this.panelType === ActivePanelType.HISTORY) {
           Column() {
-            this.SearchBox('搜索历史记录...')
-            if (this.filteredHistory().length === 0) { this.EmptyBlock($r('app.media.ic_history'), '暂无浏览历史') }
-            else {
+            this.SearchBox('搜索历史记录（标题或网址）...')
+            if (this.filteredHistory().length === 0) {
+              this.EmptyBlock($r('app.media.ic_history'), this.filterText.trim().length > 0 ? '未找到匹配的历史记录' : '暂无浏览历史')
+            } else {
               List() {
-                ForEach(this.filteredHistory(), (item: HistoryItem) => {
-                  ListItem() { this.UrlListRow(item.title, item.url, false, () => this.onDeleteHistoryItem(item.id)) }
-                }, (i: HistoryItem) => i.id)
+                ForEach(this.groupedHistory(), (group: HistoryDateGroup) => {
+                  ListItemGroup({ header: this.HistoryGroupHeader(group.label, group.items.length) }) {
+                    ForEach(group.items, (item: HistoryItem) => {
+                      ListItem() {
+                        Row({ space: 10 }) {
+                          Stack({ alignContent: Alignment.Center }) {
+                            Text(UrlHelper.getMonogram(item.title, item.url)).fontSize(13).fontWeight(FontWeight.Bold).fontColor('#FFFFFF')
+                          }.width(34).height(34).borderRadius(10).backgroundColor(UrlHelper.getAccentForHost(item.url))
+
+                          Column({ space: 2 }) {
+                            Text(item.title.length > 0 ? item.title : UrlHelper.formatDisplayHost(item.url))
+                              .fontSize(14.5).fontWeight(FontWeight.Medium).fontColor(this.palette.textPrimary)
+                              .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
+                            Text(`${this.formatVisitTime(item.visitedAt, group.key)} · ${UrlHelper.formatDisplayHost(item.url) || item.url}`)
+                              .fontSize(11.5).fontColor(this.palette.textSecondary)
+                              .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
+                          }.alignItems(HorizontalAlign.Start).layoutWeight(1)
+
+                          Button({ type: ButtonType.Circle, stateEffect: true }) {
+                            Image($r('app.media.ic_add')).width(16).height(16).fillColor(this.palette.accent)
+                          }.width(30).height(30).backgroundColor(this.palette.accentSoftBg)
+                            .onClick(() => { this.onDismiss(); this.onOpenUrlInNewTab(item.url); })
+
+                          Button({ type: ButtonType.Circle, stateEffect: true }) {
+                            Image($r('app.media.ic_copy')).width(14).height(14).fillColor(this.palette.textSecondary)
+                          }.width(28).height(28).backgroundColor(Color.Transparent)
+                            .onClick(() => this.onCopyUrl(item.url))
+
+                          Button({ type: ButtonType.Circle, stateEffect: true }) {
+                            Image($r('app.media.ic_close')).width(15).height(15).fillColor(this.palette.textSecondary)
+                          }.width(28).height(28).backgroundColor(Color.Transparent)
+                            .onClick(() => this.onDeleteHistoryItem(item.id))
+                        }
+                        .width('100%').padding({ left: 16, right: 10, top: 11, bottom: 11 }).alignItems(VerticalAlign.Center)
+                        .onClick(() => { this.onDismiss(); this.onOpenUrl(item.url); })
+                      }
+                    }, (i: HistoryItem) => `${i.id}_${i.visitedAt}`)
+                  }
+                }, (g: HistoryDateGroup) => `${g.key}_${g.items.length}`)
               }.layoutWeight(1).width('100%').padding({ bottom: this.bottomAvoidHeight + 16 })
-                .divider({ strokeWidth: 0.5, color: this.palette.divider, startMargin: 64, endMargin: 16 })
+                .sticky(StickyStyle.Header)
+                .divider({ strokeWidth: 0.5, color: this.palette.divider, startMargin: 60, endMargin: 16 })
             }
           }.layoutWeight(1).width('100%')
         } else if (this.panelType === ActivePanelType.SETTINGS) {
@@ -242,25 +329,46 @@ export struct PanelsOverlay {
           .backgroundColor(this.palette.scrim).onClick(() => { this.editingBookmarkId = ''; })
       }
 
-      if (this.confirmAction.length > 0) {
+      if (this.confirmAction === 'clear_history') {
+        Column() {
+          Column({ space: 12 }) {
+            Text('清除浏览历史').fontSize(17).fontWeight(FontWeight.Medium).fontColor(this.palette.textPrimary)
+            Text('请选择要清除的历史记录时间范围，清除后不可恢复：').fontSize(13.5).lineHeight(19).fontColor(this.palette.textSecondary)
+            Column({ space: 8 }) {
+              Button('清除最近 1 小时').width('100%').height(40).fontSize(14).fontColor(this.palette.textPrimary)
+                .backgroundColor(this.palette.chipBg).borderRadius(20)
+                .onClick(() => { this.confirmAction = ''; this.onClearHistory('hour'); })
+              Button('清除今天的记录').width('100%').height(40).fontSize(14).fontColor(this.palette.textPrimary)
+                .backgroundColor(this.palette.chipBg).borderRadius(20)
+                .onClick(() => { this.confirmAction = ''; this.onClearHistory('today'); })
+              Button('清除全部历史记录').width('100%').height(40).fontSize(14).fontWeight(FontWeight.Medium).fontColor('#FFFFFF')
+                .backgroundColor(this.palette.danger).borderRadius(20)
+                .onClick(() => { this.confirmAction = ''; this.onClearHistory('all'); })
+              Button('取消').width('100%').height(36).fontSize(14).fontColor(this.palette.textSecondary)
+                .backgroundColor(Color.Transparent).onClick(() => { this.confirmAction = ''; })
+            }.width('100%')
+          }.width('84%').constraintSize({ maxWidth: 360 }).padding(20).borderRadius(20).backgroundColor(this.palette.surfaceElevated)
+            .shadow({ radius: 24, color: this.palette.shadowColor, offsetX: 0, offsetY: 8 }).onClick(() => {})
+        }.width('100%').height('100%').justifyContent(FlexAlign.Center).alignItems(HorizontalAlign.Center)
+          .backgroundColor(this.palette.scrim).onClick(() => { this.confirmAction = ''; })
+      }
+
+      if (this.confirmAction === 'clear_cache') {
         Column() {
           Column({ space: 14 }) {
-            Text(this.confirmAction === 'clear_history' ? '清空所有历史记录？' : '清除缓存与 Cookie？')
+            Text('清除缓存与 Cookie？')
               .fontSize(17).fontWeight(FontWeight.Medium).fontColor(this.palette.textPrimary)
-            Text(this.confirmAction === 'clear_history' ? '清空后将无法恢复已保存的浏览历史记录。' : '将清除所有网页磁盘缓存与网站 Cookie，已登录网站需要重新登录。')
+            Text('将清除所有网页磁盘缓存与网站 Cookie，已登录网站需要重新登录。')
               .fontSize(14).lineHeight(20).fontColor(this.palette.textSecondary)
             Row({ space: 10 }) {
               Blank()
               Button('取消').height(36).fontSize(14).fontColor(this.palette.textSecondary).backgroundColor(Color.Transparent)
                 .onClick(() => { this.confirmAction = ''; })
               Button('确认清除').height(36).fontSize(14).fontColor('#FFFFFF').backgroundColor(this.palette.danger).borderRadius(18).padding({ left: 16, right: 16 })
-                .onClick(() => {
-                  const a = this.confirmAction; this.confirmAction = '';
-                  if (a === 'clear_history') { this.onClearHistory(); } else { this.onClearCacheAndCookies(); }
-                })
+                .onClick(() => { this.confirmAction = ''; this.onClearCacheAndCookies(); })
             }.width('100%')
           }.width('84%').constraintSize({ maxWidth: 360 }).padding(20).borderRadius(20).backgroundColor(this.palette.surfaceElevated)
-            .shadow({ radius: 24, color: this.palette.shadowColor, offsetX: 0, offsetY: 8 })
+            .shadow({ radius: 24, color: this.palette.shadowColor, offsetX: 0, offsetY: 8 }).onClick(() => {})
         }.width('100%').height('100%').justifyContent(FlexAlign.Center).alignItems(HorizontalAlign.Center)
           .backgroundColor(this.palette.scrim).onClick(() => { this.confirmAction = ''; })
       }

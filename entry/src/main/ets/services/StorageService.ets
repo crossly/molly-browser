@@ -23,6 +23,8 @@ const K_WL = 'adblock_whitelist_v1';
 const K_PRIVACY = 'privacy_accepted_v1';
 const K_SESSION = 'session_tabs_v1';
 const K_OFFLINE = 'offline_pages_v1';
+const K_DL_DIR = 'system_download_dir_v1';
+const K_DL_RECS = 'download_records_v1';
 
 const VALID_ENGINES: SearchEngineId[] = [
   SearchEngineId.BAIDU, SearchEngineId.BING, SearchEngineId.SOGOU, SearchEngineId.SO360, SearchEngineId.QUARK,
@@ -165,5 +167,27 @@ export class StorageService {
 
   public static saveOfflinePages(items: OfflinePageItem[]): void {
     StorageService.writeDebounced(K_OFFLINE, JSON.stringify(items.slice(0, 60)));
+  }
+
+  public static loadSystemDownloadDir(): string {
+    if (StorageService.pref === null) { return ''; }
+    try { return StorageService.pref.getSync(K_DL_DIR, '') as string; } catch (_e) { return ''; }
+  }
+
+  public static saveSystemDownloadDir(dir: string): void {
+    if (StorageService.pref === null) { return; }
+    try {
+      StorageService.pref.putSync(K_DL_DIR, dir);
+      StorageService.flushNow();
+    } catch (_e) {}
+  }
+
+  public static loadDownloadRecordsRaw(): string {
+    if (StorageService.pref === null) { return ''; }
+    try { return StorageService.pref.getSync(K_DL_RECS, '') as string; } catch (_e) { return ''; }
+  }
+
+  public static saveDownloadRecordsRaw(json: string): void {
+    StorageService.writeDebounced(K_DL_RECS, json);
   }
 }

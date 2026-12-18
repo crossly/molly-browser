@@ -1,5 +1,6 @@
 import { webview } from '@kit.ArkWeb';
 import { image } from '@kit.ImageKit';
+import { hilog } from '@kit.PerformanceAnalysisKit';
 import { pasteboard } from '@kit.BasicServicesKit';
 import { vibrator } from '@kit.SensorServiceKit';
 import { window } from '@kit.ArkUI';
@@ -24,6 +25,7 @@ import { StorageService } from '../services/StorageService';
 import { ShortcutService } from '../services/ShortcutService';
 import { ShareService } from '../services/ShareService';
 import { OfflineArchiveService } from '../services/OfflineArchiveService';
+import { TabPreviewCache } from '../services/TabPreviewCache';
 import { DownloadManager, DownloadRecord } from '../services/DownloadManager';
 import { GripAwarenessService, GripDetectionSource, GripHand, GripState, ScreenFormFactor } from '../services/GripAwarenessService';
 import { ChromeToolbar } from '../components/ChromeToolbar';
@@ -32,7 +34,7 @@ import { NewTabPage } from '../components/NewTabPage';
 import { TabSwitcherOverlay } from '../components/TabSwitcherOverlay';
 import { OverflowMenu } from '../components/OverflowMenu';
 import { FindInPageBar } from '../components/FindInPageBar';
-import { ActivePanelType, PanelsOverlay } from '../components/PanelsOverlay';
+import { ActivePanelType, HistoryClearRange, PanelsOverlay } from '../components/PanelsOverlay';
 import { DownloadsOverlay } from '../components/DownloadsOverlay';
 import { SiteInfoSheet } from '../components/SiteInfoSheet';
 import { PerformanceSheet } from '../components/PerformanceSheet';
@@ -118,6 +120,8 @@ struct Index {
   @State shortcuts: QuickShortcut[] = DEFAULT_SHORTCUTS;
   @State downloads: DownloadRecord[] = [];
   @State activeDownloadCount: number = 0;
+  @State usingSystemDownloadDir: boolean = false;
+  @State downloadDirLabel: string = '系统「下载」目录';
   @State totalBlockedRequests: number = 0;
   @State isFullScreenVideo: boolean = false;
 
@@ -143,7 +147,7 @@ struct Index {
   private pullTimerId: number = -1;
   private blockedTimerId: number = -1;
   private previewTimerId: number = -1;
-  private capturingTabId: string = '';
+  private capturingTabIds: Set<string> = new Set<string>();
   private vpW: number = 400;
   private vpH: number = 700;
   private lastScrollY: number = 0;
@@ -167,7 +171,7 @@ struct Index {
     this.resolveJsDialog(false, '');
     this.resolvePermissionRequest(false);
     this.persistSession();
-    for (let i = 0; i < this.tabs.length; i++) { this.releaseTabBitmaps(this.tabs[i]); }
+    TabPreviewCache.clearAll();
     StorageService.flushNow();
   }
 
@@ -215,66 +219,68 @@ struct Index {
     if (this.previewTimerId !== -1) { clearTimeout(this.previewTimerId); this.previewTimerId = -1; }
   }
 
-  private releaseTabBitmaps(t: BrowserTab): void {
-    if (t.previewSnapshot !== null) {
-      const pm = t.previewSnapshot;
-      t.previewSnapshot = null;
+  private commitPreview(tabId: string, pm: image.PixelMap): void {
+    const liveTab = this.tabs.find((x: BrowserTab) => x.id === tabId);
+    if (!liveTab || liveTab.isNewTab || liveTab.isIncognito) {
       try { pm.release().catch(() => {}); } catch (_e) {}
+      return;
     }
-    if (t.favicon !== null) {
-      const fv = t.favicon;
-      t.favicon = null;
-      try { fv.release().catch(() => {}); } catch (_e) {}
-    }
+    TabPreviewCache.setPreview(tabId, pm, this.activeTabId);
+    this.uiRevision++;
+    hilog.info(0x0001, 'MollyPreview', 'Preview committed for %{public}s (rev=%{public}d)', tabId, TabPreviewCache.getRevision(tabId));
   }
 
-  private prunePreviewSnapshots(): void {
-    const withSnap: BrowserTab[] = [];
-    for (let i = 0; i < this.tabs.length; i++) {
-      if (this.tabs[i].previewSnapshot !== null) { withSnap.push(this.tabs[i]); }
+  private captureFallbackComponentSnapshot(tabId: string): void {
+    if (tabId !== this.activeTabId) {
+      this.capturingTabIds.delete(tabId);
+      return;
     }
-    if (withSnap.length <= 16) { return; }
-    withSnap.sort((a: BrowserTab, b: BrowserTab) => a.lastActiveTime - b.lastActiveTime);
-    let excess = withSnap.length - 16;
-    for (let i = 0; i < withSnap.length && excess > 0; i++) {
-      const c = withSnap[i];
-      if (c.id === this.activeTabId || c.previewSnapshot === null) { continue; }
-      const old = c.previewSnapshot;
-      c.previewSnapshot = null;
-      c.previewRevision++;
-      try { old.release().catch(() => {}); } catch (_e) {}
-      excess--;
-    }
-  }
-
-  private captureTabPreview(target: BrowserTab | null): void {
-    if (target === null || target.isNewTab || target.isIncognito || target.isSleeping || !target.isControllerAttached) { return; }
-    if (target.id !== this.activeTabId || this.capturingTabId === target.id) { return; }
-    const tabId = target.id;
-    this.capturingTabId = tabId;
     try {
-      this.getUIContext().getComponentSnapshot().get(`molly_web_${tabId}`, { scale: 0.30, waitUntilRenderFinished: false })
+      this.getUIContext().getComponentSnapshot().get(`molly_web_${tabId}`, { scale: 0.35, waitUntilRenderFinished: false })
         .then((pm: image.PixelMap) => {
-          if (this.capturingTabId === tabId) { this.capturingTabId = ''; }
-          const liveTab = this.tabs.find((x: BrowserTab) => x.id === tabId);
-          if (!liveTab || liveTab.isNewTab || liveTab.isIncognito) {
-            try { pm.release().catch(() => {}); } catch (_e) {}
-            return;
-          }
-          const prev = liveTab.previewSnapshot;
-          liveTab.previewSnapshot = pm;
-          liveTab.previewRevision++;
-          if (prev !== null && prev !== pm) {
-            try { prev.release().catch(() => {}); } catch (_e) {}
-          }
-          this.prunePreviewSnapshots();
-          this.uiRevision++;
+          this.capturingTabIds.delete(tabId);
+          this.commitPreview(tabId, pm);
         })
         .catch(() => {
-          if (this.capturingTabId === tabId) { this.capturingTabId = ''; }
+          this.capturingTabIds.delete(tabId);
         });
     } catch (_e) {
-      if (this.capturingTabId === tabId) { this.capturingTabId = ''; }
+      this.capturingTabIds.delete(tabId);
+    }
+  }
+
+  private captureTabPreview(target: BrowserTab | null, allowBackground: boolean = false): void {
+    if (target === null || target.isNewTab || target.isIncognito || target.isSleeping || !target.isControllerAttached) { return; }
+    if (!allowBackground && target.id !== this.activeTabId) { return; }
+    const tabId = target.id;
+    if (this.capturingTabIds.has(tabId)) { return; }
+    this.capturingTabIds.add(tabId);
+
+    const wVp = Math.max(320, Math.round(this.vpW));
+    const hVp = Math.max(320, Math.round(this.vpW * 1.15));
+    try {
+      target.controller.webPageSnapshot(
+        { id: `snap_${tabId}_${Date.now()}`, size: { width: wVp, height: hVp } },
+        (err, res) => {
+          if (!err && res && res.status && res.imagePixelMap) {
+            const pm = res.imagePixelMap;
+            pm.scale(0.45, 0.45)
+              .then(() => {
+                this.capturingTabIds.delete(tabId);
+                this.commitPreview(tabId, pm);
+              })
+              .catch(() => {
+                this.capturingTabIds.delete(tabId);
+                this.commitPreview(tabId, pm);
+              });
+          } else {
+            hilog.warn(0x0001, 'MollyPreview', 'webPageSnapshot fallback for %{public}s: %{public}s', tabId, err ? String(err.code) : 'status=false');
+            this.captureFallbackComponentSnapshot(tabId);
+          }
+        }
+      );
+    } catch (_e) {
+      this.captureFallbackComponentSnapshot(tabId);
     }
   }
 
@@ -282,12 +288,18 @@ struct Index {
     if (this.previewTimerId !== -1) { clearTimeout(this.previewTimerId); }
     this.previewTimerId = setTimeout(() => {
       this.previewTimerId = -1;
-      this.captureTabPreview(this.activeTab());
+      this.captureTabPreview(this.activeTab(), false);
     }, delayMs);
   }
 
   private openTabSwitcher(): void {
-    this.captureTabPreview(this.activeTab());
+    this.captureTabPreview(this.activeTab(), false);
+    for (let i = 0; i < this.mountedWebTabs.length; i++) {
+      const t = this.mountedWebTabs[i];
+      if (t.id !== this.activeTabId && !t.isIncognito && !TabPreviewCache.hasPreview(t.id)) {
+        this.captureTabPreview(t, true);
+      }
+    }
     this.tabSwitcherIncognito = this.activeIsIncognito;
     this.showTabSwitcher = true;
   }
@@ -534,6 +546,15 @@ struct Index {
     this.history = StorageService.loadHistory();
     this.offlinePages = StorageService.loadOfflinePages();
     this.shortcuts = ShortcutService.loadShortcuts();
+    const hostCtx = this.getUIContext().getHostContext() as common.UIAbilityContext | undefined;
+    this.downloadManager.initStorage(hostCtx, this.downloadDir(), (isSys: boolean, _dir: string) => {
+      this.usingSystemDownloadDir = isSys;
+      this.downloadDirLabel = this.downloadManager.getDisplayDownloadDir();
+    });
+    this.downloads = this.downloadManager.getRecords();
+    this.activeDownloadCount = this.downloadManager.getActiveCount();
+    this.usingSystemDownloadDir = this.downloadManager.isUsingSystemDownloadDir();
+    this.downloadDirLabel = this.downloadManager.getDisplayDownloadDir();
     UserAgentManager.setGlobalPreset(this.settings.userAgentPreset, this.settings.customUserAgent);
     AdBlocker.setEnabled(this.settings.adBlockEnabled);
     AdBlocker.loadWhitelist(StorageService.loadAdBlockWhitelist());
@@ -679,8 +700,9 @@ struct Index {
     const target = this.tabs.find((t: BrowserTab) => t.id === id);
     if (!target) { return; }
     if (this.activeTabId.length > 0 && this.activeTabId !== id) {
-      this.captureTabPreview(this.activeTab());
+      this.captureTabPreview(this.activeTab(), false);
     }
+    TabPreviewCache.touch(id);
     KernelOptimizer.wakeTab(target);
     this.activeTabId = id;
     this.tabSwitcherIncognito = target.isIncognito;
@@ -709,7 +731,7 @@ struct Index {
 
   private disposeTab(t: BrowserTab): void {
     if (t.isControllerAttached) { try { t.controller.onInactive(); t.controller.stopAllMedia(); } catch (_e) {} }
-    this.releaseTabBitmaps(t);
+    TabPreviewCache.removeTab(t.id);
     AdBlocker.removeTab(t.id);
     PerformanceMonitor.clearTabTiming(t.id);
   }
@@ -844,6 +866,46 @@ struct Index {
     const ctx = this.getUIContext().getHostContext() as common.UIAbilityContext | undefined;
     if (!ShareService.shareWebPage(ctx, title, url)) {
       this.copyText(url);
+    }
+  }
+
+  private clearHistoryByRange(range: HistoryClearRange): void {
+    if (range === 'all') {
+      this.history = [];
+      StorageService.saveHistory([]);
+      this.toast('已清空全部历史记录');
+      return;
+    }
+    const now = Date.now();
+    const cutoff = range === 'hour'
+      ? now - 3600000
+      : new Date(new Date().getFullYear(), new Date().getMonth(), new Date().getDate()).getTime();
+    const before = this.history.length;
+    this.history = this.history.filter((h: HistoryItem) => h.visitedAt < cutoff);
+    StorageService.saveHistory(this.history);
+    const removed = before - this.history.length;
+    this.toast(removed > 0 ? `已清除 ${removed} 条历史记录` : '该时间段内无历史记录');
+  }
+
+  private authorizeSystemDownloadDir(): void {
+    const ctx = this.getUIContext().getHostContext() as common.UIAbilityContext | undefined;
+    this.downloadManager.requestSystemDownloadDir(ctx).then((dir: string) => {
+      this.usingSystemDownloadDir = this.downloadManager.isUsingSystemDownloadDir();
+      this.downloadDirLabel = this.downloadManager.getDisplayDownloadDir();
+      if (dir.length > 0) {
+        this.toast('已授权：下载文件将默认保存至系统「下载」文件夹');
+      } else {
+        this.toast('未授予系统下载目录权限，暂使用应用目录');
+      }
+    });
+  }
+
+  private resumeOrRetryDownload(guid: string): void {
+    if (this.downloadManager.resume(guid)) { return; }
+    const rec = this.downloadManager.getRecordByGuid(guid);
+    if (rec !== null && rec.url.startsWith('http')) {
+      this.withCtrl((c: webview.WebviewController) => { c.startDownload(rec.url); });
+      this.toast(`正在重新下载：${rec.fileName}`);
     }
   }
 
@@ -1052,12 +1114,7 @@ struct Index {
             })
             .onFaviconReceived((e) => {
               if (e?.favicon) {
-                const oldFav = tab.favicon;
-                tab.favicon = e.favicon;
-                tab.previewRevision++;
-                if (oldFav !== null && oldFav !== e.favicon) {
-                  try { oldFav.release().catch(() => {}); } catch (_e) {}
-                }
+                TabPreviewCache.setFavicon(tab.id, e.favicon);
                 this.uiRevision++;
               }
             })
@@ -1405,17 +1462,35 @@ struct Index {
       // 10. Downloads Overlay
       if (this.showDownloads) {
         DownloadsOverlay({
-          palette: this.palette, topAvoidHeight: this.topAvoidHeight, bottomAvoidHeight: this.bottomAvoidHeight, downloads: this.downloads,
+          palette: this.palette, topAvoidHeight: this.topAvoidHeight, bottomAvoidHeight: this.bottomAvoidHeight,
+          downloads: this.downloads, usingSystemDownloadDir: this.usingSystemDownloadDir, downloadDirLabel: this.downloadDirLabel,
           onDismiss: () => { this.showDownloads = false; },
+          onAuthorizeSystemDownloadDir: () => this.authorizeSystemDownloadDir(),
+          onOpenFile: (rec: DownloadRecord) => {
+            const ctx = this.getUIContext().getHostContext() as common.UIAbilityContext | undefined;
+            if (!ShareService.openLocalFile(ctx, rec.savePath, rec.mimeType)) {
+              this.toast('文件不存在或系统暂无可打开此类型的应用');
+            }
+          },
+          onShareFile: (rec: DownloadRecord) => {
+            const ctx = this.getUIContext().getHostContext() as common.UIAbilityContext | undefined;
+            if (!ShareService.shareLocalFile(ctx, rec.savePath, rec.fileName)) {
+              this.toast('文件不存在，无法分享');
+            }
+          },
+          onCopyUrl: (u: string) => this.copyText(u),
           onPause: (g: string) => { this.downloadManager.pause(g); },
-          onResume: (g: string) => { this.downloadManager.resume(g); },
+          onResume: (g: string) => this.resumeOrRetryDownload(g),
           onCancel: (g: string) => { this.downloadManager.cancel(g); },
-          onDelete: (g: string) => { this.downloadManager.removeRecord(g); },
+          onDelete: (g: string, delFile: boolean) => {
+            this.downloadManager.removeRecord(g, delFile);
+            this.toast(delFile ? '已删除记录与本地文件' : '已移除下载记录');
+          },
           onClearCompleted: () => { this.downloadManager.clearCompleted(); this.toast('已清除已完成的下载记录'); }
         })
       }
 
-      // 11. Bookmarks / History / Settings Sheets
+      // 11. Bookmarks / History / Offline / Settings Sheets
       if (this.activePanel !== ActivePanelType.NONE) {
         PanelsOverlay({
           palette: this.palette, panelType: this.activePanel, topAvoidHeight: this.topAvoidHeight, bottomAvoidHeight: this.bottomAvoidHeight,
@@ -1423,6 +1498,8 @@ struct Index {
           detectedHand: this.detectedHand, gripSource: this.gripSource, formFactor: this.screenFormFactor, layout: this.layout,
           onDismiss: () => { this.activePanel = ActivePanelType.NONE; },
           onOpenUrl: (u: string) => this.navigate(u),
+          onOpenUrlInNewTab: (u: string) => this.createTab(u, false, true),
+          onCopyUrl: (u: string) => this.copyText(u),
           onEditBookmark: (id: string, title: string, url: string) => {
             const resolved = UrlHelper.resolveInput(url, this.settings.searchEngine);
             const nextList: BookmarkItem[] = [];
@@ -1436,7 +1513,7 @@ struct Index {
           },
           onDeleteBookmark: (id: string) => { this.bookmarks = this.bookmarks.filter((b: BookmarkItem) => b.id !== id); StorageService.saveBookmarks(this.bookmarks); },
           onDeleteHistoryItem: (id: string) => { this.history = this.history.filter((h: HistoryItem) => h.id !== id); StorageService.saveHistory(this.history); },
-          onClearHistory: () => { this.history = []; StorageService.saveHistory([]); this.toast('已清空历史记录'); },
+          onClearHistory: (range: HistoryClearRange) => this.clearHistoryByRange(range),
           onOpenOfflinePage: (item: OfflinePageItem) => { this.createTab(`file://${item.filePath}`, false, true); },
           onDeleteOfflinePage: (id: string) => {
             const target = this.offlinePages.find((o: OfflinePageItem) => o.id === id);

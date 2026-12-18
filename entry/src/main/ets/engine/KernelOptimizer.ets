@@ -24,6 +24,10 @@ export class KernelOptimizer {
     });
 
     KernelOptimizer.runSafe(() => {
+      webview.WebviewController.enableWholeWebPageDrawing();
+    });
+
+    KernelOptimizer.runSafe(() => {
       webview.WebviewController.initializeWebEngine();
       KernelOptimizer.initialized = true;
     });

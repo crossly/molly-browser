@@ -3,6 +3,11 @@
 版本编码规范：`versionCode = MAJOR * 1_000_000 + MINOR * 10_000 + PATCH * 100 + BUILD`  
 后续迭代可通过 `node scripts/bump-version.mjs [build|patch|minor|major]` 自动同步更新 `AppScope/app.json5` 与 `AppVersion.ets`。
 
+## v1.3.0 · Build 2 (`versionCode: 1030002`)
+- **下载管理全面升级 + 默认保存至系统「下载」文件夹**：接入鸿蒙官方 `DocumentPickerMode.DOWNLOAD` 自动授权并将文件默认保存至系统公共下载目录（文件管理 → 下载 → `dev.ricky.molly`）；支持重启持久保留下载记录、全部/进行中/已完成筛选、点击直接用系统应用打开、ShareKit 分享本地文件、复制下载链接、失败重新下载以及“仅删记录 / 连同文件删除”二次确认。
+- **历史记录全面升级**：按「今天 / 昨天 / 更早」吸顶日期分组并展示访问时间，每条支持一键新标签页打开、复制网址与删除；清除历史支持按「最近 1 小时 / 今天 / 全部」精准清理。
+- **多标签页预览图修复**：改用 `TabPreviewCache` 绕开 `@Prop` 深拷贝，结合 `enableWholeWebPageDrawing()` 与 ArkWeb `webPageSnapshot()` 可靠呈现网页首屏预览与 Favicon。
+
 ## v1.3.0 · Build 1 (`versionCode: 1030001`)
 - **最近关闭的标签页（最多 12 条）**：标签页管理头部按需展示「最近 N」恢复栏，支持一键找回任意历史误关的普通标签（无痕绝不记录）。
 - **离线网页保存与无网阅读（ArkWeb `storeWebArchive`）**：菜单一键归档当前完整网页（含图片与排版）至沙盒离线库，并在面板中新增「离线网页」视图支持搜索、无网打开与清理。
