@@ -1,6 +1,6 @@
 /**
  * High-performance ad & tracker blocker for Molly Browser (ArkWeb).
- * O(1) lazy-initialized domain Set with zero regex and zero array allocations on the hot path.
+ * O(1) lazy domain Set, zero-alloc HTTP(S) fast-path, 1-slot whitelist cache, and 'ad'-gated path scan.
  */
 export class AdBlocker {
   private static enabled: boolean = true;
@@ -8,6 +8,8 @@ export class AdBlocker {
   private static readonly whitelist: Set<string> = new Set<string>();
   private static readonly tabBlockedCounts: Map<string, number> = new Map<string, number>();
   private static blockedDomainsCache: Set<string> | null = null;
+  private static cachedWlUrl: string = '';
+  private static cachedWlHit: boolean = false;
 
   private static readonly BLOCKED_DOMAIN_DATA: string =
     'doubleclick.net doubleclick.com googlesyndication.com googleadservices.com adservice.google.com google-analytics.com googletagmanager.com googletagservices.com 2mdn.net admob.com app-measurement.com taboola.com outbrain.com criteo.com criteo.net pubmatic.com rubiconproject.com openx.net adnxs.com ' +
@@ -21,21 +23,20 @@ export class AdBlocker {
     'mercury.jd.com janapi.jd.com ad.xiaomi.com data.mistat.xiaomi.com tracking.miui.com adx.ads.oppomobile.com adsfs.oppomobile.com adreq.vivo.com.cn metrics.data.hicloud.com logservice.hicloud.com 51.la 51yes.com growingio.com sensorsdata.cn talkingdata.com miaozhen.com admaster.com.cn irs01.com ' +
     'allyes.com ipinyou.com baifendian.com agrantsem.com gridsumdissector.com wrating.com kejet.net';
 
-  private static readonly PATH_SUBSTRING_RULES: string[] = [
-    '/pagead/', '/adserver/', '/ads/js/', 'googlesyndication', 'popunder', 'doubleclick',
-    '/adservice/', '/adsystem/', '/ad_iframe', '/adbanner', '/banner_ad', '/googleads',
-    '/pagead2/', '/adsense/', '/adtrack', '/adclick', '/adpixel', '/popads', '/cpro/ui/'
+  private static readonly PATH_AD_RULES: string[] = [
+    '/pagead/', '/adserver/', '/ads/js/', '/adservice/', '/adsystem/', '/ad_iframe', '/adbanner',
+    '/banner_ad', '/googleads', '/pagead2/', '/adsense/', '/adtrack', '/adclick', '/adpixel', '/popads'
   ];
 
   private static getBlockedDomains(): Set<string> {
     if (AdBlocker.blockedDomainsCache === null) {
       const set = new Set<string>();
       const data = AdBlocker.BLOCKED_DOMAIN_DATA;
-      for (let start = 0; start < data.length; ) {
-        const idx = data.indexOf(' ', start);
-        const end = idx >= 0 ? idx : data.length;
-        if (end > start) { set.add(data.substring(start, end)); }
-        start = end + 1;
+      for (let s = 0; s < data.length; ) {
+        const idx = data.indexOf(' ', s);
+        const e = idx >= 0 ? idx : data.length;
+        if (e > s) { set.add(data.substring(s, e)); }
+        s = e + 1;
       }
       AdBlocker.blockedDomainsCache = set;
     }
@@ -45,35 +46,47 @@ export class AdBlocker {
   public static isEnabled(): boolean { return AdBlocker.enabled; }
   public static setEnabled(enabled: boolean): void { AdBlocker.enabled = enabled; }
 
+  private static getHttpSchemeEnd(url: string): number {
+    if (url.length < 8 || (url.charCodeAt(0) | 32) !== 104 || (url.charCodeAt(1) | 32) !== 116 ||
+      (url.charCodeAt(2) | 32) !== 116 || (url.charCodeAt(3) | 32) !== 112) { return -1; }
+    const c4 = url.charCodeAt(4);
+    if (c4 === 58 && url.charCodeAt(5) === 47 && url.charCodeAt(6) === 47) { return 7; }
+    return ((c4 | 32) === 115 && url.charCodeAt(5) === 58 && url.charCodeAt(6) === 47 && url.charCodeAt(7) === 47) ? 8 : -1;
+  }
+
+  private static extractHttpHostEnd(lowerUrl: string, schemeEnd: number): number {
+    for (let i = schemeEnd; i < lowerUrl.length; i++) {
+      const ch = lowerUrl.charCodeAt(i);
+      if (ch === 47 || ch === 63 || ch === 35) { return i; }
+    }
+    return lowerUrl.length;
+  }
+
+  private static cleanHost(rawHost: string): string {
+    let host = rawHost;
+    const at = host.lastIndexOf('@'); if (at >= 0) { host = host.substring(at + 1); }
+    if (host.length === 0) { return ''; }
+    if (host.charCodeAt(0) === 91) { const cb = host.indexOf(']'); return cb > 0 ? host.substring(0, cb + 1) : ''; }
+    const port = host.indexOf(':'); if (port >= 0) { host = host.substring(0, port); }
+    let end = host.length;
+    while (end > 0 && host.charCodeAt(end - 1) === 46) { end--; }
+    return end === host.length ? host : host.substring(0, end);
+  }
+
   private static extractHost(url: string): string {
     if (!url || url.length === 0) { return ''; }
-    const lower = url.trim().toLowerCase();
-    if (lower.length === 0 || lower.startsWith('about:') || lower.startsWith('data:') ||
-      lower.startsWith('blob:') || lower.startsWith('javascript:') || lower.startsWith('file:') ||
-      lower.startsWith('mailto:') || lower.startsWith('tel:')) { return ''; }
+    const low = url.trim().toLowerCase();
+    if (low.length === 0 || low.startsWith('about:') || low.startsWith('data:') || low.startsWith('blob:') ||
+      low.startsWith('javascript:') || low.startsWith('file:') || low.startsWith('mailto:') || low.startsWith('tel:')) { return ''; }
     let start = 0;
-    const schemeIdx = lower.indexOf('://');
-    if (schemeIdx >= 0) { start = schemeIdx + 3; }
-    else if (lower.startsWith('//')) { start = 2; }
+    const si = low.indexOf('://');
+    if (si >= 0) { start = si + 3; }
+    else if (low.startsWith('//')) { start = 2; }
     else {
-      const cIdx = lower.indexOf(':'); const sIdx = lower.indexOf('/'); const dIdx = lower.indexOf('.');
-      if (cIdx >= 0 && (sIdx < 0 || cIdx < sIdx) && (dIdx < 0 || cIdx < dIdx) && lower.substring(0, cIdx) !== 'localhost') { return ''; }
+      const c = low.indexOf(':'); const s = low.indexOf('/'); const d = low.indexOf('.');
+      if (c >= 0 && (s < 0 || c < s) && (d < 0 || c < d) && low.substring(0, c) !== 'localhost') { return ''; }
     }
-    let end = lower.length;
-    const pIdx = lower.indexOf('/', start); if (pIdx >= 0 && pIdx < end) { end = pIdx; }
-    const qIdx = lower.indexOf('?', start); if (qIdx >= 0 && qIdx < end) { end = qIdx; }
-    const hIdx = lower.indexOf('#', start); if (hIdx >= 0 && hIdx < end) { end = hIdx; }
-    let host = lower.substring(start, end);
-    const atIdx = host.lastIndexOf('@'); if (atIdx >= 0) { host = host.substring(atIdx + 1); }
-    if (host.length === 0) { return ''; }
-    if (host.startsWith('[')) {
-      const closeBracket = host.indexOf(']');
-      return closeBracket > 0 ? host.substring(0, closeBracket + 1) : '';
-    }
-    const portIdx = host.indexOf(':'); if (portIdx >= 0) { host = host.substring(0, portIdx); }
-    let trimEnd = host.length;
-    while (trimEnd > 0 && host.charCodeAt(trimEnd - 1) === 46) { trimEnd--; }
-    return trimEnd === host.length ? host : host.substring(0, trimEnd);
+    return AdBlocker.cleanHost(low.substring(start, AdBlocker.extractHttpHostEnd(low, start)));
   }
 
   private static normalizeWhitelistHost(pageUrl: string): string {
@@ -84,40 +97,44 @@ export class AdBlocker {
   private static findSuffixInSet(host: string, target: Set<string>): string {
     if (host.length === 0 || target.size === 0) { return ''; }
     if (target.has(host)) { return host; }
-    for (let dotIdx = host.indexOf('.'); dotIdx >= 0 && dotIdx < host.length - 1; dotIdx = host.indexOf('.', dotIdx + 1)) {
-      const parent = host.substring(dotIdx + 1);
-      if (parent.indexOf('.') < 0) { break; }
-      if (target.has(parent)) { return parent; }
+    for (let dot = host.indexOf('.'); dot >= 0 && dot < host.length - 1; dot = host.indexOf('.', dot + 1)) {
+      const p = host.substring(dot + 1);
+      if (p.indexOf('.') < 0) { break; }
+      if (target.has(p)) { return p; }
     }
     return '';
   }
 
+  private static invalidateWhitelistCache(): void { AdBlocker.cachedWlUrl = ''; AdBlocker.cachedWlHit = false; }
+
   public static isWhitelisted(pageUrl: string): boolean {
-    return AdBlocker.whitelist.size > 0 && AdBlocker.findSuffixInSet(AdBlocker.normalizeWhitelistHost(pageUrl), AdBlocker.whitelist).length > 0;
+    if (AdBlocker.whitelist.size === 0 || pageUrl.length === 0) { return false; }
+    if (pageUrl === AdBlocker.cachedWlUrl) { return AdBlocker.cachedWlHit; }
+    const hit = AdBlocker.findSuffixInSet(AdBlocker.normalizeWhitelistHost(pageUrl), AdBlocker.whitelist).length > 0;
+    AdBlocker.cachedWlUrl = pageUrl; AdBlocker.cachedWlHit = hit;
+    return hit;
   }
   public static toggleWhitelist(pageUrl: string): boolean {
     const host = AdBlocker.normalizeWhitelistHost(pageUrl);
     if (host.length === 0) { return false; }
+    AdBlocker.invalidateWhitelistCache();
     const existing = AdBlocker.findSuffixInSet(host, AdBlocker.whitelist);
     if (existing.length > 0) { AdBlocker.whitelist.delete(existing); return false; }
     AdBlocker.whitelist.add(host);
     return true;
   }
-  private static addToWhitelist(pageUrl: string): void {
-    const host = AdBlocker.normalizeWhitelistHost(pageUrl);
-    if (host.length > 0) { AdBlocker.whitelist.add(host); }
-  }
   public static getWhitelistArray(): string[] {
-    const hosts: string[] = [];
-    AdBlocker.whitelist.forEach((host: string) => { hosts.push(host); });
-    return hosts;
+    const hosts: string[] = []; AdBlocker.whitelist.forEach((h: string) => { hosts.push(h); }); return hosts;
   }
   public static loadWhitelist(hosts: string[]): void {
-    AdBlocker.whitelist.clear();
-    for (let i = 0; i < hosts.length; i++) { AdBlocker.addToWhitelist(hosts[i]); }
+    AdBlocker.whitelist.clear(); AdBlocker.invalidateWhitelistCache();
+    for (let i = 0; i < hosts.length; i++) {
+      const h = AdBlocker.normalizeWhitelistHost(hosts[i]);
+      if (h.length > 0) { AdBlocker.whitelist.add(h); }
+    }
   }
   public static getTotalBlockedCount(): number { return AdBlocker.totalBlockedCount; }
-  public static getTabBlockedCount(tabId: string): number { const c = AdBlocker.tabBlockedCounts.get(tabId); return c !== undefined ? c : 0; }
+  public static getTabBlockedCount(tabId: string): number { return AdBlocker.tabBlockedCounts.get(tabId) ?? 0; }
   public static resetTabCount(tabId: string): void { AdBlocker.tabBlockedCounts.set(tabId, 0); }
   public static removeTab(tabId: string): void { AdBlocker.tabBlockedCounts.delete(tabId); }
   public static recordBlocked(tabId: string): number {
@@ -129,15 +146,23 @@ export class AdBlocker {
   }
 
   public static shouldBlockRequest(requestUrl: string, pageUrl: string, isMainFrame: boolean): boolean {
-    if (!AdBlocker.enabled || isMainFrame || !requestUrl || requestUrl.length === 0) { return false; }
-    const lowerUrl = requestUrl.toLowerCase();
-    if (!lowerUrl.startsWith('http://') && !lowerUrl.startsWith('https://')) { return false; }
+    if (!AdBlocker.enabled || isMainFrame || !requestUrl) { return false; }
+    const schemeEnd = AdBlocker.getHttpSchemeEnd(requestUrl);
+    if (schemeEnd < 0) { return false; }
     if (AdBlocker.whitelist.size > 0 && pageUrl.length > 0 && AdBlocker.isWhitelisted(pageUrl)) { return false; }
-    const host = AdBlocker.extractHost(lowerUrl);
+    const lowerUrl = requestUrl.toLowerCase();
+    const hostEnd = AdBlocker.extractHttpHostEnd(lowerUrl, schemeEnd);
+    const host = AdBlocker.cleanHost(lowerUrl.substring(schemeEnd, hostEnd));
     if (host.length > 0 && AdBlocker.findSuffixInSet(host, AdBlocker.getBlockedDomains()).length > 0) { return true; }
-    for (let i = 0; i < AdBlocker.PATH_SUBSTRING_RULES.length; i++) {
-      if (lowerUrl.indexOf(AdBlocker.PATH_SUBSTRING_RULES[i]) >= 0) { return true; }
+    if (hostEnd < lowerUrl.length) {
+      if (lowerUrl.indexOf('ad', hostEnd) >= 0) {
+        for (let i = 0; i < AdBlocker.PATH_AD_RULES.length; i++) {
+          if (lowerUrl.indexOf(AdBlocker.PATH_AD_RULES[i], hostEnd) >= 0) { return true; }
+        }
+      }
+      if (lowerUrl.indexOf('/cpro/ui/', hostEnd) >= 0) { return true; }
     }
-    return false;
+    return lowerUrl.indexOf('googlesyndication', schemeEnd) >= 0 || lowerUrl.indexOf('popunder', schemeEnd) >= 0 ||
+      lowerUrl.indexOf('doubleclick', schemeEnd) >= 0;
   }
 }

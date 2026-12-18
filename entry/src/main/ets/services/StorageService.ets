@@ -1,94 +1,96 @@
 import { preferences } from '@kit.ArkData';
 import { common } from '@kit.AbilityKit';
 import {
-  BookmarkItem,
-  BrowserSettings,
-  createDefaultSettings,
-  FabPositionMode,
-  HistoryItem,
-  OfflinePageItem,
-  PersistedSession,
-  RenderModeSetting,
-  SEARCH_ENGINES,
-  SearchEngineOption,
-  ThemeMode,
-  ToolbarPosition
+  BookmarkItem, BrowserSettings, cloneSettings, createDefaultSettings, FabPositionMode, HistoryItem,
+  OfflinePageItem, PersistedSession, RenderModeSetting, SEARCH_ENGINES, SearchEngineOption, ThemeMode, ToolbarPosition
 } from '../model/BrowserTypes';
 import { UserAgentManager, UserAgentPreset } from '../engine/UserAgentManager';
 
-const STORE = 'molly_browser_store';
-const K_SET = 'settings_v1';
-const K_BM = 'bookmarks_v1';
-const K_HIS = 'history_v1';
-const K_WL = 'adblock_whitelist_v1';
-const K_PRIVACY = 'privacy_accepted_v1';
-const K_SESSION = 'session_tabs_v1';
-const K_OFFLINE = 'offline_pages_v1';
-const K_DL_DIR = 'system_download_dir_v1';
-const K_DL_RECS = 'download_records_v1';
+export class PrefStore {
+  private readonly storeName: string;
+  private readonly debounceMs: number;
+  private pref: preferences.Preferences | null = null;
+  private flushTimer: number = -1;
+  private lazyProducers: Map<string, () => string> = new Map<string, () => string>();
 
-export class StorageService {
-  private static pref: preferences.Preferences | null = null;
-  private static flushTimer: number = -1;
-
-  public static initSync(context: common.Context): void {
-    if (StorageService.pref !== null) { return; }
-    try { StorageService.pref = preferences.getPreferencesSync(context, { name: STORE }); } catch (_e) {}
+  constructor(storeName: string, debounceMs: number = 350) { this.storeName = storeName; this.debounceMs = debounceMs; }
+  public isReady(): boolean { return this.pref !== null; }
+  public initSync(context: common.Context): void {
+    if (this.pref !== null) { return; }
+    try { this.pref = preferences.getPreferencesSync(context, { name: this.storeName }); } catch (_e) { this.pref = null; }
   }
-
-  public static isPrivacyAccepted(): boolean {
-    if (StorageService.pref === null) { return false; }
-    try { return StorageService.pref.getSync(K_PRIVACY, false) as boolean; } catch (_e) { return false; }
+  public readString(key: string): string {
+    if (this.pref === null) { return ''; }
+    try { return this.pref.getSync(key, '') as string; } catch (_e) { return ''; }
   }
-
-  public static setPrivacyAccepted(accepted: boolean): void { StorageService.writeImmediate(K_PRIVACY, accepted); }
-
-  private static readString(key: string): string {
-    if (StorageService.pref === null) { return ''; }
-    try { return StorageService.pref.getSync(key, '') as string; } catch (_e) { return ''; }
+  public readBool(key: string, fallback: boolean): boolean {
+    if (this.pref === null) { return fallback; }
+    try { return this.pref.getSync(key, fallback) as boolean; } catch (_e) { return fallback; }
   }
-
-  private static writeImmediate(key: string, value: string | boolean): void {
-    if (StorageService.pref === null) { return; }
-    try {
-      StorageService.pref.putSync(key, value);
-      StorageService.flushNow();
-    } catch (_e) {}
-  }
-
-  private static writeDebounced(key: string, value: string): void {
-    if (StorageService.pref === null) { return; }
-    try {
-      StorageService.pref.putSync(key, value);
-      if (StorageService.flushTimer !== -1) { clearTimeout(StorageService.flushTimer); }
-      StorageService.flushTimer = setTimeout(() => {
-        StorageService.flushTimer = -1;
-        StorageService.flushNow();
-      }, 350);
-    } catch (_e) {}
-  }
-
-  public static flushNow(): void {
-    if (StorageService.flushTimer !== -1) { clearTimeout(StorageService.flushTimer); StorageService.flushTimer = -1; }
-    if (StorageService.pref === null) { return; }
-    try { StorageService.pref.flush().catch(() => {}); } catch (_e) {}
-  }
-
-  private static readJson<T>(key: string): T | null {
-    const raw = StorageService.readString(key);
+  public readJson<T>(key: string): T | null {
+    const raw = this.readString(key);
     if (raw.length === 0) { return null; }
     try { return JSON.parse(raw) as T; } catch (_e) { return null; }
   }
-
-  private static pickBool(v: boolean, fallback: boolean): boolean {
-    return typeof v === 'boolean' ? v : fallback;
+  public writeImmediate(key: string, value: string | boolean): void {
+    if (this.pref === null) { return; }
+    this.lazyProducers.delete(key);
+    try { this.pref.putSync(key, value); this.flushNow(); } catch (_e) {}
   }
+  public writeDebounced(key: string, value: string): void {
+    if (this.pref === null) { return; }
+    this.lazyProducers.delete(key);
+    try { this.pref.putSync(key, value); this.scheduleFlush(); } catch (_e) {}
+  }
+  public writeLazyJson(key: string, producer: () => string): void {
+    if (this.pref === null) { return; }
+    this.lazyProducers.set(key, producer);
+    this.scheduleFlush();
+  }
+  private scheduleFlush(): void {
+    if (this.flushTimer !== -1) { clearTimeout(this.flushTimer); }
+    this.flushTimer = setTimeout(() => { this.flushTimer = -1; this.flushNow(); }, this.debounceMs);
+  }
+  public flushNow(): void {
+    if (this.flushTimer !== -1) { clearTimeout(this.flushTimer); this.flushTimer = -1; }
+    if (this.pref === null) { return; }
+    if (this.lazyProducers.size > 0) {
+      this.lazyProducers.forEach((producer: () => string, key: string) => { try { this.pref?.putSync(key, producer()); } catch (_e) {} });
+      this.lazyProducers.clear();
+    }
+    try { this.pref.flush().catch(() => {}); } catch (_e) {}
+  }
+}
+
+const K_SET = 'settings_v1'; const K_BM = 'bookmarks_v1'; const K_HIS = 'history_v1'; const K_WL = 'adblock_whitelist_v1';
+const K_PRIVACY = 'privacy_accepted_v1'; const K_SESSION = 'session_tabs_v1'; const K_OFFLINE = 'offline_pages_v1';
+const K_DL_DIR = 'system_download_dir_v1'; const K_DL_RECS = 'download_records_v1';
+
+export class StorageService {
+  private static readonly store: PrefStore = new PrefStore('molly_browser_store', 350);
+  private static cachedSettings: BrowserSettings | null = null;
+  private static cachedPrivacy: boolean | null = null;
+  private static cachedWhitelist: string[] | null = null;
+
+  public static initSync(context: common.Context): void { StorageService.store.initSync(context); }
+  public static flushNow(): void { StorageService.store.flushNow(); }
+  public static isPrivacyAccepted(): boolean {
+    if (StorageService.cachedPrivacy !== null) { return StorageService.cachedPrivacy; }
+    if (!StorageService.store.isReady()) { return false; }
+    StorageService.cachedPrivacy = StorageService.store.readBool(K_PRIVACY, false);
+    return StorageService.cachedPrivacy;
+  }
+  public static setPrivacyAccepted(accepted: boolean): void {
+    StorageService.cachedPrivacy = accepted; StorageService.store.writeImmediate(K_PRIVACY, accepted);
+  }
+  private static pickBool(v: boolean, fb: boolean): boolean { return typeof v === 'boolean' ? v : fb; }
 
   public static loadSettings(): BrowserSettings {
+    if (StorageService.cachedSettings !== null) { return cloneSettings(StorageService.cachedSettings); }
     const d = createDefaultSettings();
-    const p = StorageService.readJson<BrowserSettings>(K_SET);
-    if (p === null) { return d; }
-    return {
+    if (!StorageService.store.isReady()) { return d; }
+    const p = StorageService.store.readJson<BrowserSettings>(K_SET);
+    const loaded: BrowserSettings = p === null ? d : {
       toolbarPosition: p.toolbarPosition === ToolbarPosition.TOP ? ToolbarPosition.TOP : ToolbarPosition.BOTTOM,
       autoHideToolbar: StorageService.pickBool(p.autoHideToolbar, d.autoHideToolbar),
       pullToRefreshEnabled: StorageService.pickBool(p.pullToRefreshEnabled, d.pullToRefreshEnabled),
@@ -108,12 +110,16 @@ export class StorageService {
       forceWebDark: StorageService.pickBool(p.forceWebDark, d.forceWebDark),
       noImageMode: StorageService.pickBool(p.noImageMode, d.noImageMode)
     };
+    StorageService.cachedSettings = cloneSettings(loaded);
+    return loaded;
   }
 
-  public static saveSettings(s: BrowserSettings): void { StorageService.writeDebounced(K_SET, JSON.stringify(s)); }
-
+  public static saveSettings(s: BrowserSettings): void {
+    const snap = cloneSettings(s); StorageService.cachedSettings = snap;
+    StorageService.store.writeLazyJson(K_SET, () => JSON.stringify(snap));
+  }
   public static loadBookmarks(): BookmarkItem[] {
-    const list = StorageService.readJson<BookmarkItem[]>(K_BM);
+    const list = StorageService.store.readJson<BookmarkItem[]>(K_BM);
     if (Array.isArray(list)) { return list; }
     const now = Date.now();
     return [
@@ -122,49 +128,35 @@ export class StorageService {
       { id: 'bm_3', title: '百度搜索', url: 'https://www.baidu.com', createdAt: now - 1000 }
     ];
   }
-
-  public static saveBookmarks(items: BookmarkItem[]): void { StorageService.writeDebounced(K_BM, JSON.stringify(items)); }
-
-  public static loadHistory(): HistoryItem[] {
-    const list = StorageService.readJson<HistoryItem[]>(K_HIS);
-    return Array.isArray(list) ? list : [];
-  }
-
+  public static saveBookmarks(items: BookmarkItem[]): void { const snap = items.slice(); StorageService.store.writeLazyJson(K_BM, () => JSON.stringify(snap)); }
+  public static loadHistory(): HistoryItem[] { const list = StorageService.store.readJson<HistoryItem[]>(K_HIS); return Array.isArray(list) ? list : []; }
   public static saveHistory(items: HistoryItem[]): void {
-    StorageService.writeDebounced(K_HIS, JSON.stringify(items.length > 300 ? items.slice(0, 300) : items));
+    const snap = items.length > 300 ? items.slice(0, 300) : items.slice();
+    StorageService.store.writeLazyJson(K_HIS, () => JSON.stringify(snap));
   }
-
   public static loadAdBlockWhitelist(): string[] {
-    const list = StorageService.readJson<string[]>(K_WL);
-    return Array.isArray(list) ? list : [];
+    if (StorageService.cachedWhitelist !== null) { return StorageService.cachedWhitelist.slice(); }
+    if (!StorageService.store.isReady()) { return []; }
+    const list = StorageService.store.readJson<string[]>(K_WL);
+    const out = Array.isArray(list) ? list : [];
+    StorageService.cachedWhitelist = out.slice();
+    return out;
   }
-
-  public static saveAdBlockWhitelist(hosts: string[]): void { StorageService.writeDebounced(K_WL, JSON.stringify(hosts)); }
-
+  public static saveAdBlockWhitelist(hosts: string[]): void {
+    const snap = hosts.slice(); StorageService.cachedWhitelist = snap;
+    StorageService.store.writeLazyJson(K_WL, () => JSON.stringify(snap));
+  }
   public static loadSession(): PersistedSession | null {
-    const s = StorageService.readJson<PersistedSession>(K_SESSION);
+    const s = StorageService.store.readJson<PersistedSession>(K_SESSION);
     if (s === null || !Array.isArray(s.tabs) || s.tabs.length === 0) { return null; }
-    return {
-      activeIndex: typeof s.activeIndex === 'number' ? Math.max(0, Math.min(s.tabs.length - 1, s.activeIndex)) : 0,
-      tabs: s.tabs.slice(0, 24)
-    };
+    return { activeIndex: typeof s.activeIndex === 'number' ? Math.max(0, Math.min(s.tabs.length - 1, s.activeIndex)) : 0, tabs: s.tabs.slice(0, 24) };
   }
-
-  public static saveSession(session: PersistedSession): void {
-    StorageService.writeDebounced(K_SESSION, JSON.stringify(session));
-  }
-
-  public static loadOfflinePages(): OfflinePageItem[] {
-    const list = StorageService.readJson<OfflinePageItem[]>(K_OFFLINE);
-    return Array.isArray(list) ? list : [];
-  }
-
-  public static saveOfflinePages(items: OfflinePageItem[]): void {
-    StorageService.writeDebounced(K_OFFLINE, JSON.stringify(items.slice(0, 60)));
-  }
-
-  public static loadSystemDownloadDir(): string { return StorageService.readString(K_DL_DIR); }
-  public static saveSystemDownloadDir(dir: string): void { StorageService.writeImmediate(K_DL_DIR, dir); }
-  public static loadDownloadRecordsRaw(): string { return StorageService.readString(K_DL_RECS); }
-  public static saveDownloadRecordsRaw(json: string): void { StorageService.writeDebounced(K_DL_RECS, json); }
+  public static saveSession(session: PersistedSession): void { StorageService.store.writeLazyJson(K_SESSION, () => JSON.stringify(session)); }
+  public static loadOfflinePages(): OfflinePageItem[] { const list = StorageService.store.readJson<OfflinePageItem[]>(K_OFFLINE); return Array.isArray(list) ? list : []; }
+  public static saveOfflinePages(items: OfflinePageItem[]): void { const snap = items.slice(0, 60); StorageService.store.writeLazyJson(K_OFFLINE, () => JSON.stringify(snap)); }
+  public static loadSystemDownloadDir(): string { return StorageService.store.readString(K_DL_DIR); }
+  public static saveSystemDownloadDir(dir: string): void { StorageService.store.writeImmediate(K_DL_DIR, dir); }
+  public static loadDownloadRecordsRaw(): string { return StorageService.store.readString(K_DL_RECS); }
+  public static saveDownloadRecordsRaw(json: string): void { StorageService.store.writeDebounced(K_DL_RECS, json); }
+  public static saveDownloadRecordsLazy(producer: () => string): void { StorageService.store.writeLazyJson(K_DL_RECS, producer); }
 }

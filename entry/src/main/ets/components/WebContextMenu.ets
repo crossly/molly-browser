@@ -99,14 +99,15 @@ export struct WebContextMenuSheet {
 @Component
 export struct WebJsDialogOverlay {
   @Prop palette: BrowserPalette;
-  @Prop data: WebJsDialogData = { kind: 'alert', url: '', message: '', defaultValue: '' };
+  @Prop @Watch('syncDraft') data: WebJsDialogData = { kind: 'alert', url: '', message: '', defaultValue: '' };
   @Prop layout: LayoutMetrics = createDefaultLayoutMetrics();
   @State promptDraft: string = '';
 
   onConfirm: (value: string) => void = () => {};
   onCancel: () => void = () => {};
 
-  aboutToAppear(): void { this.promptDraft = this.data.defaultValue; }
+  aboutToAppear(): void { this.syncDraft(); }
+  private syncDraft(): void { this.promptDraft = this.data.defaultValue; }
 
   private hostLabel(): string {
     const h = UrlHelper.formatDisplayHost(this.data.url);

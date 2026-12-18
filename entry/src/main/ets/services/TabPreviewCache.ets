@@ -13,8 +13,12 @@ export class TabPreviewCache {
   private static timestamps: Map<string, number> = new Map<string, number>();
   private static capturing: Set<string> = new Set<string>();
 
-  private static safeRelease(pm: image.PixelMap | undefined): void {
+  private static safeRelease(pm: image.PixelMap | undefined, delayed: boolean = false): void {
     if (!pm) { return; }
+    if (delayed) {
+      setTimeout(() => { try { pm.release().catch(() => {}); } catch (_e) {} }, 300);
+      return;
+    }
     try { pm.release().catch(() => {}); } catch (_e) {}
   }
 
@@ -32,7 +36,7 @@ export class TabPreviewCache {
     TabPreviewCache.timestamps.set(tabId, Date.now());
     TabPreviewCache.revisions.set(tabId, (TabPreviewCache.revisions.get(tabId) ?? 0) + 1);
     if (prev && prev !== pm) {
-      TabPreviewCache.safeRelease(prev);
+      TabPreviewCache.safeRelease(prev, true);
     }
     TabPreviewCache.prune(activeTabId);
   }
@@ -46,7 +50,7 @@ export class TabPreviewCache {
     TabPreviewCache.favicons.set(tabId, pm);
     TabPreviewCache.revisions.set(tabId, (TabPreviewCache.revisions.get(tabId) ?? 0) + 1);
     if (prev && prev !== pm) {
-      TabPreviewCache.safeRelease(prev);
+      TabPreviewCache.safeRelease(prev, true);
     }
   }
 
@@ -159,7 +163,7 @@ export class TabPreviewCache {
       TabPreviewCache.previews.delete(id);
       TabPreviewCache.timestamps.delete(id);
       TabPreviewCache.revisions.set(id, (TabPreviewCache.revisions.get(id) ?? 0) + 1);
-      TabPreviewCache.safeRelease(old);
+      TabPreviewCache.safeRelease(old, true);
       excess--;
     }
   }

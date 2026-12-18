@@ -68,7 +68,6 @@ export default class EntryAbility extends UIAbility {
         applySystemBarStyle(win, isDark);
         this.updateAvoid(win);
       }).catch(() => this.updateAvoid(win));
-      this.updateAvoid(win);
       win.on('avoidAreaChange', () => this.updateAvoid(win));
     } catch (_e) {}
   }

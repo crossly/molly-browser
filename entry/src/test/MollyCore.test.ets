@@ -4,7 +4,8 @@ import { GestureController } from '../main/ets/engine/GestureController';
 import { UrlHelper } from '../main/ets/engine/UrlHelper';
 import { UserAgentManager } from '../main/ets/engine/UserAgentManager';
 import { AppVersion } from '../main/ets/model/AppVersion';
-import { classifyFormFactor, resolveLayoutMetrics, resolveWidthBreakpoint } from '../main/ets/model/LayoutMetrics';
+import { classifyFormFactor, layoutMetricsEqual, resolveLayoutMetrics, resolveWidthBreakpoint } from '../main/ets/model/LayoutMetrics';
+import { AdBlocker } from '../main/ets/engine/AdBlocker';
 import { PerformanceMonitor } from '../main/ets/engine/PerformanceMonitor';
 import { FaviconService } from '../main/ets/services/FaviconService';
 import { ShareService } from '../main/ets/services/ShareService';
@@ -62,6 +63,9 @@ export default function mollyCoreTest(): void {
       expect(UrlHelper.formatDisplayHost('https://www.github.com/trending')).assertEqual('github.com');
       expect(UrlHelper.formatDisplayHost('http://www.example.org/a/b')).assertEqual('example.org');
       expect(UrlHelper.formatDisplayHost('https://m.bilibili.com/video/1')).assertEqual('m.bilibili.com');
+      expect(UrlHelper.formatDisplayHost('https://example.com?q=secret#frag')).assertEqual('example.com');
+      expect(UrlHelper.formatDisplayHost('https://www.example.com#section')).assertEqual('example.com');
+      expect(UrlHelper.formatDisplayHost('file:///data/storage/el2/offline/a.mht')).assertEqual('离线网页');
       expect(UrlHelper.formatDisplayHost('')).assertEqual('');
     });
 
@@ -199,6 +203,34 @@ export default function mollyCoreTest(): void {
       expect(classifyFormFactor(1138, 711, false)).assertEqual('tablet_wide');
       expect(resolveWidthBreakpoint(1107)).assertEqual('lg');
       expect(resolveLayoutMetrics(1107, 776, 'tablet_wide').tabGridColumns).assertEqual(4);
+
+      const m1 = resolveLayoutMetrics(440, 744, 'wide_phone');
+      const m2 = resolveLayoutMetrics(440.2, 743.8, 'wide_phone');
+      const m3 = resolveLayoutMetrics(712, 799, 'fold_expanded');
+      expect(layoutMetricsEqual(m1, m2)).assertTrue();
+      expect(layoutMetricsEqual(m1, m3)).assertFalse();
+    });
+  });
+
+  describe('AdBlockerFastPathTest', () => {
+    beforeEach(() => {
+      AdBlocker.setEnabled(true);
+      AdBlocker.loadWhitelist([]);
+    });
+
+    it('shortCircuitsNonHttpAndMatchesDomainsAndPathRules', 0, () => {
+      expect(AdBlocker.shouldBlockRequest('data:image/png;base64,AAAA', 'https://example.com', false)).assertFalse();
+      expect(AdBlocker.shouldBlockRequest('blob:https://example.com/123', 'https://example.com', false)).assertFalse();
+      expect(AdBlocker.shouldBlockRequest('https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js', 'https://example.com', false)).assertTrue();
+      expect(AdBlocker.shouldBlockRequest('https://cdn.example.com/assets/adbanner/top.js', 'https://example.com', false)).assertTrue();
+      expect(AdBlocker.shouldBlockRequest('https://cdn.example.com/cpro/ui/cm.js', 'https://example.com', false)).assertTrue();
+      expect(AdBlocker.shouldBlockRequest('https://cdn.example.com/app/main.js', 'https://example.com', false)).assertFalse();
+
+      AdBlocker.toggleWhitelist('https://www.example.com/article');
+      expect(AdBlocker.isWhitelisted('https://example.com/other')).assertTrue();
+      expect(AdBlocker.shouldBlockRequest('https://doubleclick.net/pixel.gif', 'https://example.com/other', false)).assertFalse();
+      AdBlocker.toggleWhitelist('https://example.com/article');
+      expect(AdBlocker.shouldBlockRequest('https://doubleclick.net/pixel.gif', 'https://example.com/other', false)).assertTrue();
     });
   });
 
@@ -257,6 +289,8 @@ export default function mollyCoreTest(): void {
       expect(mobileCands[0]).assertEqual('https://m.bilibili.com/favicon.ico');
       expect(mobileCands[1]).assertEqual('https://www.bilibili.com/favicon.ico');
 
+      expect(FaviconService.getRemoteCandidateUrls('https://example.com?foo=bar')[0]).assertEqual('https://example.com/favicon.ico');
+      expect(FaviconService.getRemoteCandidateUrls('https://example.com#top')[0]).assertEqual('https://example.com/favicon.ico');
       expect(FaviconService.getRemoteCandidateUrls('about:blank').length).assertEqual(0);
       expect(FaviconService.getRemoteCandidateUrls('file:///data/a.mht').length).assertEqual(0);
     });

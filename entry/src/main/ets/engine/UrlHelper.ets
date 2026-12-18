@@ -36,12 +36,19 @@ export class UrlHelper {
 
   public static formatDisplayHost(url: string): string {
     if (!url || url.length === 0) { return ''; }
+    if (url.startsWith('file://')) { return '离线网页'; }
     let cleaned = url;
     if (cleaned.startsWith('https://')) { cleaned = cleaned.substring(8); }
     else if (cleaned.startsWith('http://')) { cleaned = cleaned.substring(7); }
     if (cleaned.startsWith('www.')) { cleaned = cleaned.substring(4); }
+    let end = cleaned.length;
     const slashIdx = cleaned.indexOf('/');
-    return slashIdx > 0 ? cleaned.substring(0, slashIdx) : cleaned;
+    if (slashIdx >= 0 && slashIdx < end) { end = slashIdx; }
+    const queryIdx = cleaned.indexOf('?');
+    if (queryIdx >= 0 && queryIdx < end) { end = queryIdx; }
+    const hashIdx = cleaned.indexOf('#');
+    if (hashIdx >= 0 && hashIdx < end) { end = hashIdx; }
+    return end < cleaned.length ? cleaned.substring(0, end) : cleaned;
   }
 
   public static displayTitle(title: string, url: string, fallback: string = ''): string {
@@ -61,12 +68,16 @@ export class UrlHelper {
     return source.length === 0 ? 'M' : source.substring(0, 1).toUpperCase();
   }
 
-  public static getAccentForHost(url: string): string {
+  public static pickPaletteByHost(url: string, palette: string[]): string {
     const host = UrlHelper.formatDisplayHost(url);
     let hash = 0;
     for (let i = 0; i < host.length; i++) {
       hash = (hash * 31 + host.charCodeAt(i)) % 10000;
     }
-    return UrlHelper.ACCENT_PALETTE[Math.abs(hash) % UrlHelper.ACCENT_PALETTE.length];
+    return palette[Math.abs(hash) % palette.length];
+  }
+
+  public static getAccentForHost(url: string): string {
+    return UrlHelper.pickPaletteByHost(url, UrlHelper.ACCENT_PALETTE);
   }
 }

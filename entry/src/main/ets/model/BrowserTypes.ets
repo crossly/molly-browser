@@ -45,6 +45,8 @@ export const SEARCH_ENGINES: SearchEngineOption[] = [
   { id: SearchEngineId.DUCKDUCKGO, name: 'DuckDuckGo', queryPrefix: 'https://duckduckgo.com/?q=', origin: 'https://duckduckgo.com', region: 'global' },
   { id: SearchEngineId.YAHOO, name: 'Yahoo', queryPrefix: 'https://search.yahoo.com/search?p=', origin: 'https://search.yahoo.com', region: 'global' }
 ];
+export const CN_SEARCH_ENGINES: SearchEngineOption[] = SEARCH_ENGINES.filter((e: SearchEngineOption) => e.region === 'cn');
+export const GLOBAL_SEARCH_ENGINES: SearchEngineOption[] = SEARCH_ENGINES.filter((e: SearchEngineOption) => e.region === 'global');
 
 export interface QuickShortcut {
   id: string;
@@ -162,6 +164,7 @@ export class BrowserTab {
   canGoForward: boolean = false;
   isSleeping: boolean = false;
   isControllerAttached: boolean = false;
+  isWebActive: boolean | null = null;
   lastActiveTime: number = Date.now();
   lastScrollY: number = 0;
   loadError: string = '';

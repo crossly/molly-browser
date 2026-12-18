@@ -1,6 +1,7 @@
 import { webview } from '@kit.ArkWeb';
 
 export const DEFAULT_READER_FONT_PX: number = 18;
+export const READER_EXIT_SIGNAL: string = '__MOLLY_READER_EXIT__';
 
 export class ReaderModeEngine {
   private static readonly ROOT_ID: string = 'molly-reader-root';
@@ -19,7 +20,7 @@ export class ReaderModeEngine {
     const darkFlag = isDark ? 'true' : 'false';
     const lines: string[] = [
       `(function(){var R='${ReaderModeEngine.ROOT_ID}',S='${ReaderModeEngine.STYLE_ID}',D=${darkFlag},F=${safeFont},MIN=${ReaderModeEngine.MIN_FONT_PX},MAX=${ReaderModeEngine.MAX_FONT_PX},doc=document;`,
-      'function clean(){var e=doc.getElementById(R);if(e){var ph=e.getAttribute("data-prev-html-overflow"),pb=e.getAttribute("data-prev-body-overflow");if(doc.documentElement)doc.documentElement.style.overflow=ph!==null?ph:"";if(doc.body)doc.body.style.overflow=pb!==null?pb:"";e.remove();}var s=doc.getElementById(S);if(s)s.remove();if(typeof window.__mollyReaderKeyHandler==="function"){window.removeEventListener("keydown",window.__mollyReaderKeyHandler);window.__mollyReaderKeyHandler=null;}}',
+      `function clean(){var e=doc.getElementById(R);if(e){var ph=e.getAttribute("data-prev-html-overflow"),pb=e.getAttribute("data-prev-body-overflow");if(doc.documentElement)doc.documentElement.style.overflow=ph!==null?ph:"";if(doc.body)doc.body.style.overflow=pb!==null?pb:"";e.remove();console.info("${READER_EXIT_SIGNAL}");}var s=doc.getElementById(S);if(s)s.remove();if(typeof window.__mollyReaderKeyHandler==="function"){window.removeEventListener("keydown",window.__mollyReaderKeyHandler);window.__mollyReaderKeyHandler=null;}}`,
       'if(doc.getElementById(R)){clean();return "disabled";}',
       'var NEG=/comment|disqus|sidebar|widget|nav|menu|footer|header|breadcrumb|banner|advert|ad-|ads|promo|sponsor|related|recommend|share|social|popup|modal|cookie|newsletter|subscribe|toolbar|login|signup|pager|pagination/i,POS=/article|content|entry|post|story|main|body|text|detail|markdown|prose|rich_media|blog/i;',
       'var STRIP="script,style,noscript,iframe,object,embed,svg,canvas,form,input,button,select,textarea,nav,aside,footer,header,[role=\\"navigation\\"],[role=\\"banner\\"],[role=\\"complementary\\"],[role=\\"contentinfo\\"],[aria-hidden=\\"true\\"]";',

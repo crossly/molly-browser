@@ -43,6 +43,7 @@ export class UserAgentManager {
 
   private static activePresetId: UserAgentPresetId = UserAgentPresetId.CHROME_MOBILE;
   private static customUserAgent: string = '';
+  private static lastAppliedGlobalUa: string = '';
 
   private static isWebKitPreset(id: UserAgentPresetId): boolean {
     return id === UserAgentPresetId.SAFARI_IPHONE || id === UserAgentPresetId.SAFARI_MAC;
@@ -81,10 +82,11 @@ export class UserAgentManager {
   }
 
   public static applyGlobalChromeUserAgent(): void {
+    const nextUa = UserAgentManager.resolveUserAgent(UserAgentManager.activePresetId, UserAgentManager.customUserAgent, false);
+    if (nextUa === UserAgentManager.lastAppliedGlobalUa) { return; }
     try {
-      webview.WebviewController.setAppCustomUserAgent(
-        UserAgentManager.resolveUserAgent(UserAgentManager.activePresetId, UserAgentManager.customUserAgent, false)
-      );
+      webview.WebviewController.setAppCustomUserAgent(nextUa);
+      UserAgentManager.lastAppliedGlobalUa = nextUa;
     } catch (_e) {}
   }
 

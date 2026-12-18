@@ -28,7 +28,7 @@ export struct PullToRefreshIndicator {
         Image($r('app.media.ic_refresh')).width(22).height(22)
           .fillColor(this.isReached() || this.isRefreshing ? this.palette.accent : this.palette.iconPrimary)
           .rotate({ angle: this.getIconAngle() })
-          .animation(this.isRefreshing ? { duration: 720, curve: Curve.Linear, iterations: -1 } : { duration: 60, curve: Curve.Linear })
+          .animation(this.isRefreshing ? { duration: 720, curve: Curve.Linear, iterations: -1 } : { duration: 0 })
       }
       .width(44).height(44).borderRadius(22).backgroundColor(this.palette.surfaceElevated)
       .border({ width: this.isReached() ? 1.5 : 0.6, color: this.isReached() ? this.palette.accent : this.palette.divider })
@@ -49,6 +49,6 @@ export struct PullToRefreshIndicator {
     .alignItems(HorizontalAlign.Center).translate({ y: this.getVisualDropY() })
     .opacity(this.pullDistanceVp > 8 || this.isRefreshing ? Math.min(1, this.isRefreshing ? 1 : this.pullDistanceVp / 42) : 0)
     .hitTestBehavior(HitTestMode.None)
-    .animation(this.pullDistanceVp > 0 && !this.isRefreshing ? { duration: 40, curve: Curve.Linear } : { duration: MOTION_MICRO, curve: Curve.FastOutSlowIn })
+    .animation(this.pullDistanceVp > 0 && !this.isRefreshing ? { duration: 0 } : { duration: MOTION_MICRO, curve: Curve.FastOutSlowIn })
   }
 }

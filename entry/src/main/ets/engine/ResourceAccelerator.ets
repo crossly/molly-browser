@@ -25,7 +25,7 @@ export class ResourceAccelerator {
     } catch (_err) {
       return null;
     }
-    if (requestUrl.length > 0 && AdBlocker.shouldBlockRequest(requestUrl, pageUrl, false)) {
+    if (requestUrl.length >= 8 && AdBlocker.shouldBlockRequest(requestUrl, pageUrl, false)) {
       AdBlocker.recordBlocked(tabId);
       return ResourceAccelerator.createEmptyBlockedResponse();
     }
@@ -34,6 +34,7 @@ export class ResourceAccelerator {
 
   public static isSafeNavigationScheme(url: string): boolean {
     if (!url || url.length === 0) { return false; }
+    if (url.startsWith('https://') || url.startsWith('http://')) { return true; }
     const lower = url.trim().toLowerCase();
     return lower.startsWith('http://') || lower.startsWith('https://') ||
       lower.startsWith('about:') || lower.startsWith('data:') ||

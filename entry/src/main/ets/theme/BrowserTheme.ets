@@ -66,12 +66,19 @@ function fadeSlideY(y: number, duration: number): TransitionEffect {
   return fadeEffect(duration).combine(TransitionEffect.translate({ y: y }).animation({ duration: duration, curve: Curve.FastOutSlowIn }));
 }
 
-export function scrimTransition(): TransitionEffect { return fadeEffect(MOTION_STANDARD); }
-export function fullPageTransition(): TransitionEffect { return fadeEffect(MOTION_STANDARD); }
-export function bottomSheetTransition(): TransitionEffect { return fadeSlideY(44, MOTION_SHEET); }
-export function snackbarTransition(): TransitionEffect { return fadeSlideY(20, MOTION_STANDARD); }
-export function centerDialogTransition(): TransitionEffect { return fadeScale(0.94); }
-export function popoverTransition(): TransitionEffect { return fadeScale(0.92); }
+const T_SCRIM: TransitionEffect = fadeEffect(MOTION_STANDARD);
+const T_FULL_PAGE: TransitionEffect = fadeEffect(MOTION_STANDARD);
+const T_BOTTOM_SHEET: TransitionEffect = fadeSlideY(44, MOTION_SHEET);
+const T_SNACKBAR: TransitionEffect = fadeSlideY(20, MOTION_STANDARD);
+const T_CENTER_DIALOG: TransitionEffect = fadeScale(0.94);
+const T_POPOVER: TransitionEffect = fadeScale(0.92);
+
+export function scrimTransition(): TransitionEffect { return T_SCRIM; }
+export function fullPageTransition(): TransitionEffect { return T_FULL_PAGE; }
+export function bottomSheetTransition(): TransitionEffect { return T_BOTTOM_SHEET; }
+export function snackbarTransition(): TransitionEffect { return T_SNACKBAR; }
+export function centerDialogTransition(): TransitionEffect { return T_CENTER_DIALOG; }
+export function popoverTransition(): TransitionEffect { return T_POPOVER; }
 
 export function fireHaptic(durationMs: number = HAPTIC_TICK): void {
   try { vibrator.startVibration({ type: 'time', duration: durationMs }, { id: 0, usage: 'touch' }).catch(() => {}); } catch (_e) {}
@@ -111,10 +118,7 @@ export function resolveHostBadgeColor(url: string, isDark: boolean, explicitColo
     return (low === '#1f1f1f' || low === '#24292e' || low === '#000000') ? '#E8EAED' : explicitColor;
   }
   if (!isDark) { return UrlHelper.getAccentForHost(url); }
-  const host = UrlHelper.formatDisplayHost(url);
-  let hash = 0;
-  for (let i = 0; i < host.length; i++) { hash = (hash * 31 + host.charCodeAt(i)) % 10000; }
-  return DARK_HOST_PALETTE[Math.abs(hash) % DARK_HOST_PALETTE.length];
+  return UrlHelper.pickPaletteByHost(url, DARK_HOST_PALETTE);
 }
 
 export function resolveExtBadgeColor(ext: string, palette: BrowserPalette): string {

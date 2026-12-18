@@ -1,7 +1,7 @@
-import { preferences } from '@kit.ArkData';
 import { common } from '@kit.AbilityKit';
 import { DEFAULT_SHORTCUTS, QuickShortcut, SearchEngineId } from '../model/BrowserTypes';
 import { UrlHelper } from '../engine/UrlHelper';
+import { PrefStore } from './StorageService';
 
 const SHORTCUTS_STORE_NAME = 'molly_shortcuts_store';
 const KEY_SHORTCUTS = 'shortcuts_v1';
@@ -9,48 +9,32 @@ const MAX_SHORTCUTS = 24;
 const FLUSH_DEBOUNCE_MS = 180;
 
 export class ShortcutService {
-  private static pref: preferences.Preferences | null = null;
+  private static readonly store: PrefStore = new PrefStore(SHORTCUTS_STORE_NAME, FLUSH_DEBOUNCE_MS);
   private static idCounter: number = 0;
-  private static flushTimer: number = -1;
 
-  public static initSync(context: common.Context): void {
-    if (ShortcutService.pref !== null) return;
-    try { ShortcutService.pref = preferences.getPreferencesSync(context, { name: SHORTCUTS_STORE_NAME }); } catch (_err) { ShortcutService.pref = null; }
-  }
-  public static flushNow(): void {
-    if (ShortcutService.flushTimer !== -1) { clearTimeout(ShortcutService.flushTimer); ShortcutService.flushTimer = -1; }
-    if (ShortcutService.pref === null) return;
-    try { ShortcutService.pref.flush().catch(() => {}); } catch (_err) {}
-  }
+  public static initSync(context: common.Context): void { ShortcutService.store.initSync(context); }
+  public static flushNow(): void { ShortcutService.store.flushNow(); }
+
   public static loadShortcuts(): QuickShortcut[] {
-    if (ShortcutService.pref === null) return ShortcutService.cloneList(DEFAULT_SHORTCUTS);
-    try {
-      const raw = ShortcutService.pref.getSync(KEY_SHORTCUTS, '') as string;
-      const parsed = raw && raw.length > 0 ? JSON.parse(raw) as QuickShortcut[] : null;
-      if (!Array.isArray(parsed)) return ShortcutService.cloneList(DEFAULT_SHORTCUTS);
-      const out: QuickShortcut[] = [];
-      for (let i = 0; i < parsed.length && out.length < MAX_SHORTCUTS; i++) {
-        const it = parsed[i];
-        if (!it || typeof it.url !== 'string' || it.url.trim().length === 0) continue;
-        const url = it.url.trim(); const title = ShortcutService.pick(it.title) ?? UrlHelper.formatDisplayHost(url);
-        out.push({ id: ShortcutService.pick(it.id) ?? ShortcutService.nextId(), title: title, url: url,
-          monogram: ShortcutService.pick(it.monogram) ?? UrlHelper.getMonogram(title, url),
-          accentColor: ShortcutService.pick(it.accentColor) ?? UrlHelper.getAccentForHost(url) });
-      }
-      return out;
-    } catch (_err) { return ShortcutService.cloneList(DEFAULT_SHORTCUTS); }
+    const parsed = ShortcutService.store.readJson<QuickShortcut[]>(KEY_SHORTCUTS);
+    if (!Array.isArray(parsed)) return ShortcutService.cloneList(DEFAULT_SHORTCUTS);
+    const out: QuickShortcut[] = [];
+    for (let i = 0; i < parsed.length && out.length < MAX_SHORTCUTS; i++) {
+      const it = parsed[i];
+      if (!it || typeof it.url !== 'string' || it.url.trim().length === 0) continue;
+      const url = it.url.trim(); const title = ShortcutService.pick(it.title) ?? UrlHelper.formatDisplayHost(url);
+      out.push({ id: ShortcutService.pick(it.id) ?? ShortcutService.nextId(), title: title, url: url,
+        monogram: ShortcutService.pick(it.monogram) ?? UrlHelper.getMonogram(title, url),
+        accentColor: ShortcutService.pick(it.accentColor) ?? UrlHelper.getAccentForHost(url) });
+    }
+    return out;
   }
+
   private static saveShortcuts(list: QuickShortcut[]): void {
-    if (ShortcutService.pref === null) return;
-    try {
-      ShortcutService.pref.putSync(KEY_SHORTCUTS, JSON.stringify(list.length > MAX_SHORTCUTS ? list.slice(0, MAX_SHORTCUTS) : list));
-      if (ShortcutService.flushTimer !== -1) clearTimeout(ShortcutService.flushTimer);
-      ShortcutService.flushTimer = setTimeout(() => {
-        ShortcutService.flushTimer = -1;
-        ShortcutService.flushNow();
-      }, FLUSH_DEBOUNCE_MS);
-    } catch (_err) {}
+    const snap = list.length > MAX_SHORTCUTS ? list.slice(0, MAX_SHORTCUTS) : list.slice();
+    ShortcutService.store.writeLazyJson(KEY_SHORTCUTS, () => JSON.stringify(snap));
   }
+
   public static addShortcut(list: QuickShortcut[], title: string, url: string): QuickShortcut[] {
     const norm = ShortcutService.normalizeUrl(url);
     if (norm.length === 0) return ShortcutService.cloneList(list);
@@ -66,10 +50,12 @@ export class ShortcutService {
     }
     ShortcutService.saveShortcuts(next); return next;
   }
+
   public static removeShortcut(list: QuickShortcut[], id: string): QuickShortcut[] {
     const next = list.filter((it: QuickShortcut): boolean => it.id !== id).map((it: QuickShortcut): QuickShortcut => ShortcutService.clone(it));
     ShortcutService.saveShortcuts(next); return next;
   }
+
   private static build(id: string, title: string, url: string): QuickShortcut {
     return { id: id, title: title, url: url, monogram: UrlHelper.getMonogram(title, url), accentColor: UrlHelper.getAccentForHost(url) };
   }
