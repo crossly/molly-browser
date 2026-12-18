@@ -1,4 +1,5 @@
 import { ToolbarPosition } from '../model/BrowserTypes';
+import { createDefaultLayoutMetrics, LayoutMetrics } from '../model/LayoutMetrics';
 import { BrowserPalette } from '../theme/BrowserTheme';
 import { UrlHelper } from '../engine/UrlHelper';
 import { UserAgentManager } from '../engine/UserAgentManager';
@@ -47,6 +48,7 @@ export struct SiteInfoSheet {
   @Prop isReaderModeActive: boolean = false;
   @Prop isDesktopMode: boolean = false;
   @Prop textZoom: number = 100;
+  @Prop layout: LayoutMetrics = createDefaultLayoutMetrics();
 
   @State confirmingClear: boolean = false;
   @State clearedFeedback: boolean = false;
@@ -215,7 +217,7 @@ export struct SiteInfoSheet {
           .onClick(() => { if (!this.clearedFeedback) this.confirmingClear = true; })
         }
       }
-      .width('92%').constraintSize({ maxWidth: 400 }).borderRadius(20).clip(true)
+      .width('92%').constraintSize({ maxWidth: this.layout.sheetMaxWidth }).borderRadius(20).clip(true)
       .backgroundColor(this.palette.surfaceElevated).border({ width: 0.6, color: this.palette.divider })
       .shadow({ radius: 28, color: this.palette.shadowColor, offsetX: 0, offsetY: 8 })
       .margin({ top: this.toolbarPosition === ToolbarPosition.TOP ? 58 : 0, bottom: this.toolbarPosition === ToolbarPosition.BOTTOM ? 68 : 0 })

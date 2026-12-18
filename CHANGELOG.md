@@ -3,6 +3,12 @@
 版本编码规范：`versionCode = MAJOR * 1_000_000 + MINOR * 10_000 + PATCH * 100 + BUILD`  
 后续迭代可通过 `node scripts/bump-version.mjs [build|patch|minor|major]` 自动同步更新 `AppScope/app.json5` 与 `AppVersion.ets`。
 
+## v1.1.0 · Build 3 (`versionCode: 1010003`)
+- **DevEco 全形态机型响应式尺寸适配**：读取 DevEco Studio 官方机型库（API 12–26.0.1），构建统一断点与形态适配引擎 `LayoutMetrics.ets`，联动 `GripAwarenessService` 完整适配方屏外屏（327×327）、直板/窄外屏（346–388vp）、16:9.5/16:10 阔屏（440vp）、手机横屏（744–809×376–440vp）、大折叠/三折双屏（712vp `md`）、折叠悬停与三折全展/平板（1024–1138vp `lg`），自动调节工具栏尺寸与侧边停靠、新标签页 3–6 列快捷网格、标签页管理 1–4 列卡片布局、设置页 1–3 列 UA 卡片及弹窗宽度。
+
+## v1.1.0 · Build 2 (`versionCode: 1010002`)
+- **顶部工具栏隐藏防闪白修复**：消除顶部工具栏自动隐藏时的 `Web` 容器重排与 `expandSafeArea` 动态切换，改为全屏恒定画布 + 纯 GPU `translate({ y })` 像素锁步联动，彻底杜绝隐藏瞬间底部闪白与画面跳动。
+
 ## v1.1.0 · Build 1 (`versionCode: 1010001`)
 - **默认 User-Agent 附带 Molly 标识**：默认移动版与桌面版 Chrome 兼容 UA 末尾追加 `Molly/1.1.0`，同步接入全局版本单源 `AppVersion.ets`。
 - **规范中英文应用名**：英文/默认环境为 `Molly`，简体中文环境为 `茉莉浏览器`。

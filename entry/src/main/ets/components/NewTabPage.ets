@@ -1,4 +1,5 @@
 import { DEFAULT_SHORTCUTS, getSearchEngineOption, QuickShortcut, SearchEngineId, ToolbarPosition } from '../model/BrowserTypes';
+import { buildGridColumnsTemplate, createDefaultLayoutMetrics, LayoutMetrics } from '../model/LayoutMetrics';
 import { BrowserPalette } from '../theme/BrowserTheme';
 
 @Component
@@ -12,6 +13,7 @@ export struct NewTabPage {
   @Prop shortcuts: QuickShortcut[] = DEFAULT_SHORTCUTS;
   @Prop totalBlockedRequests: number = 0;
   @Prop estimatedMemorySavedMb: number = 0;
+  @Prop layout: LayoutMetrics = createDefaultLayoutMetrics();
   @State isEditingShortcuts: boolean = false;
   @State showAddDialog: boolean = false;
   @State newTitle: string = '';
@@ -24,7 +26,9 @@ export struct NewTabPage {
   onRemoveShortcut: (id: string) => void = () => {};
 
   private getGridHeight(): number {
-    return Math.max(1, Math.ceil((this.shortcuts.length + 1) / 4)) * 88;
+    const cols = Math.max(1, this.layout.ntpColumns);
+    const rowH = this.layout.isCompactHeight ? 78 : 88;
+    return Math.max(1, Math.ceil((this.shortcuts.length + 1) / cols)) * rowH;
   }
 
   private resolveShortcutAccent(rawColor: string): string {
@@ -39,14 +43,15 @@ export struct NewTabPage {
     Stack({ alignContent: Alignment.Center }) {
       Scroll() {
         Column() {
-          Blank().height(this.toolbarPosition === ToolbarPosition.TOP ? 30 : 40)
+          Blank().height(this.toolbarPosition === ToolbarPosition.TOP ? Math.max(8, this.layout.ntpTopSpacer - 6) : this.layout.ntpTopSpacer)
           if (this.isIncognito) {
             this.IncognitoHero()
           } else {
             this.StandardNewTabHero()
           }
-          Blank().height(this.toolbarPosition === ToolbarPosition.BOTTOM ? 86 : 36)
-        }.width('100%').constraintSize({ maxWidth: 560 }).alignItems(HorizontalAlign.Center).padding({ left: 20, right: 20 })
+          Blank().height(this.toolbarPosition === ToolbarPosition.BOTTOM ? (this.layout.isCompactHeight ? 68 : 86) : 28)
+        }.width('100%').constraintSize({ maxWidth: this.layout.ntpMaxWidth }).alignItems(HorizontalAlign.Center)
+          .padding({ left: this.layout.horizontalPadding, right: this.layout.horizontalPadding })
       }
       .width('100%').height('100%').align(Alignment.Top).scrollBar(BarState.Off)
       .backgroundColor(this.palette.pageBg)
@@ -60,16 +65,16 @@ export struct NewTabPage {
 
   @Builder
   private StandardNewTabHero() {
-    Column({ space: 22 }) {
+    Column({ space: this.layout.isCompactHeight ? 14 : 22 }) {
       // Original Molly (茉莉) Brand Header — clean, warm, zero third-party trademark resemblance
       Column({ space: 10 }) {
         Row({ space: 12 }) {
           Image($r('app.media.ic_molly_logo'))
-            .width(50).height(50).borderRadius(15).objectFit(ImageFit.Cover)
+            .width(this.layout.ntpLogoSize).height(this.layout.ntpLogoSize).borderRadius(Math.round(this.layout.ntpLogoSize * 0.3)).objectFit(ImageFit.Cover)
             .shadow({ radius: 14, color: this.palette.shadowColor, offsetX: 0, offsetY: 4 })
           Column({ space: 2 }) {
             Text('Molly')
-              .fontSize(34).fontWeight(FontWeight.Bold)
+              .fontSize(this.layout.isCompactHeight ? 26 : 34).fontWeight(FontWeight.Bold)
               .fontColor(this.palette.isDark ? '#8AB4F8' : '#1B8AC6')
             Text(`ArkWeb 内核 · ${getSearchEngineOption(this.searchEngine).name}搜索`)
               .fontSize(12).fontColor(this.palette.textSecondary)
@@ -79,9 +84,9 @@ export struct NewTabPage {
 
       Row({ space: 10 }) {
         Image($r('app.media.ic_search')).width(20).height(20).fillColor(this.palette.textSecondary).margin({ left: 16 })
-        Text('搜索或输入网址').fontSize(16).fontColor(this.palette.textSecondary).layoutWeight(1)
+        Text('搜索或输入网址').fontSize(this.layout.isCompactHeight ? 14 : 16).fontColor(this.palette.textSecondary).layoutWeight(1)
       }
-      .width('100%').height(50).borderRadius(25).backgroundColor(this.palette.omniboxBg)
+      .width('100%').height(this.layout.isCompactHeight ? 42 : 50).borderRadius(this.layout.isCompactHeight ? 21 : 25).backgroundColor(this.palette.omniboxBg)
       .alignItems(VerticalAlign.Center).onClick(() => this.onSearchBarTap())
 
       if (this.isEditingShortcuts) {
@@ -99,9 +104,9 @@ export struct NewTabPage {
             Stack({ alignContent: Alignment.TopEnd }) {
               Column({ space: 7 }) {
                 Stack({ alignContent: Alignment.Center }) {
-                  Text(shortcut.monogram).fontSize(shortcut.monogram.length > 1 ? 15 : 19)
+                  Text(shortcut.monogram).fontSize(shortcut.monogram.length > 1 ? 14 : 18)
                     .fontWeight(FontWeight.Bold).fontColor(this.resolveShortcutAccent(shortcut.accentColor))
-                }.width(48).height(48).borderRadius(24).backgroundColor(this.palette.chipBg)
+                }.width(this.layout.ntpIconSize).height(this.layout.ntpIconSize).borderRadius(this.layout.ntpIconSize / 2).backgroundColor(this.palette.chipBg)
                 Text(shortcut.title).fontSize(12).fontColor(this.palette.textPrimary)
                   .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
               }
@@ -122,15 +127,15 @@ export struct NewTabPage {
         GridItem() {
           Column({ space: 7 }) {
             Stack({ alignContent: Alignment.Center }) {
-              Image($r('app.media.ic_add')).width(22).height(22).fillColor(this.palette.textSecondary)
-            }.width(48).height(48).borderRadius(24).backgroundColor(this.palette.chipBg)
+              Image($r('app.media.ic_add')).width(20).height(20).fillColor(this.palette.textSecondary)
+            }.width(this.layout.ntpIconSize).height(this.layout.ntpIconSize).borderRadius(this.layout.ntpIconSize / 2).backgroundColor(this.palette.chipBg)
               .border({ width: 1, style: BorderStyle.Dashed, color: this.palette.cardBorder })
             Text('添加').fontSize(12).fontColor(this.palette.textSecondary)
           }
           .width('100%').padding({ top: 6, bottom: 6 }).alignItems(HorizontalAlign.Center)
           .onClick(() => { this.newTitle = ''; this.newUrl = ''; this.showAddDialog = true; })
         }
-      }.columnsTemplate('1fr 1fr 1fr 1fr').columnsGap(10).rowsGap(12).width('100%').height(this.getGridHeight())
+      }.columnsTemplate(buildGridColumnsTemplate(this.layout.ntpColumns)).columnsGap(10).rowsGap(10).width('100%').height(this.getGridHeight())
 
       Column({ space: 10 }) {
         Row({ space: 8 }) {

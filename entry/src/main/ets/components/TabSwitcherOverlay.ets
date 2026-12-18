@@ -1,4 +1,5 @@
 import { BrowserTab, FabPositionMode } from '../model/BrowserTypes';
+import { buildGridColumnsTemplate, createDefaultLayoutMetrics, LayoutMetrics } from '../model/LayoutMetrics';
 import { BrowserPalette } from '../theme/BrowserTheme';
 import { UrlHelper } from '../engine/UrlHelper';
 import { GripAwarenessService, GripDetectionSource, GripHand, ScreenFormFactor } from '../services/GripAwarenessService';
@@ -14,6 +15,7 @@ struct SwipeableTabCard {
   @Prop isSleeping: boolean = false;
   @Prop isDesktopMode: boolean = false;
   @Prop isActive: boolean = false;
+  @Prop cardHeight: number = 188;
 
   @State dragX: number = 0;
   @State isSwiping: boolean = false;
@@ -65,7 +67,7 @@ struct SwipeableTabCard {
       }.width('100%').layoutWeight(1).justifyContent(FlexAlign.Center).alignItems(HorizontalAlign.Center)
         .padding({ left: 10, right: 10, bottom: 12 }).borderRadius({ bottomLeft: 16, bottomRight: 16 }).backgroundColor(this.palette.pageBg)
     }
-    .width('100%').height(188).borderRadius(18).backgroundColor(this.palette.cardBg).clip(true)
+    .width('100%').height(this.cardHeight).borderRadius(18).backgroundColor(this.palette.cardBg).clip(true)
     .border({ width: this.isActive ? 2.4 : 0.8, color: this.isActive ? this.palette.accent : this.palette.cardBorder })
     .translate({ x: this.dragX })
     .rotate({ angle: Math.max(-8, Math.min(8, this.dragX * 0.04)) })
@@ -107,6 +109,7 @@ export struct TabSwitcherOverlay {
   @Prop detectionSource: GripDetectionSource = 'default';
   @Prop formFactor: ScreenFormFactor = 'wide_phone';
   @Prop isFoldExpanded: boolean = false;
+  @Prop layout: LayoutMetrics = createDefaultLayoutMetrics();
   @Prop uiRevision: number = 0;
   @State confirmCloseAll: boolean = false;
   @State containerWidthVp: number = 400;
@@ -232,13 +235,14 @@ export struct TabSwitcherOverlay {
                   isSleeping: tab.isSleeping,
                   isDesktopMode: tab.isDesktopMode,
                   isActive: tab.id === this.activeTabId,
+                  cardHeight: this.layout.tabCardHeight,
                   onSelect: () => this.onSelectTab(tab.id),
                   onClose: () => this.onCloseTab(tab.id)
                 })
               }
-            }, (tab: BrowserTab) => `${tab.id}_${tab.title}_${tab.isSleeping}_${tab.isDesktopMode}_${tab.id === this.activeTabId}_${this.uiRevision}`)
-          }.columnsTemplate((this.isFoldExpanded || this.containerWidthVp >= 560) ? '1fr 1fr 1fr' : '1fr 1fr')
-            .columnsGap(14).rowsGap(14).padding({ left: 14, right: 14, top: 14, bottom: 112 }).layoutWeight(1).width('100%')
+            }, (tab: BrowserTab) => `${tab.id}_${tab.title}_${tab.isSleeping}_${tab.isDesktopMode}_${tab.id === this.activeTabId}_${this.layout.tabCardHeight}_${this.uiRevision}`)
+          }.columnsTemplate(buildGridColumnsTemplate(this.layout.tabGridColumns))
+            .columnsGap(14).rowsGap(14).padding({ left: this.layout.horizontalPadding, right: this.layout.horizontalPadding, top: 14, bottom: 112 }).layoutWeight(1).width('100%')
         }
       }.width('100%').height('100%').backgroundColor(this.palette.pageBg)
 

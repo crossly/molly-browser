@@ -1,4 +1,5 @@
 import { ToolbarPosition } from '../model/BrowserTypes';
+import { createDefaultLayoutMetrics, LayoutMetrics } from '../model/LayoutMetrics';
 import { BrowserPalette } from '../theme/BrowserTheme';
 import { UrlHelper } from '../engine/UrlHelper';
 import { GestureController } from '../engine/GestureController';
@@ -26,6 +27,7 @@ export struct ChromeToolbar {
   @Prop effectiveHand: GripHand = 'right';
   @Prop smartAdaptiveLayout: boolean = true;
   @Prop isFoldExpanded: boolean = false;
+  @Prop layout: LayoutMetrics = createDefaultLayoutMetrics();
   @State omniboxDragX: number = 0;
   @State toolbarDragY: number = 0;
   @State isDraggingGesture: boolean = false;
@@ -56,7 +58,7 @@ export struct ChromeToolbar {
   }
   private getTranslateY(): number {
     if (!this.isVisible) {
-      return this.toolbarPosition === ToolbarPosition.TOP ? -(this.topAvoidHeight + 60) : this.bottomAvoidHeight + 92;
+      return this.toolbarPosition === ToolbarPosition.TOP ? -(this.topAvoidHeight + this.layout.toolbarHeight) : this.bottomAvoidHeight + 92;
     }
     return this.toolbarDragY * 0.45;
   }
@@ -67,14 +69,14 @@ export struct ChromeToolbar {
       Button({ type: ButtonType.Circle, stateEffect: true }) {
         Image($r('app.media.ic_back')).width(20).height(20)
           .fillColor(this.canGoBack ? this.palette.iconPrimary : this.palette.iconDisabled)
-      }.width(34).height(34).backgroundColor(Color.Transparent).enabled(this.canGoBack)
+      }.width(this.layout.toolbarBtnSize).height(this.layout.toolbarBtnSize).backgroundColor(Color.Transparent).enabled(this.canGoBack)
         .onClick(() => this.onBack())
         .gesture(LongPressGesture({ repeat: false, duration: 420 }).onAction(() => { if (this.canGoBack) { this.onBackLongPress(); } }))
 
       Button({ type: ButtonType.Circle, stateEffect: true }) {
         Image($r('app.media.ic_forward')).width(20).height(20)
           .fillColor(this.canGoForward ? this.palette.iconPrimary : this.palette.iconDisabled)
-      }.width(34).height(34).backgroundColor(Color.Transparent).enabled(this.canGoForward)
+      }.width(this.layout.toolbarBtnSize).height(this.layout.toolbarBtnSize).backgroundColor(Color.Transparent).enabled(this.canGoForward)
         .onClick(() => this.onForward())
         .gesture(LongPressGesture({ repeat: false, duration: 420 }).onAction(() => { if (this.canGoForward) { this.onForwardLongPress(); } }))
     }
@@ -88,7 +90,7 @@ export struct ChromeToolbar {
           .fontSize(this.tabCount > 99 ? 10 : 11).fontWeight(FontWeight.Bold)
           .fontColor(this.palette.iconPrimary).textAlign(TextAlign.Center)
       }.width(20).height(20).borderRadius(5).border({ width: 1.8, color: this.palette.iconPrimary })
-    }.width(34).height(34).backgroundColor(Color.Transparent)
+    }.width(this.layout.toolbarBtnSize).height(this.layout.toolbarBtnSize).backgroundColor(Color.Transparent)
       .onClick(() => this.onTabSwitcherTap())
       .gesture(LongPressGesture({ repeat: false, duration: 420 }).onAction(() => this.onTabCounterLongPress()))
   }
@@ -102,7 +104,7 @@ export struct ChromeToolbar {
           Row().width(7).height(7).borderRadius(4).backgroundColor(this.palette.accent).margin({ top: -1, right: -1 })
         }
       }
-    }.width(34).height(34).backgroundColor(Color.Transparent).onClick(() => this.onMenuTap())
+    }.width(this.layout.toolbarBtnSize).height(this.layout.toolbarBtnSize).backgroundColor(Color.Transparent).onClick(() => this.onMenuTap())
   }
 
   @Builder
@@ -174,7 +176,7 @@ export struct ChromeToolbar {
           this.MenuButton()
         }
       }
-    }.width('100%').height(52).padding({ left: 6, right: 6 }).alignItems(VerticalAlign.Center)
+    }.width('100%').height(this.layout.toolbarHeight).padding({ left: 6, right: 6 }).alignItems(VerticalAlign.Center)
   }
 
   @Builder
@@ -195,7 +197,7 @@ export struct ChromeToolbar {
         }.width('100%')
       }
       .width('100%').backgroundColor(this.palette.toolbarBg).expandSafeArea([SafeAreaType.SYSTEM], [SafeAreaEdge.TOP])
-      .translate({ y: this.getTranslateY() }).opacity(this.isVisible ? 1 : 0)
+      .translate({ y: this.getTranslateY() })
       .hitTestBehavior(this.isVisible ? HitTestMode.Default : HitTestMode.None)
       .animation(this.isDraggingGesture ? { duration: 0 } : { duration: 220, curve: Curve.FastOutSlowIn })
     } else {
@@ -204,12 +206,12 @@ export struct ChromeToolbar {
           this.ToolbarInnerRow()
           this.ProgressBarLine()
         }
-        .width('100%').constraintSize({ maxWidth: this.isFoldExpanded ? 540 : 720 }).height(54)
-        .borderRadius(27).clip(true).backgroundColor(this.palette.floatingBarBg).backgroundBlurStyle(BlurStyle.Thin)
+        .width('100%').constraintSize({ maxWidth: this.layout.floatingBarMaxWidth }).height(this.layout.toolbarHeight + 2)
+        .borderRadius((this.layout.toolbarHeight + 2) / 2).clip(true).backgroundColor(this.palette.floatingBarBg).backgroundBlurStyle(BlurStyle.Thin)
         .border({ width: 0.8, color: this.palette.floatingBorder }).shadow({ radius: 22, color: this.palette.shadowColor, offsetX: 0, offsetY: 6 })
       }
       .width('100%')
-      .alignItems(this.isFoldExpanded && this.smartAdaptiveLayout
+      .alignItems((this.layout.floatingBarSideAnchor || this.isFoldExpanded) && this.smartAdaptiveLayout
         ? (this.effectiveHand === 'left' ? HorizontalAlign.Start : HorizontalAlign.End)
         : HorizontalAlign.Center)
       .padding({ left: 10, right: 10, bottom: 6 }).translate({ y: this.getTranslateY() })

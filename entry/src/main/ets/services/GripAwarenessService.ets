@@ -2,10 +2,11 @@ import { sensor } from '@kit.SensorServiceKit';
 import { motion } from '@kit.MultimodalAwarenessKit';
 import { deviceInfo } from '@kit.BasicServicesKit';
 import { display } from '@kit.ArkUI';
+import { classifyFormFactor, ScreenFormFactor } from '../model/LayoutMetrics';
 
+export { ScreenFormFactor };
 export type GripHand = 'left' | 'right';
 export type GripDetectionSource = 'ai_holding' | 'ai_operating' | 'gravity_tilt' | 'touch' | 'default';
-export type ScreenFormFactor = 'compact_phone' | 'wide_phone' | 'fold_expanded' | 'fold_half';
 
 export interface GripState {
   hand: GripHand;
@@ -14,6 +15,8 @@ export interface GripState {
   formFactor: ScreenFormFactor;
   isFoldable: boolean;
   isFoldExpanded: boolean;
+  viewportWidthVp: number;
+  viewportHeightVp: number;
 }
 
 export type GripChangeListener = (state: GripState) => void;
@@ -26,6 +29,9 @@ export class GripAwarenessService {
   private formFactor: ScreenFormFactor = 'wide_phone';
   private foldable: boolean = false;
   private foldExpanded: boolean = false;
+  private halfFolded: boolean = false;
+  private vpWidthVp: number = 440;
+  private vpHeightVp: number = 744;
   private gx: number = 0;
   private gy: number = 9.8;
   private tiltDeg: number = 0;
@@ -57,7 +63,9 @@ export class GripAwarenessService {
     const roll = Math.atan2(this.gx, Math.abs(this.gy)) * 57.29578;
     this.tiltDeg = Math.round(roll * 10) / 10;
     if (this.aiLocked) { return; }
-    const thresh: number = (this.formFactor === 'wide_phone' || this.foldExpanded) ? 6.8 : 8.5;
+    const thresh: number = (this.formFactor === 'fold_expanded' || this.formFactor === 'fold_half' || this.formFactor === 'tablet_wide')
+      ? 6.2
+      : (this.formFactor === 'wide_phone' ? 6.5 : (this.formFactor === 'cover_square' ? 9.5 : 8.5));
     const cand: GripHand | null = roll >= thresh ? 'right' : (roll <= -thresh ? 'left' : null);
     if (cand === null || cand === this.hand) { this.pendingHand = null; return; }
     const now = Date.now();
@@ -114,14 +122,15 @@ export class GripAwarenessService {
     if (wVp <= 0 || hVp <= 0) { return; }
     const prevForm = this.formFactor;
     const prevExp = this.foldExpanded;
-    if (wVp >= 560) {
-      this.foldExpanded = true;
-      if (this.formFactor !== 'fold_half') { this.formFactor = 'fold_expanded'; }
-    } else {
-      this.foldExpanded = false;
-      this.formFactor = (hVp / wVp <= 1.92 || wVp >= 395) ? 'wide_phone' : 'compact_phone';
+    const prevW = Math.round(this.vpWidthVp);
+    const prevH = Math.round(this.vpHeightVp);
+    this.vpWidthVp = wVp;
+    this.vpHeightVp = hVp;
+    this.formFactor = classifyFormFactor(wVp, hVp, this.halfFolded);
+    this.foldExpanded = this.formFactor === 'fold_expanded' || this.formFactor === 'fold_half' || this.formFactor === 'tablet_wide';
+    if (prevForm !== this.formFactor || prevExp !== this.foldExpanded || Math.abs(prevW - Math.round(wVp)) >= 12 || Math.abs(prevH - Math.round(hVp)) >= 12) {
+      this.notify();
     }
-    if (prevForm !== this.formFactor || prevExp !== this.foldExpanded) { this.notify(); }
   }
 
   public recordTouchPoint(nx: number, ny: number): void {
@@ -139,7 +148,8 @@ export class GripAwarenessService {
   public getState(): GripState {
     return {
       hand: this.hand, source: this.source, tiltAngleDeg: this.tiltDeg,
-      formFactor: this.formFactor, isFoldable: this.foldable, isFoldExpanded: this.foldExpanded
+      formFactor: this.formFactor, isFoldable: this.foldable, isFoldExpanded: this.foldExpanded,
+      viewportWidthVp: this.vpWidthVp, viewportHeightVp: this.vpHeightVp
     };
   }
 
@@ -148,7 +158,12 @@ export class GripAwarenessService {
   }
 
   public static getFormFactorLabel(f: ScreenFormFactor): string {
-    return f === 'fold_expanded' ? '折叠展开' : (f === 'fold_half' ? '折叠悬停' : (f === 'wide_phone' ? '阔屏适配' : '单手模式'));
+    if (f === 'cover_square') { return '方屏外屏'; }
+    if (f === 'phone_landscape') { return '横屏模式'; }
+    if (f === 'tablet_wide') { return '宽屏平板'; }
+    if (f === 'fold_expanded') { return '折叠展开'; }
+    if (f === 'fold_half') { return '折叠悬停'; }
+    return f === 'wide_phone' ? '阔屏适配' : '直板模式';
   }
 
   private refreshDisplay(): void {
@@ -159,9 +174,12 @@ export class GripAwarenessService {
   }
 
   private applyFold(s: display.FoldStatus): void {
-    if (s === display.FoldStatus.FOLD_STATUS_EXPANDED) { this.foldExpanded = true; this.formFactor = 'fold_expanded'; }
-    else if (s === display.FoldStatus.FOLD_STATUS_HALF_FOLDED) { this.foldExpanded = true; this.formFactor = 'fold_half'; }
-    else { this.foldExpanded = false; this.refreshDisplay(); }
+    this.halfFolded = s === display.FoldStatus.FOLD_STATUS_HALF_FOLDED;
+    this.refreshDisplay();
+    if (s === display.FoldStatus.FOLD_STATUS_EXPANDED && !this.foldExpanded) {
+      this.foldExpanded = true;
+      this.formFactor = 'fold_expanded';
+    }
     this.notify();
   }
 

@@ -12,6 +12,7 @@ import {
 } from '../model/BrowserTypes';
 import { BrowserPalette } from '../theme/BrowserTheme';
 import { AppVersion } from '../model/AppVersion';
+import { createDefaultLayoutMetrics, LayoutMetrics } from '../model/LayoutMetrics';
 import { UserAgentManager, UserAgentPreset } from '../engine/UserAgentManager';
 import { GripAwarenessService, GripDetectionSource, GripHand, ScreenFormFactor } from '../services/GripAwarenessService';
 
@@ -115,6 +116,7 @@ export struct SettingsPanel {
   @Prop detectedHand: GripHand = 'right';
   @Prop gripSource: GripDetectionSource = 'default';
   @Prop formFactor: ScreenFormFactor = 'wide_phone';
+  @Prop layout: LayoutMetrics = createDefaultLayoutMetrics();
 
   @State customUaDraft: string = '';
 
@@ -139,7 +141,7 @@ export struct SettingsPanel {
   private uaName(): string { return UserAgentManager.getPresetById(this.settings.userAgentPreset).name; }
 
   private uaPresets(): UserAgentPreset[] {
-    const _key = `${this.settings.userAgentPreset}_${this.palette.isDark}`;
+    const _key = `${this.settings.userAgentPreset}_${this.palette.isDark}_${this.layout.uaCardWidthPct}`;
     return _key.length > 0 ? UserAgentManager.PRESETS.slice() : UserAgentManager.PRESETS;
   }
 
@@ -170,11 +172,11 @@ export struct SettingsPanel {
           Column({ space: 3 }) {
             Row({ space: 8 }) {
               Text(`${AppVersion.APP_NAME_ZH} · ${AppVersion.APP_NAME_EN}`).fontSize(17).fontWeight(FontWeight.Bold).fontColor(this.palette.textPrimary)
-              Text(GripAwarenessService.getFormFactorLabel(this.formFactor))
+              Text(`${GripAwarenessService.getFormFactorLabel(this.formFactor)} · ${this.layout.widthBp.toUpperCase()}`)
                 .fontSize(10).fontWeight(FontWeight.Medium).fontColor(this.palette.accent)
                 .padding({ left: 7, right: 7, top: 2, bottom: 2 }).borderRadius(8).backgroundColor(this.palette.accentSoftBg)
             }
-            Text(`${AppVersion.DISPLAY_VERSION} · ${this.uaName()} · ${GripAwarenessService.getSourceLabel(this.gripSource)}（${this.detectedHand === 'left' ? '左手' : '右手'}）`)
+            Text(`${AppVersion.DISPLAY_VERSION} · ${Math.round(this.layout.widthVp)}×${Math.round(this.layout.heightVp)}vp · ${GripAwarenessService.getSourceLabel(this.gripSource)}（${this.detectedHand === 'left' ? '左手' : '右手'}）`)
               .fontSize(12).fontColor(this.palette.textSecondary).maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
           }.alignItems(HorizontalAlign.Start).layoutWeight(1)
         }
@@ -282,11 +284,11 @@ export struct SettingsPanel {
                 }.width(16).height(16).borderRadius(8)
                   .border({ width: 1.5, color: this.settings.userAgentPreset === p.id ? this.palette.accent : this.palette.cardBorder })
               }
-              .width('48.6%').padding({ left: 11, right: 9, top: 9, bottom: 9 }).margin({ bottom: 8 }).borderRadius(14)
+              .width(this.layout.uaCardWidthPct).padding({ left: 11, right: 9, top: 9, bottom: 9 }).margin({ bottom: 8 }).borderRadius(14)
               .backgroundColor(this.settings.userAgentPreset === p.id ? this.palette.accentSoftBg : this.palette.surfaceElevated)
               .border({ width: this.settings.userAgentPreset === p.id ? 1.5 : 0.6, color: this.settings.userAgentPreset === p.id ? this.palette.accent : this.palette.divider })
               .onClick(() => this.patch((d: BrowserSettings) => { d.userAgentPreset = p.id; }))
-            }, (p: UserAgentPreset) => `${p.id}_${this.settings.userAgentPreset === p.id}_${this.palette.isDark}`)
+            }, (p: UserAgentPreset) => `${p.id}_${this.settings.userAgentPreset === p.id}_${this.palette.isDark}_${this.layout.uaCardWidthPct}`)
           }.width('100%')
 
           if (this.settings.userAgentPreset === UserAgentPresetId.CUSTOM) {
@@ -487,7 +489,8 @@ export struct SettingsPanel {
         .backgroundColor(this.palette.cardBg).border({ width: 0.6, color: this.palette.divider }).clip(true)
 
         Blank().height(this.bottomAvoidHeight + 24)
-      }.width('100%').constraintSize({ maxWidth: 640 }).padding({ left: 16, right: 16 }).alignItems(HorizontalAlign.Center)
+      }.width('100%').constraintSize({ maxWidth: this.layout.settingsMaxWidth })
+        .padding({ left: this.layout.horizontalPadding, right: this.layout.horizontalPadding }).alignItems(HorizontalAlign.Center)
     }.width('100%').layoutWeight(1).align(Alignment.Top).scrollBar(BarState.Off)
       .expandSafeArea([SafeAreaType.SYSTEM], [SafeAreaEdge.BOTTOM])
   }

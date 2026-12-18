@@ -3,6 +3,7 @@ import { BrowserTab, RenderModeSetting, SearchEngineId } from '../main/ets/model
 import { UrlHelper } from '../main/ets/engine/UrlHelper';
 import { UserAgentManager } from '../main/ets/engine/UserAgentManager';
 import { AppVersion } from '../main/ets/model/AppVersion';
+import { classifyFormFactor, resolveLayoutMetrics, resolveWidthBreakpoint } from '../main/ets/model/LayoutMetrics';
 import { PerformanceMonitor } from '../main/ets/engine/PerformanceMonitor';
 
 export default function mollyCoreTest(): void {
@@ -162,6 +163,39 @@ export default function mollyCoreTest(): void {
       const multiSnapshot = PerformanceMonitor.buildSnapshot(tabs, RenderModeSetting.ISOLATED_MULTI, 0);
       expect(multiSnapshot.renderModeLabel).assertEqual('多进程隔离');
       expect(multiSnapshot.estimatedMemorySavedMb).assertEqual(42);
+    });
+  });
+
+  describe('LayoutMetricsTest', () => {
+    it('classifiesDevEcoOfficialDeviceProfilesAccurately', 0, () => {
+      // Huawei_WideFold 3.5" cover screen (980x980 @ 480dpi -> 327x327 vp)
+      expect(classifyFormFactor(327, 327, false)).assertEqual('cover_square');
+      expect(resolveLayoutMetrics(327, 327, 'cover_square').tabGridColumns).assertEqual(1);
+
+      // Huawei_Phone API 20-26 (1316x2832 @ 560dpi -> 376x809 vp) & Foldable cover (346x801 vp)
+      expect(classifyFormFactor(376, 809, false)).assertEqual('compact_phone');
+      expect(classifyFormFactor(346, 801, false)).assertEqual('compact_phone');
+
+      // ACO-AL00 16:9.5 wide phone (440x744 vp) & Huawei_WideFold inner 16:10 (440x707 vp)
+      expect(classifyFormFactor(440, 744, false)).assertEqual('wide_phone');
+      expect(classifyFormFactor(440, 707, false)).assertEqual('wide_phone');
+      expect(resolveLayoutMetrics(440, 744, 'wide_phone').ntpColumns).assertEqual(4);
+
+      // Phone landscape (809x376 vp & 744x440 vp)
+      expect(classifyFormFactor(809, 376, false)).assertEqual('phone_landscape');
+      expect(resolveLayoutMetrics(809, 376, 'phone_landscape').ntpColumns).assertEqual(6);
+
+      // Huawei_Foldable expanded (712x799 vp) & TripleFold dual (712x776 vp)
+      expect(classifyFormFactor(712, 799, false)).assertEqual('fold_expanded');
+      expect(classifyFormFactor(712, 776, false)).assertEqual('fold_expanded');
+      expect(resolveWidthBreakpoint(712)).assertEqual('md');
+      expect(resolveLayoutMetrics(712, 799, 'fold_expanded').tabGridColumns).assertEqual(3);
+
+      // Huawei_TripleFold full (1107x776 vp) & Huawei_Tablet (1138x711 / 1024x640 vp)
+      expect(classifyFormFactor(1107, 776, false)).assertEqual('tablet_wide');
+      expect(classifyFormFactor(1138, 711, false)).assertEqual('tablet_wide');
+      expect(resolveWidthBreakpoint(1107)).assertEqual('lg');
+      expect(resolveLayoutMetrics(1107, 776, 'tablet_wide').tabGridColumns).assertEqual(4);
     });
   });
 }

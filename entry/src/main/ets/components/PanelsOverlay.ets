@@ -1,4 +1,5 @@
 import { BookmarkItem, BrowserSettings, createDefaultSettings, HistoryItem } from '../model/BrowserTypes';
+import { createDefaultLayoutMetrics, LayoutMetrics } from '../model/LayoutMetrics';
 import { BrowserPalette } from '../theme/BrowserTheme';
 import { UrlHelper } from '../engine/UrlHelper';
 import { SettingsPanel } from './SettingsPanel';
@@ -18,6 +19,7 @@ export struct PanelsOverlay {
   @Prop detectedHand: GripHand = 'right';
   @Prop gripSource: GripDetectionSource = 'default';
   @Prop formFactor: ScreenFormFactor = 'wide_phone';
+  @Prop layout: LayoutMetrics = createDefaultLayoutMetrics();
 
   @State filterText: string = '';
   @State confirmAction: string = '';
@@ -138,7 +140,7 @@ export struct PanelsOverlay {
         } else if (this.panelType === ActivePanelType.SETTINGS) {
           SettingsPanel({
             palette: this.palette, settings: this.settings, bottomAvoidHeight: this.bottomAvoidHeight,
-            detectedHand: this.detectedHand, gripSource: this.gripSource, formFactor: this.formFactor,
+            detectedHand: this.detectedHand, gripSource: this.gripSource, formFactor: this.formFactor, layout: this.layout,
             onUpdateSettings: (next: BrowserSettings) => this.onUpdateSettings(next),
             onOpenPerformanceCenter: () => { this.onDismiss(); this.onOpenPerformanceCenter(); },
             onOpenPrivacyPolicy: () => { this.onOpenPrivacyPolicy(); },

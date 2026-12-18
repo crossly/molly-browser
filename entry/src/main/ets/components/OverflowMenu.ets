@@ -1,4 +1,5 @@
 import { ToolbarPosition } from '../model/BrowserTypes';
+import { createDefaultLayoutMetrics, LayoutMetrics } from '../model/LayoutMetrics';
 import { BrowserPalette } from '../theme/BrowserTheme';
 
 @Component
@@ -15,6 +16,7 @@ export struct OverflowMenu {
   @Prop activeDownloadCount: number = 0;
   @Prop totalBlockedCount: number = 0;
   @Prop anchorLeft: boolean = false;
+  @Prop layout: LayoutMetrics = createDefaultLayoutMetrics();
   onDismiss: () => void = () => {};
   onNewTab: () => void = () => {};
   onNewIncognitoTab: () => void = () => {};
@@ -110,7 +112,7 @@ export struct OverflowMenu {
           this.MenuRow($r('app.media.ic_settings'), '设置', '', false, () => this.onOpenSettings())
         }.width('100%')
       }
-      .width(282).constraintSize({ maxHeight: '78%' }).scrollBar(BarState.Off)
+      .width(this.layout.overflowMenuWidth).constraintSize({ maxHeight: this.layout.isCompactHeight ? '84%' : '78%' }).scrollBar(BarState.Off)
       .borderRadius(16).clip(true).backgroundColor(this.palette.surfaceElevated)
       .border({ width: 0.5, color: this.palette.divider })
       .shadow({ radius: 28, color: this.palette.shadowColor, offsetX: 0, offsetY: 8 })
