@@ -3,6 +3,9 @@
 版本编码规范：`versionCode = MAJOR * 1_000_000 + MINOR * 10_000 + PATCH * 100 + BUILD`  
 后续迭代可通过 `node scripts/bump-version.mjs [build|patch|minor|major]` 自动同步更新 `AppScope/app.json5` 与 `AppVersion.ets`。
 
+## v1.4.0 · Build 2 (`versionCode: 1040002`)
+- **修复工具栏下滑/上滑展开多标签管理器手势回归**：将 `ChromeToolbar.ets` 中被抽离到普通方法的 `PanGesture` 重新内联回顶部固定栏与底部悬浮栏的 `.parallelGesture(...)`（遵循 ArkUI ETS 编译期手势宏展开规则），完整恢复全工具栏区域下滑/上滑展开多标签页与左右滑切换标签手势。
+
 ## v1.4.0 · Build 1 (`versionCode: 1040001`)
 - **Carbon 深度审查 + Neon 全量 10x 性能优化与精简（净减 1,471 行 / -17.9%，功能零缺失）**：
   - **列表虚拟化与零子树销毁重建**：`DownloadRecord` 转为 `@Observed` + `@ObjectLink` 原地刷新进度条（后台下载期主页面 0 次/秒重绘，修复暂停按钮偶发吞点击与动画失效）；历史（300 条）、书签、离线页、下载列表统一接入 `ArrayDataSource<T>` + `LazyForEach` + `cachedCount(6)` 与纯稳定 Key，并改为 `@Link` 消除点击地址栏/切标签时的全量深拷贝（不再深拷贝 `WebviewController`）；标签切换器切换纯稳定 Key + `trackRev()` 原地 diff，彻底消除截图回调打断横滑手势与 Favicon 闪烁。
