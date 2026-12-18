@@ -263,7 +263,7 @@ export struct AddShortcutSheet {
                 palette: this.palette,
                 icon: this.isSearching() ? $r('app.media.ic_search') : $r('app.media.ic_bookmarks'),
                 title: this.isSearching() ? '未找到匹配收藏' : '收藏夹还是空的',
-                subtitle: this.isSearching() ? '换个关键词试试' : '可切换到「手动输入」，或在书签页一键导入 Chrome 书签'
+                subtitle: this.isSearching() ? '换个关键词试试' : '可切换到「手动输入」，或在书签页一键导入通用 HTML 书签'
               })
             }.width('100%').height(220)
           } else {

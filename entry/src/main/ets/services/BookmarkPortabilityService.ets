@@ -653,7 +653,7 @@ export class BookmarkPortabilityService {
       }
       const items = BookmarkPortabilityService.parseBookmarks(content);
       if (items.length === 0) {
-        return { status: 'error', items: [], message: '未识别到有效书签，请选择 Chrome / 通用 HTML 书签文件' };
+        return { status: 'error', items: [], message: '未识别到有效书签，请选择标准 HTML 或 JSON 书签文件' };
       }
       return { status: 'ok', items, message: '' };
     } catch (_e) {

@@ -3,6 +3,9 @@
 版本编码规范：`versionCode = MAJOR * 1_000_000 + MINOR * 10_000 + PATCH * 100 + BUILD`  
 后续迭代可通过 `node scripts/bump-version.mjs [build|patch|minor|major]` 自动同步更新 `AppScope/app.json5` 与 `AppVersion.ets`。
 
+## v1.4.1 · Build 4 (`versionCode: 1040104`)
+- **商店合规文案清理**：移除书签页、快捷方式选择器及导入错误提示中的第三方浏览器品牌词，统一改为「支持通用 HTML」「标准 HTML 或 JSON 书签文件」等中立表述。
+
 ## v1.4.1 · Build 3 (`versionCode: 1040103`)
 - **书签多级文件夹结构完整保留与 Chrome 风格层级浏览**：
   - 升级 `BookmarkPortabilityService.ets`：Netscape HTML 与 Chromium JSON 导入完整保留任意深度嵌套路径（如 `大杂烩/JSON`、`领水/跨链桥`），导出还原为标准嵌套 `<DT><H3>...<DL><p>` 树形结构（与 Chrome 双向无损互通）；重复导入同一份书签文件时自动为已存在但缺少完整路径的旧书签原地补全文件夹结构，支持一键撤销。

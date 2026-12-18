@@ -226,7 +226,7 @@ export struct PanelsOverlay {
     if (this.currentFolderChildCount > 0) {
       return `${this.currentFolderChildCount} 个文件夹 · 共 ${this.bookmarks.length} 条书签`;
     }
-    return `共 ${this.bookmarks.length} 条书签 · 兼容 Chrome HTML`;
+    return `共 ${this.bookmarks.length} 条书签 · 支持通用 HTML`;
   }
 
   private rebuildLists(): void {
@@ -380,7 +380,7 @@ export struct PanelsOverlay {
                 palette: this.palette,
                 icon: this.isSearching() ? $r('app.media.ic_search') : (this.currentFolderPath.length > 0 ? $r('app.media.ic_folder') : $r('app.media.ic_bookmarks')),
                 title: this.isSearching() ? '未找到匹配项' : (this.currentFolderPath.length > 0 ? '该文件夹暂无书签' : '暂无书签'),
-                subtitle: this.isSearching() ? '换个关键词试试' : (this.currentFolderPath.length > 0 ? '点击上方路径或返回键回到上一级文件夹' : '浏览网页时点击收藏，或点击上方「导入」迁入 Chrome / 通用 HTML 书签')
+                subtitle: this.isSearching() ? '换个关键词试试' : (this.currentFolderPath.length > 0 ? '点击上方路径或返回键回到上一级文件夹' : '浏览网页时点击收藏，或点击上方「导入」迁入通用 HTML 书签')
               })
             } else {
               List() {
