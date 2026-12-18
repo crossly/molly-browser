@@ -1,4 +1,4 @@
-import { DEFAULT_SHORTCUTS, getSearchEngineOption, QuickShortcut, SearchEngineId, ToolbarPosition } from '../model/BrowserTypes';
+import { DEFAULT_SHORTCUTS, getSearchEngineOption, isBottomToolbar, QuickShortcut, SearchEngineId, ToolbarPosition } from '../model/BrowserTypes';
 import { buildGridColumnsTemplate, createDefaultLayoutMetrics, LayoutMetrics } from '../model/LayoutMetrics';
 import { BrowserPalette, fireHaptic, HAPTIC_LONG_PRESS, MOTION_MICRO } from '../theme/BrowserTheme';
 import { SiteFavicon } from './OverlayPrimitives';
@@ -54,6 +54,9 @@ export struct NewTabPage {
   @Prop shortcuts: QuickShortcut[] = DEFAULT_SHORTCUTS;
   @Prop totalBlockedRequests: number = 0;
   @Prop estimatedMemorySavedMb: number = 0;
+  @Prop bottomClearance: number = 60;
+  @Prop safeLeft: number = 0;
+  @Prop safeRight: number = 0;
   @Prop @Watch('syncProvides') layout: LayoutMetrics = createDefaultLayoutMetrics();
   @State @Watch('syncProvides') isEditingShortcuts: boolean = false;
   @Provide('ntpPalette') ntpPalette: BrowserPalette = this.palette;
@@ -96,10 +99,13 @@ export struct NewTabPage {
 
   private getToolbarHintText(): string {
     if (this.toolbarPosition === ToolbarPosition.BOTTOM) {
-      return '底部悬浮工具栏 · 左右滑地址栏切标签 · 点此切顶部';
+      return '底部悬浮工具栏 · 左右滑切标签 · 点此切底部固定';
+    }
+    if (this.toolbarPosition === ToolbarPosition.BOTTOM_FIXED) {
+      return '底部固定工具栏 · 左右滑切标签 · 点此切顶部';
     }
     const modeLabel = this.autoHideToolbar ? '顶部自动隐藏栏' : '顶部固定工具栏';
-    return `${modeLabel} · 左右滑地址栏切标签 · 点此切底部`;
+    return `${modeLabel} · 左右滑切标签 · 点此切底部悬浮`;
   }
 
   build() {
@@ -112,13 +118,12 @@ export struct NewTabPage {
           } else {
             this.StandardNewTabHero()
           }
-          Blank().height(this.toolbarPosition === ToolbarPosition.BOTTOM ? (this.layout.isCompactHeight ? 68 : 86) : 28)
+          Blank().height(isBottomToolbar(this.toolbarPosition) ? (this.bottomClearance + 22) : 28)
         }.width('100%').constraintSize({ maxWidth: this.layout.ntpMaxWidth }).alignItems(HorizontalAlign.Center)
-          .padding({ left: this.layout.horizontalPadding, right: this.layout.horizontalPadding })
+          .padding({ left: Math.max(this.layout.horizontalPadding, this.safeLeft), right: Math.max(this.layout.horizontalPadding, this.safeRight) })
       }
       .width('100%').height('100%').align(Alignment.Top).scrollBar(BarState.Off)
       .backgroundColor(this.palette.pageBg)
-      .expandSafeArea([SafeAreaType.SYSTEM], [SafeAreaEdge.TOP, SafeAreaEdge.BOTTOM])
     }.width('100%').height('100%')
   }
 
@@ -189,7 +194,7 @@ export struct NewTabPage {
 
       Column({ space: 10 }) {
         Row({ space: 8 }) {
-          Image(this.toolbarPosition === ToolbarPosition.BOTTOM ? $r('app.media.ic_dock_bottom') : $r('app.media.ic_dock_top'))
+          Image(isBottomToolbar(this.toolbarPosition) ? $r('app.media.ic_dock_bottom') : $r('app.media.ic_dock_top'))
             .width(16).height(16).fillColor(this.palette.accent)
           Text(this.getToolbarHintText())
             .fontSize(12).fontColor(this.palette.textSecondary).maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })

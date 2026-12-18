@@ -1,6 +1,9 @@
 import { webview } from '@kit.ArkWeb';
 
-export enum ToolbarPosition { TOP = 'top', BOTTOM = 'bottom' }
+export enum ToolbarPosition { TOP = 'top', BOTTOM = 'bottom', BOTTOM_FIXED = 'bottom_fixed' }
+export function isBottomToolbar(pos: ToolbarPosition): boolean {
+  return pos === ToolbarPosition.BOTTOM || pos === ToolbarPosition.BOTTOM_FIXED;
+}
 export enum ThemeMode { SYSTEM = 'system', LIGHT = 'light', DARK = 'dark' }
 export enum SearchEngineId {
   BAIDU = 'baidu',

@@ -1,4 +1,4 @@
-import { ToolbarPosition } from '../model/BrowserTypes';
+import { isBottomToolbar, ToolbarPosition } from '../model/BrowserTypes';
 import { createDefaultLayoutMetrics, LayoutMetrics } from '../model/LayoutMetrics';
 import { BrowserPalette, popoverTransition, RADIUS_POPOVER } from '../theme/BrowserTheme';
 import { CircleIconBtn } from './OverlayPrimitives';
@@ -8,6 +8,8 @@ export struct FindInPageBar {
   @Prop palette: BrowserPalette;
   @Prop toolbarPosition: ToolbarPosition = ToolbarPosition.BOTTOM;
   @Prop layout: LayoutMetrics = createDefaultLayoutMetrics();
+  @Prop safeLeft: number = 0;
+  @Prop safeRight: number = 0;
   @Prop activeMatchOrdinal: number = 0;
   @Prop totalMatches: number = 0;
 
@@ -60,7 +62,9 @@ export struct FindInPageBar {
     .shadow({ radius: 20, color: this.palette.shadowColor, offsetX: 0, offsetY: 4 })
     .margin({
       top: this.toolbarPosition === ToolbarPosition.TOP ? 6 : 0,
-      bottom: this.toolbarPosition === ToolbarPosition.BOTTOM ? 8 : 0
+      bottom: isBottomToolbar(this.toolbarPosition) ? 8 : 0,
+      left: this.safeLeft,
+      right: this.safeRight
     })
     .transition(popoverTransition())
   }

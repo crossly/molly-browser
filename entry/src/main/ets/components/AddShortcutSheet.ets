@@ -102,7 +102,6 @@ struct BookmarkPickRow {
 @Component
 export struct AddShortcutSheet {
   @Prop @Watch('syncPalette') palette: BrowserPalette;
-  @Prop bottomAvoidHeight: number = 16;
   @Prop layout: LayoutMetrics = createDefaultLayoutMetrics();
   @Link @Watch('rebuildList') bookmarks: BookmarkItem[];
   @Link @Watch('syncShortcuts') shortcuts: QuickShortcut[];
@@ -191,7 +190,6 @@ export struct AddShortcutSheet {
   build() {
     BottomSheetShell({
       palette: this.palette,
-      bottomAvoidHeight: this.bottomAvoidHeight,
       maxWidth: this.layout.sheetMaxWidth,
       title: '添加主页快捷方式',
       subtitle: this.mode === 'bookmarks' ? `点选收藏即可添加或取消 · 当前 ${this.shortcuts.length}/24` : '自定义名称与网址添加到主页',

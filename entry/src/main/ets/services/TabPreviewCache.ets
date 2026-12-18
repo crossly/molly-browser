@@ -134,7 +134,7 @@ export class TabPreviewCache {
       webCtrl.webPageSnapshot(
         { id: `snap_${tabId}_${Date.now()}`, size: { width: wVp, height: hVp } },
         (err, res) => {
-          if (!err && res && res.status && res.imagePixelMap) {
+          if ((!err || !err.code) && res && res.status && res.imagePixelMap) {
             const pm = res.imagePixelMap;
             pm.scale(0.45, 0.45).then(() => { commit(pm); }).catch(() => { commit(pm); });
           } else {

@@ -4,7 +4,7 @@ import {
 } from '../model/BrowserTypes';
 import { BrowserPalette, fullPageTransition, MOTION_MICRO, RADIUS_CARD } from '../theme/BrowserTheme';
 import { AppVersion } from '../model/AppVersion';
-import { createDefaultLayoutMetrics, LayoutMetrics } from '../model/LayoutMetrics';
+import { createDefaultLayoutMetrics, createDefaultWindowSafeInsets, LayoutMetrics, WindowSafeInsets } from '../model/LayoutMetrics';
 import { UserAgentManager, UserAgentPreset } from '../engine/UserAgentManager';
 import { GripAwarenessService, GripDetectionSource, GripHand } from '../services/GripAwarenessService';
 
@@ -123,22 +123,25 @@ struct UaPresetCard {
 
 @Component
 struct SettingsBarCard {
-  @Prop palette: BrowserPalette; @Prop isTop: boolean = false; @Prop label: string = ''; @Prop desc: string = ''; @Prop active: boolean = false;
+  @Prop palette: BrowserPalette; @Prop mode: ToolbarPosition = ToolbarPosition.BOTTOM; @Prop label: string = ''; @Prop desc: string = ''; @Prop active: boolean = false;
   onTap: () => void = () => {};
   build() {
-    Column({ space: 7 }) {
+    Column({ space: 6 }) {
       Column() {
-        if (this.isTop) {
-          Row().width('100%').height(11).borderRadius(4).backgroundColor(this.active ? this.palette.accent : this.palette.textSecondary); Blank()
-          Row().width('68%').height(5).borderRadius(2.5).backgroundColor(this.palette.divider).margin({ bottom: 5 })
+        if (this.mode === ToolbarPosition.TOP) {
+          Row().width('100%').height(11).borderRadius(3).backgroundColor(this.active ? this.palette.accent : this.palette.textSecondary); Blank()
+          Row().width('68%').height(5).borderRadius(2.5).backgroundColor(this.palette.divider).margin({ bottom: 4 })
+        } else if (this.mode === ToolbarPosition.BOTTOM_FIXED) {
+          Row().width('68%').height(5).borderRadius(2.5).backgroundColor(this.palette.divider).margin({ top: 4 }); Blank()
+          Row().width('100%').height(11).borderRadius(3).backgroundColor(this.active ? this.palette.accent : this.palette.textSecondary)
         } else {
-          Row().width('68%').height(5).borderRadius(2.5).backgroundColor(this.palette.divider).margin({ top: 5 }); Blank()
-          Row().width('88%').height(12).borderRadius(6).backgroundColor(this.active ? this.palette.accent : this.palette.textSecondary).margin({ bottom: 2 })
+          Row().width('68%').height(5).borderRadius(2.5).backgroundColor(this.palette.divider).margin({ top: 4 }); Blank()
+          Row().width('84%').height(11).borderRadius(5.5).backgroundColor(this.active ? this.palette.accent : this.palette.textSecondary).margin({ bottom: 2 })
         }
-      }.width('100%').height(54).padding(7).borderRadius(12).backgroundColor(this.palette.pageBg).border({ width: 0.5, color: this.palette.divider })
-      Text(this.label).fontSize(14).fontWeight(FontWeight.Medium).fontColor(this.active ? this.palette.accent : this.palette.textPrimary)
-      Text(this.desc).fontSize(11).fontColor(this.palette.textSecondary)
-    }.width('100%').padding(10).borderRadius(16).backgroundColor(this.active ? this.palette.accentSoftBg : this.palette.surfaceElevated)
+      }.width('100%').height(52).padding(6).borderRadius(11).backgroundColor(this.palette.pageBg).border({ width: 0.5, color: this.palette.divider })
+      Text(this.label).fontSize(13).fontWeight(FontWeight.Medium).fontColor(this.active ? this.palette.accent : this.palette.textPrimary).maxLines(1)
+      Text(this.desc).fontSize(10.5).fontColor(this.palette.textSecondary).maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
+    }.width('100%').padding({ left: 8, right: 8, top: 9, bottom: 9 }).borderRadius(15).backgroundColor(this.active ? this.palette.accentSoftBg : this.palette.surfaceElevated)
       .border({ width: this.active ? 1.8 : 0.8, color: this.active ? this.palette.accent : this.palette.cardBorder })
       .animation({ duration: MOTION_MICRO, curve: Curve.FastOutSlowIn }).onClick(() => this.onTap())
   }
@@ -146,7 +149,8 @@ struct SettingsBarCard {
 
 @Component
 export struct SettingsPanel {
-  @Prop @Watch('syncProvides') palette: BrowserPalette; @Prop @Watch('syncProvides') settings: BrowserSettings = createDefaultSettings(); @Prop bottomAvoidHeight: number = 16;
+  @StorageProp('windowSafeInsets') windowSafeInsets: WindowSafeInsets = createDefaultWindowSafeInsets();
+  @Prop @Watch('syncProvides') palette: BrowserPalette; @Prop @Watch('syncProvides') settings: BrowserSettings = createDefaultSettings();
   @Prop detectedHand: GripHand = 'right'; @Prop gripSource: GripDetectionSource = 'default'; @Prop @Watch('syncProvides') layout: LayoutMetrics = createDefaultLayoutMetrics();
   @Provide('spPalette') spPalette: BrowserPalette = this.palette;
   @Provide('spSettings') spSettings: BrowserSettings = createDefaultSettings();
@@ -207,9 +211,10 @@ export struct SettingsPanel {
 
         this.GroupTitle('工具栏与单手体验', '专为 16:9.5 阔屏与折叠屏单手操控优化')
         SettingsCard({ palette: this.palette }) {
-          Row({ space: 10 }) {
-            Column() { SettingsBarCard({ palette: this.palette, isTop: false, label: '底部悬浮', desc: '悬浮胶囊 · 单手直达', active: this.settings.toolbarPosition === ToolbarPosition.BOTTOM, onTap: () => this.patch((d: BrowserSettings) => { d.toolbarPosition = ToolbarPosition.BOTTOM; }) }) }.layoutWeight(1)
-            Column() { SettingsBarCard({ palette: this.palette, isTop: true, label: '顶部固定', desc: '贴顶布局 · 下滑隐藏', active: this.settings.toolbarPosition === ToolbarPosition.TOP, onTap: () => this.patch((d: BrowserSettings) => { d.toolbarPosition = ToolbarPosition.TOP; }) }) }.layoutWeight(1)
+          Row({ space: 8 }) {
+            Column() { SettingsBarCard({ palette: this.palette, mode: ToolbarPosition.BOTTOM, label: '底部悬浮', desc: '悬浮胶囊', active: this.settings.toolbarPosition === ToolbarPosition.BOTTOM, onTap: () => this.patch((d: BrowserSettings) => { d.toolbarPosition = ToolbarPosition.BOTTOM; }) }) }.layoutWeight(1)
+            Column() { SettingsBarCard({ palette: this.palette, mode: ToolbarPosition.BOTTOM_FIXED, label: '底部固定', desc: '贴底全宽', active: this.settings.toolbarPosition === ToolbarPosition.BOTTOM_FIXED, onTap: () => this.patch((d: BrowserSettings) => { d.toolbarPosition = ToolbarPosition.BOTTOM_FIXED; }) }) }.layoutWeight(1)
+            Column() { SettingsBarCard({ palette: this.palette, mode: ToolbarPosition.TOP, label: '顶部固定', desc: '贴顶全宽', active: this.settings.toolbarPosition === ToolbarPosition.TOP, onTap: () => this.patch((d: BrowserSettings) => { d.toolbarPosition = ToolbarPosition.TOP; }) }) }.layoutWeight(1)
           }.width('100%').padding({ left: 12, right: 12, top: 12, bottom: 10 })
           this.CardDivider()
           SettingsSwitchRow({ palette: this.palette, icon: $r('app.media.ic_dock_bottom'), title: '滚动时自动隐藏工具栏', sub: '网页下滑平滑收起，上滑立即跟手呼出', isOn: this.settings.autoHideToolbar, onToggle: (v: boolean) => this.patch((d: BrowserSettings) => { d.autoHideToolbar = v; }) })
@@ -297,8 +302,9 @@ export struct SettingsPanel {
           this.CardDivider()
           this.ActionRow($r('app.media.ic_delete'), '清除浏览缓存与 Cookie', '释放本地磁盘缓存并退出已登录站点', 'danger', false, () => this.onRequestClearCache())
         }
-        Blank().height(this.bottomAvoidHeight + 24)
-      }.width('100%').constraintSize({ maxWidth: this.layout.settingsMaxWidth }).padding({ left: this.layout.horizontalPadding, right: this.layout.horizontalPadding }).alignItems(HorizontalAlign.Center)
-    }.width('100%').layoutWeight(1).align(Alignment.Top).scrollBar(BarState.Off).expandSafeArea([SafeAreaType.SYSTEM], [SafeAreaEdge.BOTTOM])
+        Blank().height(20)
+      }.width('100%').constraintSize({ maxWidth: this.layout.settingsMaxWidth }).padding({ left: Math.max(this.layout.horizontalPadding, this.windowSafeInsets.safeLeft), right: Math.max(this.layout.horizontalPadding, this.windowSafeInsets.safeRight) }).alignItems(HorizontalAlign.Center)
+    }.width('100%').layoutWeight(1).align(Alignment.Top).scrollBar(BarState.Off)
+      .expandSafeArea([SafeAreaType.SYSTEM], this.windowSafeInsets.isPortraitThreeButton ? [] : [SafeAreaEdge.BOTTOM])
   }
 }

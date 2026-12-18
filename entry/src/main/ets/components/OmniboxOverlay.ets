@@ -1,5 +1,5 @@
 import { BookmarkItem, getSearchEngineOption, HistoryItem, OmniboxSuggestion, SEARCH_ENGINES, SearchEngineId, SearchEngineOption, ToolbarPosition } from '../model/BrowserTypes';
-import { createDefaultLayoutMetrics, LayoutMetrics } from '../model/LayoutMetrics';
+import { createDefaultLayoutMetrics, createDefaultWindowSafeInsets, LayoutMetrics, WindowSafeInsets } from '../model/LayoutMetrics';
 import { BrowserPalette, fullPageTransition, MOTION_MICRO } from '../theme/BrowserTheme';
 import { UrlHelper } from '../engine/UrlHelper';
 import { CircleIconBtn, EmptyStateView, SiteFavicon } from './OverlayPrimitives';
@@ -50,6 +50,7 @@ struct OmniboxSuggestionRow {
 
 @Component
 export struct OmniboxOverlay {
+  @StorageProp('windowSafeInsets') windowSafeInsets: WindowSafeInsets = createDefaultWindowSafeInsets();
   @Prop @Watch('syncProvides') palette: BrowserPalette; @Prop toolbarPosition: ToolbarPosition = ToolbarPosition.BOTTOM;
   @Prop layout: LayoutMetrics = createDefaultLayoutMetrics(); @Prop initialUrl: string = ''; @Prop currentTitle: string = '';
   @Prop isIncognito: boolean = false; @Prop @Watch('onEngineChange') searchEngine: SearchEngineId = SearchEngineId.BAIDU;
@@ -108,7 +109,7 @@ export struct OmniboxOverlay {
           CircleIconBtn({ icon: $r('app.media.ic_close'), iconColor: this.palette.iconPrimary, btnSize: 30, iconSize: 16, onTap: () => { this.inputText = ''; } })
         }
       }.height(42).layoutWeight(1).padding({ right: 4 }).borderRadius(21).backgroundColor(this.palette.omniboxFocusedBg).border({ width: 1.5, color: this.palette.accent })
-    }.width('100%').padding({ left: 8, right: 12, top: 8, bottom: 8 }).backgroundColor(this.palette.toolbarBg)
+    }.width('100%').padding({ left: Math.max(8, this.windowSafeInsets.safeLeft), right: Math.max(12, this.windowSafeInsets.safeRight), top: 8, bottom: 8 }).backgroundColor(this.palette.toolbarBg)
   }
 
   @Builder private CurrentPageQuickBar() {

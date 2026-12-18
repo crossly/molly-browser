@@ -7,6 +7,10 @@ import { CircleIconBtn } from './OverlayPrimitives';
 export struct OverflowMenu {
   @Prop palette: BrowserPalette;
   @Prop toolbarPosition: ToolbarPosition = ToolbarPosition.BOTTOM;
+  @Prop topMargin: number = 0;
+  @Prop bottomMargin: number = 66;
+  @Prop startPad: number = 10;
+  @Prop endPad: number = 10;
   @Prop isNewTab: boolean = true;
   @Prop isBookmarked: boolean = false;
   @Prop isDesktopMode: boolean = false;
@@ -14,7 +18,6 @@ export struct OverflowMenu {
   @Prop sleepingTabCount: number = 0;
   @Prop activeDownloadCount: number = 0;
   @Prop offlineCount: number = 0;
-  @Prop isTranslated: boolean = false;
   @Prop totalBlockedCount: number = 0;
   @Prop anchorLeft: boolean = false;
   @Prop layout: LayoutMetrics = createDefaultLayoutMetrics();
@@ -33,7 +36,6 @@ export struct OverflowMenu {
   onOpenDownloads: () => void = () => {};
   onOpenOfflinePages: () => void = () => {};
   onSaveOfflinePage: () => void = () => {};
-  onTranslatePage: () => void = () => {};
   onOpenFindInPage: () => void = () => {};
   onCopyUrl: () => void = () => {};
   onSharePage: () => void = () => {};
@@ -71,6 +73,20 @@ export struct OverflowMenu {
       : (this.anchorLeft ? Alignment.BottomStart : Alignment.BottomEnd);
   }
 
+  private nextToolbarIcon(): Resource {
+    return this.toolbarPosition === ToolbarPosition.BOTTOM_FIXED ? $r('app.media.ic_dock_top') : $r('app.media.ic_dock_bottom');
+  }
+  private nextToolbarTitle(): string {
+    if (this.toolbarPosition === ToolbarPosition.BOTTOM) { return '切换至底部固定'; }
+    if (this.toolbarPosition === ToolbarPosition.BOTTOM_FIXED) { return '工具栏移至顶部'; }
+    return '工具栏移至底部悬浮';
+  }
+  private nextToolbarSub(): string {
+    if (this.toolbarPosition === ToolbarPosition.BOTTOM) { return '全宽贴底布局，与网页清晰分隔'; }
+    if (this.toolbarPosition === ToolbarPosition.BOTTOM_FIXED) { return '固定贴顶，下滑自动隐藏'; }
+    return '底部悬浮胶囊，单手易触达';
+  }
+
   build() {
     Stack({ alignContent: this.getMenuAlignment() }) {
       Column()
@@ -82,7 +98,7 @@ export struct OverflowMenu {
         Column() {
           Row() {
             this.QuickStripButton(this.isBookmarked ? $r('app.media.ic_star_filled') : $r('app.media.ic_star'), this.isBookmarked, !this.isNewTab, () => this.onToggleBookmark())
-            this.QuickStripButton(this.toolbarPosition === ToolbarPosition.BOTTOM ? $r('app.media.ic_dock_top') : $r('app.media.ic_dock_bottom'), true, true, () => this.onToggleToolbarPosition())
+            this.QuickStripButton(this.nextToolbarIcon(), true, true, () => this.onToggleToolbarPosition())
             this.QuickStripButton($r('app.media.ic_reader'), this.isReaderMode, !this.isNewTab, () => this.onToggleReaderMode())
             this.QuickStripButton($r('app.media.ic_desktop'), this.isDesktopMode, !this.isNewTab, () => this.onToggleDesktopMode())
             this.QuickStripButton($r('app.media.ic_refresh'), false, !this.isNewTab, () => this.onReload())
@@ -96,9 +112,9 @@ export struct OverflowMenu {
 
           Divider().strokeWidth(0.5).color(this.palette.divider)
           this.MenuRow(
-            this.toolbarPosition === ToolbarPosition.BOTTOM ? $r('app.media.ic_dock_top') : $r('app.media.ic_dock_bottom'),
-            this.toolbarPosition === ToolbarPosition.BOTTOM ? '工具栏移至顶部' : '工具栏移至底部悬浮',
-            this.toolbarPosition === ToolbarPosition.BOTTOM ? '固定贴顶，下滑自动隐藏' : '底部悬浮胶囊，单手易触达',
+            this.nextToolbarIcon(),
+            this.nextToolbarTitle(),
+            this.nextToolbarSub(),
             true, () => this.onToggleToolbarPosition()
           )
 
@@ -115,7 +131,6 @@ export struct OverflowMenu {
           if (!this.isNewTab) {
             Divider().strokeWidth(0.5).color(this.palette.divider)
             this.MenuRow($r('app.media.ic_reader'), this.isReaderMode ? '退出阅读模式' : '进入阅读模式', '提取正文，去除杂乱排版', this.isReaderMode, () => this.onToggleReaderMode())
-            this.MenuRow($r('app.media.ic_globe'), this.isTranslated ? '查看原网页' : '翻译此页', this.isTranslated ? '还原当前网页原文' : '一键整页翻译为简体中文', this.isTranslated, () => this.onTranslatePage())
             this.MenuRow($r('app.media.ic_download'), '保存离线网页', '归档本页内容，无网也能随时打开', false, () => this.onSaveOfflinePage())
             this.MenuRow($r('app.media.ic_find'), '在页面中查找', '', false, () => this.onOpenFindInPage())
             this.MenuRow($r('app.media.ic_share'), '分享当前网页', '调起鸿蒙系统分享面板', false, () => this.onSharePage())
@@ -136,9 +151,9 @@ export struct OverflowMenu {
       .border({ width: 0.6, color: this.palette.divider })
       .shadow({ radius: 28, color: this.palette.shadowColor, offsetX: 0, offsetY: 8 })
       .margin({
-        top: this.toolbarPosition === ToolbarPosition.TOP ? 8 : 0,
-        bottom: this.toolbarPosition === ToolbarPosition.BOTTOM ? 66 : 0,
-        left: this.anchorLeft ? 10 : 0, right: this.anchorLeft ? 0 : 10
+        top: this.topMargin,
+        bottom: this.bottomMargin,
+        left: this.anchorLeft ? this.startPad : 0, right: this.anchorLeft ? 0 : this.endPad
       })
       .transition(popoverTransition()).onClick(() => {})
     }.width('100%').height('100%').expandSafeArea([SafeAreaType.SYSTEM], [SafeAreaEdge.TOP, SafeAreaEdge.BOTTOM])

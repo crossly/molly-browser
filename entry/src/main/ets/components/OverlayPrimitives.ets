@@ -1,4 +1,5 @@
 import { image } from '@kit.ImageKit';
+import { createDefaultWindowSafeInsets, WindowSafeInsets } from '../model/LayoutMetrics';
 import {
   BrowserPalette, bottomSheetTransition, centerDialogTransition, MOTION_MICRO,
   RADIUS_DIALOG, RADIUS_SHEET_TOP, resolveHostBadgeColor, scrimTransition
@@ -127,6 +128,7 @@ export struct CircleIconBtn {
 
 @Component
 export struct OverlayHeader {
+  @StorageProp('windowSafeInsets') windowSafeInsets: WindowSafeInsets = createDefaultWindowSafeInsets();
   @Prop palette: BrowserPalette; @Prop title: string = ''; @Prop badgeText: string = '';
   @Prop rightLabel: string = ''; @Prop rightDanger: boolean = false; @Prop maxWidth: number = 820;
   onClose: () => void = () => {}; onRightTap: () => void = () => {};
@@ -147,7 +149,8 @@ export struct OverlayHeader {
             Text(this.rightLabel).fontSize(13).fontWeight(FontWeight.Medium).fontColor(this.rightDanger ? this.palette.danger : this.palette.accent)
           }.height(34).padding({ left: 12, right: 12 }).backgroundColor(this.rightDanger ? this.palette.dangerSoftBg : this.palette.accentSoftBg).onClick(() => this.onRightTap())
         }
-      }.width('100%').constraintSize({ maxWidth: this.maxWidth }).height(54).padding({ left: 8, right: 14 }).alignItems(VerticalAlign.Center)
+      }.width('100%').constraintSize({ maxWidth: this.maxWidth }).height(54)
+        .padding({ left: Math.max(8, this.windowSafeInsets.safeLeft), right: Math.max(14, this.windowSafeInsets.safeRight) }).alignItems(VerticalAlign.Center)
       Divider().strokeWidth(0.5).color(this.palette.divider)
     }.width('100%').alignItems(HorizontalAlign.Center)
   }
@@ -287,9 +290,17 @@ export struct TwoFieldDialog {
 
 @Component
 export struct BottomSheetShell {
-  @Prop palette: BrowserPalette; @Prop bottomAvoidHeight: number = 16; @Prop maxWidth: number = 480;
+  @StorageProp('windowSafeInsets') windowSafeInsets: WindowSafeInsets = createDefaultWindowSafeInsets();
+  @Prop palette: BrowserPalette; @Prop maxWidth: number = 480;
   @Prop title: string = ''; @Prop subtitle: string = ''; @Prop showCloseButton: boolean = false;
   onDismiss: () => void = () => {}; @BuilderParam content: () => void;
+
+  private sheetExpandEdges(): Array<SafeAreaEdge> {
+    return this.windowSafeInsets.isPortraitThreeButton ? [] : [SafeAreaEdge.BOTTOM];
+  }
+  private sheetBottomPad(): number {
+    return 20;
+  }
 
   build() {
     Stack({ alignContent: Alignment.Bottom }) {
@@ -310,10 +321,13 @@ export struct BottomSheetShell {
           Divider().strokeWidth(0.5).color(this.palette.divider)
         }
         Scroll() {
-          Column() { this.content() }.width('100%').padding({ bottom: Math.max(16, this.bottomAvoidHeight + 8) })
+          Column() { this.content() }.width('100%').padding({ bottom: this.sheetBottomPad() })
         }.scrollBar(BarState.Off).width('100%').constraintSize({ maxHeight: '78%' })
       }
-      .width('100%').constraintSize({ maxWidth: this.maxWidth }).backgroundColor(this.palette.surfaceElevated)
+      .width('100%').constraintSize({ maxWidth: this.maxWidth })
+      .padding({ left: this.windowSafeInsets.safeLeft, right: this.windowSafeInsets.safeRight })
+      .backgroundColor(this.palette.surfaceElevated)
+      .expandSafeArea([SafeAreaType.SYSTEM], this.sheetExpandEdges())
       .borderRadius({ topLeft: RADIUS_SHEET_TOP, topRight: RADIUS_SHEET_TOP }).border({ width: { top: 0.6, left: 0.6, right: 0.6 }, color: this.palette.divider })
       .shadow({ radius: 28, color: this.palette.shadowColor, offsetX: 0, offsetY: -6 }).transition(bottomSheetTransition()).onClick(() => {})
     }.width('100%').height('100%').expandSafeArea([SafeAreaType.SYSTEM], [SafeAreaEdge.TOP, SafeAreaEdge.BOTTOM])

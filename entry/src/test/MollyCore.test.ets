@@ -4,7 +4,10 @@ import { GestureController } from '../main/ets/engine/GestureController';
 import { UrlHelper } from '../main/ets/engine/UrlHelper';
 import { UserAgentManager } from '../main/ets/engine/UserAgentManager';
 import { AppVersion } from '../main/ets/model/AppVersion';
-import { classifyFormFactor, layoutMetricsEqual, resolveLayoutMetrics, resolveWidthBreakpoint, shouldAvoidTopStatusBarForWeb } from '../main/ets/model/LayoutMetrics';
+import {
+  buildWindowSafeInsets, classifyFormFactor, layoutMetricsEqual, resolveChromeViewportMetrics,
+  resolveLayoutMetrics, resolveWidthBreakpoint, shouldImmersiveTopForFormFactor
+} from '../main/ets/model/LayoutMetrics';
 import { AdBlocker } from '../main/ets/engine/AdBlocker';
 import { PerformanceMonitor } from '../main/ets/engine/PerformanceMonitor';
 import { FaviconService } from '../main/ets/services/FaviconService';
@@ -184,30 +187,37 @@ export default function mollyCoreTest(): void {
 
   describe('LayoutMetricsTest', () => {
     it('classifiesDevEcoOfficialDeviceProfilesAccurately', 0, () => {
-      // Huawei_WideFold 3.5" cover screen (980x980 @ 480dpi -> 327x327 vp)
+      // Huawei_WideFold 3.5" cover screen (980x980 @ 480dpi -> 327x327 vp) & phone vertical split window
       expect(classifyFormFactor(327, 327, false)).assertEqual('cover_square');
+      expect(classifyFormFactor(376, 380, false)).assertEqual('cover_square');
       expect(resolveLayoutMetrics(327, 327, 'cover_square').tabGridColumns).assertEqual(1);
 
-      // Huawei_Phone API 20-26 (1316x2832 @ 560dpi -> 376x809 vp) & Foldable cover (346x801 vp)
+      // Tall candybar phones (376x809, large-DPI 412x915) & Foldable narrow outer screen (346x801)
       expect(classifyFormFactor(376, 809, false)).assertEqual('compact_phone');
+      expect(classifyFormFactor(412, 915, false)).assertEqual('compact_phone');
       expect(classifyFormFactor(346, 801, false)).assertEqual('compact_phone');
 
-      // ACO-AL00 16:9.5 wide phone (440x744 vp) & Huawei_WideFold inner 16:10 (440x707 vp)
+      // Wide phones (16:9.5 440x744, 16:10 440x707, DPI-scaled 380x642) & small fold half-folded guard
       expect(classifyFormFactor(440, 744, false)).assertEqual('wide_phone');
       expect(classifyFormFactor(440, 707, false)).assertEqual('wide_phone');
+      expect(classifyFormFactor(380, 642, false)).assertEqual('wide_phone');
+      expect(classifyFormFactor(440, 707, true)).assertEqual('wide_phone');
       expect(resolveLayoutMetrics(440, 744, 'wide_phone').ntpColumns).assertEqual(4);
 
-      // Phone landscape (809x376 vp & 744x440 vp)
+      // Phone / wide-phone landscape (809x376, 744x440, 707x440)
       expect(classifyFormFactor(809, 376, false)).assertEqual('phone_landscape');
+      expect(classifyFormFactor(744, 440, false)).assertEqual('phone_landscape');
+      expect(classifyFormFactor(707, 440, false)).assertEqual('phone_landscape');
       expect(resolveLayoutMetrics(809, 376, 'phone_landscape').ntpColumns).assertEqual(6);
 
-      // Huawei_Foldable expanded (712x799 vp) & TripleFold dual (712x776 vp)
+      // Large foldable expanded (712x799) & half-folded (wVp >= 600)
       expect(classifyFormFactor(712, 799, false)).assertEqual('fold_expanded');
+      expect(classifyFormFactor(712, 799, true)).assertEqual('fold_half');
       expect(classifyFormFactor(712, 776, false)).assertEqual('fold_expanded');
       expect(resolveWidthBreakpoint(712)).assertEqual('md');
       expect(resolveLayoutMetrics(712, 799, 'fold_expanded').tabGridColumns).assertEqual(3);
 
-      // Huawei_TripleFold full (1107x776 vp) & Huawei_Tablet (1138x711 / 1024x640 vp)
+      // TripleFold full (1107x776) & Tablet (1138x711)
       expect(classifyFormFactor(1107, 776, false)).assertEqual('tablet_wide');
       expect(classifyFormFactor(1138, 711, false)).assertEqual('tablet_wide');
       expect(resolveWidthBreakpoint(1107)).assertEqual('lg');
@@ -219,13 +229,82 @@ export default function mollyCoreTest(): void {
       expect(layoutMetricsEqual(m1, m2)).assertTrue();
       expect(layoutMetricsEqual(m1, m3)).assertFalse();
 
-      // Top status-bar avoidance applies ONLY to regular non-foldable candybar phones
-      expect(shouldAvoidTopStatusBarForWeb('compact_phone', false)).assertTrue();
-      expect(shouldAvoidTopStatusBarForWeb('wide_phone', false)).assertFalse();
-      expect(shouldAvoidTopStatusBarForWeb('compact_phone', true)).assertFalse();
-      expect(shouldAvoidTopStatusBarForWeb('fold_expanded', true)).assertFalse();
-      expect(shouldAvoidTopStatusBarForWeb('cover_square', true)).assertFalse();
-      expect(shouldAvoidTopStatusBarForWeb('tablet_wide', false)).assertFalse();
+      // Pure window-geometry top immersion rule
+      expect(shouldImmersiveTopForFormFactor('wide_phone', false)).assertTrue();
+      expect(shouldImmersiveTopForFormFactor('cover_square', false)).assertTrue();
+      expect(shouldImmersiveTopForFormFactor('phone_landscape', false)).assertTrue();
+      expect(shouldImmersiveTopForFormFactor('compact_phone', false)).assertFalse();
+      expect(shouldImmersiveTopForFormFactor('fold_expanded', false)).assertFalse();
+      expect(shouldImmersiveTopForFormFactor('fold_half', false)).assertFalse();
+      expect(shouldImmersiveTopForFormFactor('tablet_wide', false)).assertFalse();
+      expect(shouldImmersiveTopForFormFactor('wide_phone', true)).assertFalse();
+    });
+
+    it('resolvesChromeViewportMetricsAcrossNavAndToolbarModes', 0, () => {
+      const compactLayout = resolveLayoutMetrics(376, 809, 'compact_phone');
+      const wideLayout = resolveLayoutMetrics(440, 744, 'wide_phone');
+      const landLayout = resolveLayoutMetrics(809, 376, 'phone_landscape');
+
+      // 1. Gesture nav + BOTTOM_FIXED visible vs hidden
+      const gestureInsets = buildWindowSafeInsets(39, 0, 0, 0, 28, 39, 0, 0, false);
+      expect(gestureInsets.navMode).assertEqual('gesture');
+      expect(gestureInsets.isPortraitThreeButton).assertFalse();
+      const bfVisible = resolveChromeViewportMetrics(compactLayout, gestureInsets, ToolbarPosition.BOTTOM_FIXED, true, true, false, false, false);
+      expect(bfVisible.toolbarExpandBottom).assertTrue();
+      expect(bfVisible.fixedToolbarHeight).assertEqual(48);
+      expect(bfVisible.webPadBottom).assertEqual(48);
+      expect(bfVisible.shouldExpandWebBottom).assertFalse();
+      expect(bfVisible.shouldExpandWebTop).assertFalse();
+      expect(bfVisible.sheetExpandBottom).assertTrue();
+      expect(bfVisible.sheetContentBottomPad).assertEqual(20);
+
+      const bfHidden = resolveChromeViewportMetrics(compactLayout, gestureInsets, ToolbarPosition.BOTTOM_FIXED, true, false, false, false, false);
+      expect(bfHidden.webPadBottom).assertEqual(0);
+      expect(bfHidden.shouldExpandWebBottom).assertTrue();
+
+      // 2. Portrait 3-button nav + BOTTOM_FIXED
+      const threeBtnInsets = buildWindowSafeInsets(39, 44, 0, 0, 0, 39, 0, 0, false);
+      expect(threeBtnInsets.navMode).assertEqual('three_button');
+      expect(threeBtnInsets.isPortraitThreeButton).assertTrue();
+      const bfThree = resolveChromeViewportMetrics(compactLayout, threeBtnInsets, ToolbarPosition.BOTTOM_FIXED, true, true, false, false, false);
+      expect(bfThree.toolbarExpandBottom).assertFalse();
+      expect(bfThree.shouldExpandWebBottom).assertFalse();
+      expect(bfThree.sheetExpandBottom).assertFalse();
+      expect(bfThree.sheetContentBottomPad).assertEqual(20);
+      expect(bfThree.tabDockBottomPad).assertEqual(12);
+
+      // 3. Landscape with left camera cutout + right 3-button nav (system right natively avoided, only cutout overhang compensated)
+      const landInsets = buildWindowSafeInsets(0, 0, 0, 44, 0, 0, 40, 0, false);
+      expect(landInsets.navMode).assertEqual('three_button');
+      expect(landInsets.isPortraitThreeButton).assertFalse();
+      expect(landInsets.safeTop).assertEqual(0);
+      expect(landInsets.safeLeft).assertEqual(40);
+      expect(landInsets.safeRight).assertEqual(0);
+      const landMetrics = resolveChromeViewportMetrics(landLayout, landInsets, ToolbarPosition.BOTTOM, true, true, false, false, false);
+      expect(landMetrics.toolbarLeftPad).assertEqual(40);
+      expect(landMetrics.toolbarRightPad).assertEqual(10);
+      expect(landMetrics.shouldExpandWebTop).assertTrue();
+
+      // 4. TOP toolbar mode: visible clears top toolbar; hidden enters full top immersion ONLY on wide/square/landscape
+      const topMetrics = resolveChromeViewportMetrics(wideLayout, gestureInsets, ToolbarPosition.TOP, true, true, false, false, false);
+      expect(topMetrics.shouldExpandWebTop).assertFalse();
+      expect(topMetrics.webPadTop).assertEqual(52);
+      expect(topMetrics.menuTopMargin).assertEqual(60);
+      const topNtpMetrics = resolveChromeViewportMetrics(wideLayout, gestureInsets, ToolbarPosition.TOP, true, true, true, false, false);
+      expect(topNtpMetrics.webPadTop).assertEqual(52);
+      const topWideHidden = resolveChromeViewportMetrics(wideLayout, gestureInsets, ToolbarPosition.TOP, true, false, false, false, false);
+      expect(topWideHidden.shouldExpandWebTop).assertTrue();
+      expect(topWideHidden.shouldExpandWebBottom).assertTrue();
+      expect(topWideHidden.webPadTop).assertEqual(0);
+      expect(topWideHidden.showImmersiveTopScrim).assertTrue();
+      const topCompactHidden = resolveChromeViewportMetrics(compactLayout, gestureInsets, ToolbarPosition.TOP, true, false, false, false, false);
+      expect(topCompactHidden.shouldExpandWebTop).assertFalse();
+      expect(topCompactHidden.webPadTop).assertEqual(0);
+
+      // 5. Wide phone bottom mode: top-immersive + scroll readability scrim active
+      const wideBottom = resolveChromeViewportMetrics(wideLayout, gestureInsets, ToolbarPosition.BOTTOM, true, true, false, false, false);
+      expect(wideBottom.shouldExpandWebTop).assertTrue();
+      expect(wideBottom.showImmersiveTopScrim).assertTrue();
     });
   });
 
@@ -290,6 +369,16 @@ export default function mollyCoreTest(): void {
       bottomCtrl.onPanStart(ToolbarPosition.BOTTOM);
       bottomCtrl.onPanUpdate(62, 4, ToolbarPosition.BOTTOM);
       expect(bottomCtrl.onPanEnd(62, 4, ToolbarPosition.BOTTOM).action).assertEqual('switch_prev_tab');
+
+      // Pulling up in BOTTOM_FIXED mode opens tab switcher, horizontal swipe switches tabs
+      const bottomFixedCtrl = new GestureController(ToolbarPosition.BOTTOM_FIXED);
+      bottomFixedCtrl.onPanStart(ToolbarPosition.BOTTOM_FIXED);
+      bottomFixedCtrl.onPanUpdate(0, -20, ToolbarPosition.BOTTOM_FIXED);
+      expect(bottomFixedCtrl.getAxisLock()).assertEqual('vertical');
+      expect(bottomFixedCtrl.onPanEnd(0, -44, ToolbarPosition.BOTTOM_FIXED).action).assertEqual('open_tab_switcher');
+      bottomFixedCtrl.onPanStart(ToolbarPosition.BOTTOM_FIXED);
+      bottomFixedCtrl.onPanUpdate(-62, 2, ToolbarPosition.BOTTOM_FIXED);
+      expect(bottomFixedCtrl.onPanEnd(-62, 2, ToolbarPosition.BOTTOM_FIXED).action).assertEqual('switch_next_tab');
     });
   });
 

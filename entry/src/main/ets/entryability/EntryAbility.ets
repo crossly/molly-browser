@@ -6,14 +6,31 @@ import { UserAgentManager } from '../engine/UserAgentManager';
 import { StorageService } from '../services/StorageService';
 import { ShortcutService } from '../services/ShortcutService';
 import { applySystemBarStyle } from '../theme/BrowserTheme';
+import {
+  buildWindowSafeInsets, createDefaultWindowSafeInsets, WindowSafeInsets, windowSafeInsetsEqual
+} from '../model/LayoutMetrics';
 
 export default class EntryAbility extends UIAbility {
+  private mainWindow: window.Window | null = null;
+  private isMultiWindow: boolean = false;
+  private foldListening: boolean = false;
+  private lastInsets: WindowSafeInsets = createDefaultWindowSafeInsets();
+
+  private onFoldStatusChange = (status: display.FoldStatus): void => {
+    AppStorage.setOrCreate<boolean>('isHalfFolded', status === display.FoldStatus.FOLD_STATUS_HALF_FOLDED);
+    if (this.mainWindow) {
+      this.updateWindowMetrics(this.mainWindow);
+    }
+  };
+
   onCreate(want: Want, _launchParam: AbilityConstant.LaunchParam): void {
     const isDark = this.context.config.colorMode === ConfigurationConstant.ColorMode.COLOR_MODE_DARK;
     AppStorage.setOrCreate<boolean>('systemDarkMode', isDark);
     AppStorage.setOrCreate<boolean>('appInForeground', true);
-    AppStorage.setOrCreate<number>('topAvoidHeight', 36);
-    AppStorage.setOrCreate<number>('bottomAvoidHeight', 16);
+    AppStorage.setOrCreate<WindowSafeInsets>('windowSafeInsets', this.lastInsets);
+    AppStorage.setOrCreate<number>('windowWidthVp', 0);
+    AppStorage.setOrCreate<number>('windowHeightVp', 0);
+    AppStorage.setOrCreate<boolean>('isHalfFolded', false);
     AppStorage.setOrCreate<string>('incomingUrl', this.extractUrl(want));
     AppStorage.setOrCreate<number>('openDownloadsRequest', this.isOpenDownloadsWant(want) ? Date.now() : 0);
 
@@ -38,19 +55,38 @@ export default class EntryAbility extends UIAbility {
 
   onConfigurationUpdate(cfg: Configuration): void {
     AppStorage.setOrCreate<boolean>('systemDarkMode', cfg.colorMode === ConfigurationConstant.ColorMode.COLOR_MODE_DARK);
+    if (this.mainWindow) { this.updateWindowMetrics(this.mainWindow); }
   }
 
   onWindowStageCreate(stage: window.WindowStage): void {
     stage.loadContent('pages/Index', (err) => {
-      if (err.code) { return; }
+      if (err && err.code) { return; }
+      try {
+        const win = stage.getMainWindowSync();
+        if (win) { this.setupWindow(win); return; }
+      } catch (_syncErr) {}
       stage.getMainWindow((winErr, win) => {
-        if (!winErr && win) { this.setupWindow(win); }
+        if ((!winErr || !winErr.code) && win) { this.setupWindow(win); }
       });
     });
   }
 
+  onWindowStageDestroy(): void {
+    if (this.foldListening) {
+      this.foldListening = false;
+      try { display.off('foldStatusChange', this.onFoldStatusChange); } catch (_e) {}
+    }
+    if (this.mainWindow) {
+      try { this.mainWindow.off('avoidAreaChange'); } catch (_e) {}
+      try { this.mainWindow.off('windowSizeChange'); } catch (_e) {}
+      try { this.mainWindow.off('windowStatusChange'); } catch (_e) {}
+    }
+    this.mainWindow = null;
+  }
+
   onForeground(): void {
     AppStorage.setOrCreate<boolean>('appInForeground', true);
+    if (this.mainWindow) { this.updateWindowMetrics(this.mainWindow); }
     KernelOptimizer.onAppForeground();
   }
 
@@ -62,18 +98,66 @@ export default class EntryAbility extends UIAbility {
   }
 
   private setupWindow(win: window.Window): void {
+    this.mainWindow = win;
     const isDark = this.context.config.colorMode === ConfigurationConstant.ColorMode.COLOR_MODE_DARK;
     try {
-      win.setWindowLayoutFullScreen(true).then(() => {
-        try { win.getUIContext().setKeyboardAvoidMode(KeyboardAvoidMode.RESIZE); } catch (_ke) {}
-        applySystemBarStyle(win, isDark);
-        this.updateAvoid(win);
-      }).catch(() => this.updateAvoid(win));
+      // Keep native safe-area layout (ignoreSafeArea=0) so ArkUI natively handles
+      // status bar, 3-button navigation, gesture indicator, and soft keyboard RESIZE.
+      try { win.getUIContext().setKeyboardAvoidMode(KeyboardAvoidMode.RESIZE); } catch (_ke) {}
+      applySystemBarStyle(win, isDark);
+      this.startFoldListener();
+      this.updateWindowMetrics(win);
       win.on('avoidAreaChange', () => this.updateAvoid(win));
+      win.on('windowSizeChange', (size: window.Size) => {
+        if (size && size.width > 0 && size.height > 0) {
+          this.publishWindowSize(win, size.width, size.height);
+        }
+        this.updateAvoid(win);
+      });
+      win.on('windowStatusChange', (status: window.WindowStatusType) => {
+        this.isMultiWindow = status === window.WindowStatusType.SPLIT_SCREEN || status === window.WindowStatusType.FLOATING;
+        this.updateAvoid(win);
+      });
     } catch (_e) {}
   }
 
+  private startFoldListener(): void {
+    if (this.foldListening) { return; }
+    try {
+      if (display.isFoldable()) {
+        const s = display.getFoldStatus();
+        AppStorage.setOrCreate<boolean>('isHalfFolded', s === display.FoldStatus.FOLD_STATUS_HALF_FOLDED);
+        display.on('foldStatusChange', this.onFoldStatusChange);
+        this.foldListening = true;
+      }
+    } catch (_e) {}
+  }
+
+  private updateWindowMetrics(win: window.Window): void {
+    try {
+      const status = win.getWindowStatus();
+      this.isMultiWindow = status === window.WindowStatusType.SPLIT_SCREEN || status === window.WindowStatusType.FLOATING;
+    } catch (_se) {}
+    try {
+      const rect = win.getWindowProperties().windowRect;
+      if (rect && rect.width > 0 && rect.height > 0) {
+        this.publishWindowSize(win, rect.width, rect.height);
+      }
+    } catch (_e) {}
+    this.updateAvoid(win);
+  }
+
+  private publishWindowSize(win: window.Window, widthPx: number, heightPx: number): void {
+    const wVp = this.pxToVp(win, widthPx);
+    const hVp = this.pxToVp(win, heightPx);
+    if (wVp > 0 && hVp > 0) {
+      AppStorage.setOrCreate<number>('windowWidthVp', wVp);
+      AppStorage.setOrCreate<number>('windowHeightVp', hVp);
+    }
+  }
+
   private pxToVp(win: window.Window, px: number): number {
+    if (px <= 0) { return 0; }
     try { return Math.round(win.getUIContext().px2vp(px)); } catch (_e) {}
     try {
       const d = display.getDefaultDisplaySync().densityPixels;
@@ -83,10 +167,28 @@ export default class EntryAbility extends UIAbility {
 
   private updateAvoid(win: window.Window): void {
     try {
-      const top = this.pxToVp(win, win.getWindowAvoidArea(window.AvoidAreaType.TYPE_SYSTEM).topRect.height);
-      const bottom = this.pxToVp(win, win.getWindowAvoidArea(window.AvoidAreaType.TYPE_NAVIGATION_INDICATOR).bottomRect.height);
-      AppStorage.setOrCreate<number>('topAvoidHeight', top > 0 ? top : 36);
-      AppStorage.setOrCreate<number>('bottomAvoidHeight', bottom > 0 ? bottom : 16);
+      const sysArea = win.getWindowAvoidArea(window.AvoidAreaType.TYPE_SYSTEM);
+      const navArea = win.getWindowAvoidArea(window.AvoidAreaType.TYPE_NAVIGATION_INDICATOR);
+      let cutoutTop = 0; let cutoutLeft = 0; let cutoutRight = 0;
+      try {
+        const cutoutArea = win.getWindowAvoidArea(window.AvoidAreaType.TYPE_CUTOUT);
+        cutoutTop = this.pxToVp(win, cutoutArea.topRect.height);
+        cutoutLeft = this.pxToVp(win, cutoutArea.leftRect.width);
+        cutoutRight = this.pxToVp(win, cutoutArea.rightRect.width);
+      } catch (_ce) {}
+      const next = buildWindowSafeInsets(
+        this.pxToVp(win, sysArea.topRect.height),
+        this.pxToVp(win, sysArea.bottomRect.height),
+        this.pxToVp(win, sysArea.leftRect.width),
+        this.pxToVp(win, sysArea.rightRect.width),
+        this.pxToVp(win, navArea.bottomRect.height),
+        cutoutTop, cutoutLeft, cutoutRight,
+        this.isMultiWindow
+      );
+      if (!windowSafeInsetsEqual(this.lastInsets, next)) {
+        this.lastInsets = next;
+        AppStorage.setOrCreate<WindowSafeInsets>('windowSafeInsets', next);
+      }
     } catch (_e) {}
   }
 

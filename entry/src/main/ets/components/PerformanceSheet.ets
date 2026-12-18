@@ -34,7 +34,6 @@ struct PerfMetricCard {
 export struct PerformanceSheet {
   @Prop palette: BrowserPalette;
   @Prop snapshot: PerformanceSnapshot = createEmptyPerformanceSnapshot();
-  @Prop bottomAvoidHeight: number = 16;
   @Prop layout: LayoutMetrics = createDefaultLayoutMetrics();
 
   onDismiss: () => void = () => {};
@@ -77,7 +76,7 @@ export struct PerformanceSheet {
 
   build() {
     BottomSheetShell({
-      palette: this.palette, bottomAvoidHeight: this.bottomAvoidHeight, maxWidth: this.layout.sheetMaxWidth,
+      palette: this.palette, maxWidth: this.layout.sheetMaxWidth,
       title: '内核性能与省电中心', subtitle: 'ArkWeb 实时内存回收、缓存与网络加速状态',
       showCloseButton: true, onDismiss: () => this.onDismiss()
     }) {

@@ -45,6 +45,10 @@ struct SiteTogglePillRow {
 export struct SiteInfoSheet {
   @Prop palette: BrowserPalette;
   @Prop toolbarPosition: ToolbarPosition = ToolbarPosition.BOTTOM;
+  @Prop topMargin: number = 0;
+  @Prop bottomMargin: number = 66;
+  @Prop safeLeft: number = 0;
+  @Prop safeRight: number = 0;
   @Prop currentUrl: string = '';
   @Prop pageTitle: string = '';
   @Prop blockedCount: number = 0;
@@ -259,7 +263,7 @@ export struct SiteInfoSheet {
       .borderRadius(RADIUS_POPOVER).clip(true).backgroundColor(this.palette.surfaceElevated)
       .border({ width: 0.6, color: this.palette.divider })
       .shadow({ radius: 28, color: this.palette.shadowColor, offsetX: 0, offsetY: 8 })
-      .margin({ top: this.toolbarPosition === ToolbarPosition.TOP ? 58 : 0, bottom: this.toolbarPosition === ToolbarPosition.BOTTOM ? 68 : 0 })
+      .margin({ top: this.topMargin, bottom: this.bottomMargin, left: this.safeLeft, right: this.safeRight })
       .transition(popoverTransition()).onClick(() => {})
     }
     .width('100%').height('100%').expandSafeArea([SafeAreaType.SYSTEM], [SafeAreaEdge.TOP, SafeAreaEdge.BOTTOM])

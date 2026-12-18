@@ -1,6 +1,6 @@
 import { BrowserPalette, fireHaptic, formatShortDateTime, fullPageTransition, HAPTIC_TICK, MOTION_MICRO, MOTION_STANDARD, resolveExtBadgeColor } from '../theme/BrowserTheme';
 import { UrlHelper } from '../engine/UrlHelper';
-import { createDefaultLayoutMetrics, LayoutMetrics } from '../model/LayoutMetrics';
+import { createDefaultLayoutMetrics, createDefaultWindowSafeInsets, LayoutMetrics, WindowSafeInsets } from '../model/LayoutMetrics';
 import { DownloadRecord, formatBytes, formatSpeed, getFileExtension } from '../services/DownloadManager';
 import { ActionChoiceDialog, ArrayDataSource, CircleIconBtn, ConfirmDialog, EmptyStateView, OverlayHeader, SearchFilterBar } from './OverlayPrimitives';
 
@@ -94,7 +94,8 @@ struct DownloadItemCard {
 
 @Component
 export struct DownloadsOverlay {
-  @Prop @Watch('syncPalette') palette: BrowserPalette; @Prop bottomAvoidHeight: number = 16;
+  @StorageProp('windowSafeInsets') windowSafeInsets: WindowSafeInsets = createDefaultWindowSafeInsets();
+  @Prop @Watch('syncPalette') palette: BrowserPalette;
   @Link @Watch('syncView') downloads: DownloadRecord[];
   @Prop usingSystemDownloadDir: boolean = false; @Prop downloadDirLabel: string = '系统「下载」目录';
   @Prop layout: LayoutMetrics = createDefaultLayoutMetrics();
@@ -216,7 +217,9 @@ export struct DownloadsOverlay {
               }
             }, (item: DownloadRecord) => item.guid)
           }.cachedCount(6).layoutWeight(1).width('100%').constraintSize({ maxWidth: this.layout.settingsMaxWidth })
-            .padding({ bottom: this.bottomAvoidHeight + 16 }).divider({ strokeWidth: 0.5, color: this.palette.divider, startMargin: 68, endMargin: 16 })
+            .padding({ left: this.windowSafeInsets.safeLeft, right: this.windowSafeInsets.safeRight }).contentEndOffset(20)
+            .expandSafeArea([SafeAreaType.SYSTEM], this.windowSafeInsets.isPortraitThreeButton ? [] : [SafeAreaEdge.BOTTOM])
+            .divider({ strokeWidth: 0.5, color: this.palette.divider, startMargin: 68, endMargin: 16 })
         }
       }.width('100%').height('100%').alignItems(HorizontalAlign.Center).backgroundColor(this.palette.pageBg)
 

@@ -1,5 +1,5 @@
 import { BookmarkItem, BrowserSettings, createDefaultSettings, HistoryItem, OfflinePageItem } from '../model/BrowserTypes';
-import { createDefaultLayoutMetrics, LayoutMetrics } from '../model/LayoutMetrics';
+import { createDefaultLayoutMetrics, createDefaultWindowSafeInsets, LayoutMetrics, WindowSafeInsets } from '../model/LayoutMetrics';
 import { BrowserPalette, fireHaptic, formatShortDateTime, fullPageTransition, getTodayStartMs, HAPTIC_TICK, MOTION_MICRO } from '../theme/BrowserTheme';
 import { UrlHelper } from '../engine/UrlHelper';
 import { SettingsPanel } from './SettingsPanel';
@@ -124,8 +124,8 @@ struct OfflineRow {
 
 @Component
 export struct PanelsOverlay {
+  @StorageProp('windowSafeInsets') windowSafeInsets: WindowSafeInsets = createDefaultWindowSafeInsets();
   @Prop @Watch('syncPalette') palette: BrowserPalette; @Prop @Watch('onPanelTypeChange') panelType: ActivePanelType = ActivePanelType.NONE;
-  @Prop bottomAvoidHeight: number = 16;
   @Link @Watch('rebuildLists') bookmarks: BookmarkItem[];
   @Link @Watch('rebuildLists') history: HistoryItem[];
   @Link @Watch('rebuildLists') offlinePages: OfflinePageItem[];
@@ -403,7 +403,9 @@ export struct PanelsOverlay {
                   }
                 }, (e: BookmarkListEntry) => e.key)
               }.cachedCount(6).layoutWeight(1).width('100%').constraintSize({ maxWidth: this.layout.settingsMaxWidth })
-                .padding({ bottom: this.bottomAvoidHeight + 16 }).divider({ strokeWidth: 0.5, color: this.palette.divider, startMargin: 64, endMargin: 16 })
+                .padding({ left: this.windowSafeInsets.safeLeft, right: this.windowSafeInsets.safeRight }).contentEndOffset(20)
+                .expandSafeArea([SafeAreaType.SYSTEM], this.windowSafeInsets.isPortraitThreeButton ? [] : [SafeAreaEdge.BOTTOM])
+                .divider({ strokeWidth: 0.5, color: this.palette.divider, startMargin: 64, endMargin: 16 })
             }
           }.layoutWeight(1).width('100%').alignItems(HorizontalAlign.Center)
         } else if (this.panelType === ActivePanelType.OFFLINE) {
@@ -422,7 +424,9 @@ export struct PanelsOverlay {
                   }
                 }, (i: OfflinePageItem) => i.id)
               }.cachedCount(6).layoutWeight(1).width('100%').constraintSize({ maxWidth: this.layout.settingsMaxWidth })
-                .padding({ bottom: this.bottomAvoidHeight + 16 }).divider({ strokeWidth: 0.5, color: this.palette.divider, startMargin: 64, endMargin: 16 })
+                .padding({ left: this.windowSafeInsets.safeLeft, right: this.windowSafeInsets.safeRight }).contentEndOffset(20)
+                .expandSafeArea([SafeAreaType.SYSTEM], this.windowSafeInsets.isPortraitThreeButton ? [] : [SafeAreaEdge.BOTTOM])
+                .divider({ strokeWidth: 0.5, color: this.palette.divider, startMargin: 64, endMargin: 16 })
             }
           }.layoutWeight(1).width('100%').alignItems(HorizontalAlign.Center)
         } else if (this.panelType === ActivePanelType.HISTORY) {
@@ -447,12 +451,14 @@ export struct PanelsOverlay {
                   }
                 }, (g: HistoryDateGroup) => g.key)
               }.cachedCount(6).layoutWeight(1).width('100%').constraintSize({ maxWidth: this.layout.settingsMaxWidth })
-                .padding({ bottom: this.bottomAvoidHeight + 16 }).sticky(StickyStyle.Header).divider({ strokeWidth: 0.5, color: this.palette.divider, startMargin: 60, endMargin: 16 })
+                .padding({ left: this.windowSafeInsets.safeLeft, right: this.windowSafeInsets.safeRight }).contentEndOffset(20)
+                .expandSafeArea([SafeAreaType.SYSTEM], this.windowSafeInsets.isPortraitThreeButton ? [] : [SafeAreaEdge.BOTTOM])
+                .sticky(StickyStyle.Header).divider({ strokeWidth: 0.5, color: this.palette.divider, startMargin: 60, endMargin: 16 })
             }
           }.layoutWeight(1).width('100%').alignItems(HorizontalAlign.Center)
         } else if (this.panelType === ActivePanelType.SETTINGS) {
           SettingsPanel({
-            palette: this.palette, settings: this.settings, bottomAvoidHeight: this.bottomAvoidHeight,
+            palette: this.palette, settings: this.settings,
             detectedHand: this.detectedHand, gripSource: this.gripSource, layout: this.layout,
             onUpdateSettings: (next: BrowserSettings) => this.onUpdateSettings(next),
             onOpenPerformanceCenter: () => { this.onDismiss(); this.onOpenPerformanceCenter(); },

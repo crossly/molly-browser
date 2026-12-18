@@ -1,13 +1,12 @@
 import { sensor } from '@kit.SensorServiceKit';
 import { motion } from '@kit.MultimodalAwarenessKit';
 import { deviceInfo } from '@kit.BasicServicesKit';
-import { display } from '@kit.ArkUI';
-import { classifyFormFactor, ScreenFormFactor } from '../model/LayoutMetrics';
+import { ScreenFormFactor } from '../model/LayoutMetrics';
 
 export { ScreenFormFactor };
 export type GripHand = 'left' | 'right';
 export type GripDetectionSource = 'ai_holding' | 'ai_operating' | 'gravity_tilt' | 'touch' | 'default';
-export interface GripState { hand: GripHand; source: GripDetectionSource; formFactor: ScreenFormFactor; viewportWidthVp: number; viewportHeightVp: number; }
+export interface GripState { hand: GripHand; source: GripDetectionSource; }
 type GripChangeListener = (state: GripState) => void;
 
 export class GripAwarenessService {
@@ -15,12 +14,7 @@ export class GripAwarenessService {
   private listener: GripChangeListener | null = null;
   private hand: GripHand = 'right';
   private source: GripDetectionSource = 'default';
-  private formFactor: ScreenFormFactor = 'wide_phone';
-  private foldable: boolean = false;
-  private foldExpanded: boolean = false;
-  private halfFolded: boolean = false;
-  private vpWidthVp: number = 440;
-  private vpHeightVp: number = 744;
+  private formFactor: ScreenFormFactor = 'compact_phone';
   private gx: number = 0;
   private gy: number = 9.8;
   private aiLocked: boolean = false;
@@ -50,7 +44,6 @@ export class GripAwarenessService {
     if (s === motion.OperatingHandStatus.LEFT_HAND_OPERATED) { this.emit('left', 'ai_operating'); }
     else if (s === motion.OperatingHandStatus.RIGHT_HAND_OPERATED) { this.emit('right', 'ai_operating'); }
   };
-  private onFold = (s: display.FoldStatus): void => { this.applyFold(s); };
   private onGravity = (d: sensor.GravityResponse): void => {
     if (!d || this.aiLocked) { return; }
     this.gx = this.gx * 0.75 + d.x * 0.25; this.gy = this.gy * 0.75 + d.y * 0.25;
@@ -66,13 +59,9 @@ export class GripAwarenessService {
   };
 
   public start(cb: GripChangeListener): void {
-    this.listener = cb; this.refreshDisplay(true);
+    this.listener = cb;
     if (this.running) { this.notify(); return; }
     this.running = true;
-    try {
-      this.foldable = display.isFoldable();
-      if (this.foldable) { this.applyFold(display.getFoldStatus(), true); display.on('foldStatusChange', this.onFold); }
-    } catch (_e) { this.foldable = false; }
     try {
       if (deviceInfo.sdkApiVersion >= 15 && canIUse('SystemCapability.MultimodalAwareness.Motion')) {
         try {
@@ -90,7 +79,6 @@ export class GripAwarenessService {
   public stop(): void {
     if (!this.running) { return; }
     this.running = false; this.listener = null; this.pendingHand = null; this.aiLocked = false;
-    try { if (this.foldable) { display.off('foldStatusChange', this.onFold); } } catch (_e) {}
     try {
       if (deviceInfo.sdkApiVersion >= 15 && canIUse('SystemCapability.MultimodalAwareness.Motion')) {
         if (deviceInfo.sdkApiVersion >= 20) { try { motion.off('holdingHandChanged', this.onHolding); } catch (_e) {} }
@@ -100,16 +88,8 @@ export class GripAwarenessService {
     this.unsubscribeGravity();
   }
 
-  public updateViewportSize(wVp: number, hVp: number, silent: boolean = false): void {
-    if (wVp <= 0 || hVp <= 0) { return; }
-    const prevForm = this.formFactor; const prevExp = this.foldExpanded;
-    const prevW = Math.round(this.vpWidthVp); const prevH = Math.round(this.vpHeightVp);
-    this.vpWidthVp = wVp; this.vpHeightVp = hVp;
-    this.formFactor = classifyFormFactor(wVp, hVp, this.halfFolded);
-    this.foldExpanded = this.formFactor === 'fold_expanded' || this.formFactor === 'fold_half' || this.formFactor === 'tablet_wide';
-    if (!silent && (prevForm !== this.formFactor || prevExp !== this.foldExpanded || Math.abs(prevW - Math.round(wVp)) >= 12 || Math.abs(prevH - Math.round(hVp)) >= 12)) {
-      this.notify();
-    }
+  public setFormFactor(f: ScreenFormFactor): void {
+    this.formFactor = f;
   }
 
   public recordTouchPoint(nx: number, ny: number): void {
@@ -121,7 +101,7 @@ export class GripAwarenessService {
   }
 
   public getState(): GripState {
-    return { hand: this.hand, source: this.source, formFactor: this.formFactor, viewportWidthVp: this.vpWidthVp, viewportHeightVp: this.vpHeightVp };
+    return { hand: this.hand, source: this.source };
   }
   public static getSourceLabel(s: GripDetectionSource): string {
     return s === 'ai_holding' ? 'AI 握持' : (s === 'ai_operating' ? '操作手感知' : (s === 'gravity_tilt' ? '倾角感知' : (s === 'touch' ? '拇指热区' : '智能自适应')));
@@ -133,20 +113,6 @@ export class GripAwarenessService {
     if (f === 'fold_expanded') { return '折叠展开'; }
     if (f === 'fold_half') { return '折叠悬停'; }
     return f === 'wide_phone' ? '阔屏适配' : '直板模式';
-  }
-  private refreshDisplay(silent: boolean = false): void {
-    try {
-      const d = display.getDefaultDisplaySync();
-      if (d && d.densityPixels > 0) { this.updateViewportSize(d.width / d.densityPixels, d.height / d.densityPixels, silent); }
-    } catch (_e) {}
-  }
-  private applyFold(s: display.FoldStatus, silent: boolean = false): void {
-    this.halfFolded = s === display.FoldStatus.FOLD_STATUS_HALF_FOLDED;
-    this.refreshDisplay(true);
-    if (s === display.FoldStatus.FOLD_STATUS_EXPANDED && !this.foldExpanded && this.formFactor !== 'tablet_wide' && this.vpWidthVp < 840) {
-      this.foldExpanded = true; this.formFactor = 'fold_expanded';
-    }
-    if (!silent) { this.notify(); }
   }
   private emit(h: GripHand, s: GripDetectionSource): void { if (h === this.hand && s === this.source) { return; } this.hand = h; this.source = s; this.notify(); }
   private notify(): void { if (this.listener !== null) { this.listener(this.getState()); } }

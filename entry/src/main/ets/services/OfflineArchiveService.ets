@@ -29,25 +29,6 @@ export class OfflineArchiveService {
     } catch (_e) {}
   }
 
-  public static isTranslatedUrl(url: string): boolean {
-    return url.indexOf('fanyi.baidu.com/transpage') >= 0;
-  }
-
-  public static buildTranslateToggleUrl(url: string): string {
-    if (!url || !url.startsWith('http')) { return ''; }
-    if (OfflineArchiveService.isTranslatedUrl(url)) {
-      const qIdx = url.indexOf('query=');
-      if (qIdx >= 0) {
-        const rest = url.substring(qIdx + 6);
-        const amp = rest.indexOf('&');
-        const encoded = amp >= 0 ? rest.substring(0, amp) : rest;
-        try { return decodeURIComponent(encoded); } catch (_e) { return encoded; }
-      }
-      return url;
-    }
-    return `https://fanyi.baidu.com/transpage?query=${encodeURIComponent(url)}&from=auto&to=zh&source=url&render=1`;
-  }
-
   public static describeWebResources(resources: Array<string>): string {
     if (!resources || resources.length === 0) { return '网页扩展权限'; }
     const labels: string[] = [];

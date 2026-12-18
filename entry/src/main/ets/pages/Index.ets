@@ -1,6 +1,6 @@
 import { webview } from '@kit.ArkWeb';
 import { pasteboard } from '@kit.BasicServicesKit';
-import { display, KeyboardAvoidMode, window } from '@kit.ArkUI';
+import { KeyboardAvoidMode, window } from '@kit.ArkUI';
 import { common } from '@kit.AbilityKit';
 import { picker } from '@kit.CoreFileKit';
 import {
@@ -8,7 +8,10 @@ import {
   FabPositionMode, getSearchEngineOption, HistoryItem, OfflinePageItem, PersistedTabSnapshot, QuickShortcut,
   RecentlyClosedTab, ToolbarPosition
 } from '../model/BrowserTypes';
-import { createDefaultLayoutMetrics, LayoutMetrics, layoutMetricsEqual, resolveLayoutMetrics, shouldAvoidTopStatusBarForWeb } from '../model/LayoutMetrics';
+import {
+  ChromeViewportMetrics, classifyFormFactor, createDefaultLayoutMetrics, createDefaultWindowSafeInsets,
+  LayoutMetrics, layoutMetricsEqual, resolveChromeViewportMetrics, resolveLayoutMetrics, WindowSafeInsets
+} from '../model/LayoutMetrics';
 import {
   applySystemBarStyle, BrowserPalette, fireHaptic, fullPageTransition, getTodayStartMs,
   HAPTIC_LONG_PRESS, HAPTIC_THRESHOLD, HAPTIC_TICK, MOTION_MICRO, MOTION_SHEET, resolvePalette, snackbarTransition
@@ -55,7 +58,7 @@ const DEEP_PULL_THRESHOLD_VP = 108;
 @Component
 struct PassThroughLayer {
   @Prop alignContent: Alignment = Alignment.Bottom;
-  @Prop hitMode: HitTestMode = HitTestMode.Transparent;
+  @Prop hitMode: HitTestMode = HitTestMode.None;
   @BuilderParam content: () => void;
   build() { Stack({ alignContent: this.alignContent }) { this.content() }.width('100%').height('100%').hitTestBehavior(this.hitMode) }
 }
@@ -65,27 +68,29 @@ struct PassThroughLayer {
 struct Index {
   @StorageProp('systemDarkMode') @Watch('onThemeChange') systemDarkMode: boolean = false;
   @StorageProp('appInForeground') @Watch('onForegroundChange') appInForeground: boolean = true;
-  @StorageProp('topAvoidHeight') topAvoidHeight: number = 36;
-  @StorageProp('bottomAvoidHeight') bottomAvoidHeight: number = 16;
+  @StorageProp('windowSafeInsets') @Watch('syncViewport') windowSafeInsets: WindowSafeInsets = createDefaultWindowSafeInsets();
+  @StorageProp('windowWidthVp') @Watch('onWindowMetricsChange') windowWidthVp: number = 0;
+  @StorageProp('windowHeightVp') @Watch('onWindowMetricsChange') windowHeightVp: number = 0;
+  @StorageProp('isHalfFolded') @Watch('onWindowMetricsChange') isHalfFolded: boolean = false;
   @StorageProp('storageReady') @Watch('onStorageReady') storageReady: boolean = false;
   @StorageLink('incomingUrl') @Watch('onIncomingUrl') incomingUrl: string = '';
   @StorageProp('openDownloadsRequest') @Watch('onOpenDownloadsRequest') openDownloadsRequest: number = 0;
 
-  @State settings: BrowserSettings = createDefaultSettings();
+  @State @Watch('syncViewport') settings: BrowserSettings = createDefaultSettings();
   @State palette: BrowserPalette = resolvePalette(createDefaultSettings().themeMode, false, false);
   @State tabs: BrowserTab[] = [];
   @State mountedWebTabs: BrowserTab[] = [];
   @State activeTabId: string = '';
   @State uiRevision: number = 0;
 
-  @State activeIsNewTab: boolean = true; @State activeUrl: string = ''; @State activeTitle: string = '新标签页';
+  @State @Watch('syncViewport') activeIsNewTab: boolean = true; @State activeUrl: string = ''; @State activeTitle: string = '新标签页';
   @State activeIsIncognito: boolean = false; @State activeIsLoading: boolean = false; @State activeProgress: number = 0;
   @State activeCanGoBack: boolean = false; @State activeCanGoForward: boolean = false; @State activeIsDesktopMode: boolean = false;
   @State activeIsReaderMode: boolean = false; @State activeIsMuted: boolean = false; @State activeBlockedCount: number = 0;
   @State activeLoadError: string = ''; @State activeGroupTabCount: number = 1; @State sleepingTabCount: number = 0;
 
-  @State isToolbarVisible: boolean = true; @State showOmnibox: boolean = false; @State showTabSwitcher: boolean = false;
-  @State tabSwitcherIncognito: boolean = false; @State showOverflowMenu: boolean = false; @State showFindBar: boolean = false;
+  @State @Watch('syncViewport') isToolbarVisible: boolean = true; @State showOmnibox: boolean = false; @State showTabSwitcher: boolean = false;
+  @State tabSwitcherIncognito: boolean = false; @State showOverflowMenu: boolean = false; @State @Watch('syncViewport') showFindBar: boolean = false;
   @State showSiteInfo: boolean = false; @State showDownloads: boolean = false; @State showPerformanceSheet: boolean = false;
   @State showAddShortcutSheet: boolean = false;
   @State showPrivacySheet: boolean = false; @State privacyAccepted: boolean = false; @State activePanel: ActivePanelType = ActivePanelType.NONE;
@@ -101,10 +106,13 @@ struct Index {
   @State recentlyClosedTabs: RecentlyClosedTab[] = []; @State shortcuts: QuickShortcut[] = DEFAULT_SHORTCUTS;
   @State downloads: DownloadRecord[] = []; @State activeDownloadCount: number = 0;
   @State usingSystemDownloadDir: boolean = false; @State downloadDirLabel: string = '系统「下载」目录';
-  @State totalBlockedRequests: number = 0; @State isFullScreenVideo: boolean = false;
+  @State totalBlockedRequests: number = 0; @State @Watch('syncViewport') isFullScreenVideo: boolean = false;
   @State detectedHand: GripHand = 'right'; @State gripSource: GripDetectionSource = 'default';
-  @State layout: LayoutMetrics = createDefaultLayoutMetrics();
-  @State isFoldableDevice: boolean = false;
+  @State @Watch('syncViewport') layout: LayoutMetrics = createDefaultLayoutMetrics();
+  @State viewport: ChromeViewportMetrics = resolveChromeViewportMetrics(
+    createDefaultLayoutMetrics(), createDefaultWindowSafeInsets(), ToolbarPosition.BOTTOM, true, true, true, false, false
+  );
+  @State isPageScrolled: boolean = false;
   @State pullDistanceVp: number = 0; @State isPullRefreshing: boolean = false; @State showScrollTopFab: boolean = false;
 
   private fullScreenHandler: FullScreenExitHandler | null = null;
@@ -120,17 +128,19 @@ struct Index {
   private pullEligible: boolean = false; private pullHapticFired: boolean = false;
   private undoTimerId: number = -1; private pullTimerId: number = -1; private blockedTimerId: number = -1;
   private previewTimerId: number = -1; private hydrateTimerId: number = -1;
-  private vpW: number = 400; private vpH: number = 700; private lastScrollY: number = 0; private scrollAccum: number = 0;
+  private vpW: number = 380; private vpH: number = 800; private touchAreaW: number = 380; private touchAreaH: number = 800;
+  private lastScrollY: number = 0; private scrollAccum: number = 0;
+  private scrollFreezeUntil: number = 0;
   private tabSeq: number = 1; private loaded: boolean = false; private secondaryHydrated: boolean = false;
 
   aboutToAppear(): void {
     try { this.getUIContext().setKeyboardAvoidMode(KeyboardAvoidMode.RESIZE); } catch (_ke) {}
-    try { this.isFoldableDevice = display.isFoldable(); } catch (_fe) { this.isFoldableDevice = false; }
+    this.onWindowMetricsChange();
     this.loadData();
     if (this.tabs.length === 0) { this.createTab('', false, true); }
     this.consumeIncoming();
     if (this.openDownloadsRequest > 0) { this.openDownloads(); }
-    this.syncGripRunning(); this.refreshPalette();
+    this.syncGripRunning(); this.refreshPalette(); this.syncViewport();
   }
 
   aboutToDisappear(): void {
@@ -182,7 +192,7 @@ struct Index {
   }
 
   private hasBlockingOverlay(): boolean {
-    return this.showOmnibox || this.showFindBar || this.showOverflowMenu || this.showSiteInfo ||
+    return this.showOmnibox || this.showOverflowMenu || this.showSiteInfo ||
       this.showTabSwitcher || this.showDownloads || this.activePanel !== ActivePanelType.NONE ||
       this.showPerformanceSheet || this.showAddShortcutSheet || this.showContextMenu || this.showJsDialog || this.showTabHistorySheet ||
       this.showTabQuickActions || this.showPermissionDialog || this.showPrivacySheet || !this.privacyAccepted;
@@ -206,11 +216,28 @@ struct Index {
     if (title.length > 0) { tab.title = title; }
     return tab;
   }
+  private syncViewport(): void {
+    this.viewport = resolveChromeViewportMetrics(
+      this.layout, this.windowSafeInsets, this.settings.toolbarPosition, this.settings.autoHideToolbar,
+      this.isToolbarVisible, this.activeIsNewTab, this.isFullScreenVideo, this.showFindBar
+    );
+  }
+  private recomputeLayout(w: number, h: number): void {
+    if (w <= 0 || h <= 0) { return; }
+    this.vpW = w; this.vpH = h;
+    const ff = classifyFormFactor(w, h, this.isHalfFolded);
+    this.gripService.setFormFactor(ff);
+    this.updateLayoutIfChanged(resolveLayoutMetrics(w, h, ff));
+  }
+  private onWindowMetricsChange(): void {
+    const w = this.windowWidthVp > 0 ? this.windowWidthVp : this.vpW;
+    const h = this.windowHeightVp > 0 ? this.windowHeightVp : this.vpH;
+    this.recomputeLayout(w, h);
+  }
   private updateLayoutIfChanged(next: LayoutMetrics): void { if (!layoutMetricsEqual(this.layout, next)) { this.layout = next; } }
   private applyGripState(s: GripState): void {
     if (this.detectedHand !== s.hand) { this.detectedHand = s.hand; }
     if (this.gripSource !== s.source) { this.gripSource = s.source; }
-    this.updateLayoutIfChanged(resolveLayoutMetrics(s.viewportWidthVp, s.viewportHeightVp, s.formFactor));
   }
   private clearTimers(): void {
     if (this.pullTimerId !== -1) { clearTimeout(this.pullTimerId); this.pullTimerId = -1; }
@@ -282,12 +309,6 @@ struct Index {
       this.offlinePages = [item, ...this.offlinePages.filter((x: OfflinePageItem) => x.url !== item.url)].slice(0, 60);
       StorageService.saveOfflinePages(this.offlinePages); this.toast('已保存到离线网页，无网也能随时阅读');
     });
-  }
-  private translateCurrentPage(): void {
-    if (this.activeIsNewTab || !this.activeUrl.startsWith('http')) { return; }
-    const wasTranslated = OfflineArchiveService.isTranslatedUrl(this.activeUrl);
-    const nextUrl = OfflineArchiveService.buildTranslateToggleUrl(this.activeUrl);
-    if (nextUrl.length > 0) { this.navigate(nextUrl); this.toast(wasTranslated ? '正在返回原网页...' : '正在整页翻译为简体中文...'); }
   }
   private pushRecentlyClosed(t: BrowserTab): void {
     if (t.isIncognito || t.isNewTab || !t.url.startsWith('http')) { return; }
@@ -473,6 +494,7 @@ struct Index {
     TabPreviewCache.touch(id); KernelOptimizer.wakeTab(target);
     this.activeTabId = id; this.tabSwitcherIncognito = target.isIncognito; this.isToolbarVisible = true;
     this.showScrollTopFab = false; this.isPullRefreshing = false; this.pullDistanceVp = 0; this.lastScrollY = target.lastScrollY;
+    this.isPageScrolled = target.lastScrollY > 16; this.scrollFreezeUntil = 0;
     this.scrollAccum = 0; this.showTabSwitcher = false; this.showFindBar = false; this.showSiteInfo = false;
     this.applyMemory(); KernelOptimizer.syncTabActivity(this.tabs, id); this.syncState(); this.persistSession();
   }
@@ -547,9 +569,15 @@ struct Index {
     this.pullTimerId = setTimeout(() => { this.pullTimerId = -1; this.isPullRefreshing = false; }, 1200);
   }
   private toggleToolbarPos(): void {
-    const nextPos = this.settings.toolbarPosition === ToolbarPosition.BOTTOM ? ToolbarPosition.TOP : ToolbarPosition.BOTTOM;
+    const cur = this.settings.toolbarPosition;
+    const nextPos = cur === ToolbarPosition.BOTTOM
+      ? ToolbarPosition.BOTTOM_FIXED
+      : (cur === ToolbarPosition.BOTTOM_FIXED ? ToolbarPosition.TOP : ToolbarPosition.BOTTOM);
     this.patchSettings((d: BrowserSettings) => { d.toolbarPosition = nextPos; }); this.isToolbarVisible = true;
-    this.toast(nextPos === ToolbarPosition.BOTTOM ? '已切换至底部悬浮工具栏' : '已切换至顶部固定工具栏');
+    const msg = nextPos === ToolbarPosition.BOTTOM
+      ? '已切换至底部悬浮工具栏'
+      : (nextPos === ToolbarPosition.BOTTOM_FIXED ? '已切换至底部固定工具栏' : '已切换至顶部固定工具栏');
+    this.toast(msg);
   }
   private toggleDesktop(): void {
     const a = this.activeTab(); if (a === null || a.isNewTab) { return; }
@@ -718,34 +746,29 @@ struct Index {
   private onWebScroll(t: BrowserTab, y: number): void {
     if (t.id !== this.activeTabId) { return; }
     t.lastScrollY = y; const delta = y - this.lastScrollY; const blocked = this.hasBlockingOverlay();
+    const scrolled = y > 16;
+    if (this.isPageScrolled !== scrolled) { this.isPageScrolled = scrolled; }
     if (y <= 180 || blocked) { if (this.showScrollTopFab) { this.showScrollTopFab = false; } }
     else if (y > 680 && delta < -6 && !this.showScrollTopFab) { this.showScrollTopFab = true; }
     else if (delta > 16 && this.showScrollTopFab) { this.showScrollTopFab = false; }
-    if (!this.settings.autoHideToolbar || blocked || y <= 4) {
+    if (!this.settings.autoHideToolbar || blocked || this.showFindBar || y <= 4) {
       if (!this.isToolbarVisible) { this.isToolbarVisible = true; }
       this.lastScrollY = y; this.scrollAccum = 0; return;
     }
     this.lastScrollY = y;
+    const now = Date.now();
+    if (now < this.scrollFreezeUntil) { this.scrollAccum = 0; return; }
     if ((delta > 0 && this.scrollAccum < 0) || (delta < 0 && this.scrollAccum > 0)) { this.scrollAccum = 0; }
     this.scrollAccum += delta;
-    if (this.scrollAccum > 28 && y > 48 && this.isToolbarVisible) { this.isToolbarVisible = false; this.scrollAccum = 0; }
-    else if (this.scrollAccum < -16 && !this.isToolbarVisible) { this.isToolbarVisible = true; this.scrollAccum = 0; }
+    if (this.scrollAccum > 28 && y > 48 && this.isToolbarVisible) {
+      this.isToolbarVisible = false; this.scrollAccum = 0; this.scrollFreezeUntil = now + MOTION_SHEET + 60;
+    } else if (this.scrollAccum < -16 && !this.isToolbarVisible) {
+      this.isToolbarVisible = true; this.scrollAccum = 0; this.scrollFreezeUntil = now + MOTION_SHEET + 60;
+    }
   }
   private closeFind(): void {
     this.showFindBar = false; this.findActiveOrdinal = 0; this.findTotalMatches = 0;
     this.withCtrl((c: webview.WebviewController) => c.clearMatches());
-  }
-  private isStaticTopBar(): boolean { return !this.isFullScreenVideo && this.settings.toolbarPosition === ToolbarPosition.TOP && !this.settings.autoHideToolbar; }
-  private shouldExpandWebTop(): boolean {
-    if (this.isFullScreenVideo) { return true; }
-    if (this.isStaticTopBar()) { return false; }
-    return !shouldAvoidTopStatusBarForWeb(this.layout.formFactor, this.isFoldableDevice);
-  }
-  private webTranslateY(): number {
-    if (!this.isFullScreenVideo && !this.activeIsNewTab && this.settings.toolbarPosition === ToolbarPosition.TOP && this.settings.autoHideToolbar && this.isToolbarVisible) {
-      return this.shouldExpandWebTop() ? (this.topAvoidHeight + this.layout.toolbarHeight) : this.layout.toolbarHeight;
-    }
-    return 0;
   }
   private perfSnapshot(): PerformanceSnapshot {
     const _r = this.uiRevision;
@@ -754,14 +777,14 @@ struct Index {
   }
 
   build() {
-    Stack({ alignContent: Alignment.TopStart }) {
+    Stack({ alignContent: this.settings.toolbarPosition === ToolbarPosition.TOP ? Alignment.Top : Alignment.Bottom }) {
       // 1. Web Viewport + New Tab Page + Network Error
       Stack({ alignContent: Alignment.Center }) {
         Stack() {
           ForEach(this.mountedWebTabs, (tab: BrowserTab) => {
             Web({ src: tab.url, controller: tab.controller, incognitoMode: tab.isIncognito })
               .id(`molly_web_${tab.id}`).width('100%').height('100%').backgroundColor(this.palette.pageBg)
-              .expandSafeArea([SafeAreaType.SYSTEM], this.shouldExpandWebTop() ? [SafeAreaEdge.TOP, SafeAreaEdge.BOTTOM] : [SafeAreaEdge.BOTTOM])
+              .expandSafeArea([SafeAreaType.SYSTEM], this.viewport.webSafeAreaEdges)
               .visibility(tab.id === this.activeTabId ? Visibility.Visible : Visibility.Hidden)
               .javaScriptAccess(true).domStorageAccess(true).fileAccess(true)
               .imageAccess(!this.settings.noImageMode).onlineImageAccess(!this.settings.noImageMode)
@@ -805,6 +828,7 @@ struct Index {
               .onPageBegin((e) => {
                 if (e?.url) { tab.url = e.url; }
                 tab.isLoading = true; tab.isReaderMode = false; tab.progress = 15; tab.loadError = ''; tab.blockedCount = 0;
+                if (tab.id === this.activeTabId) { this.isPageScrolled = false; this.lastScrollY = 0; this.scrollAccum = 0; }
                 AdBlocker.resetTabCount(tab.id); PerformanceMonitor.recordPageStart(tab.id); this.syncState();
               })
               .onProgressChange((e) => {
@@ -840,6 +864,11 @@ struct Index {
                 } catch (_e) {}
               })
               .onScroll((e) => { if (e) { this.onWebScroll(tab, e.yOffset); } })
+              .onOverScroll((e) => {
+                if (e && tab.id === this.activeTabId && !this.isToolbarVisible && !this.hasBlockingOverlay() && Math.abs(e.yOffset) > 0) {
+                  this.isToolbarVisible = true; this.scrollAccum = 0; this.scrollFreezeUntil = Date.now() + MOTION_SHEET;
+                }
+              })
               .onWindowNew((e) => { if (e?.targetUrl) { this.createTab(e.targetUrl, tab.isIncognito, true); } if (e?.handler) { e.handler.setWebController(null); } })
               .onSearchResultReceive((e) => { if (e && tab.id === this.activeTabId) { this.findActiveOrdinal = e.activeMatchOrdinal; this.findTotalMatches = e.numberOfMatches; } })
               .onFullScreenEnter((e) => { this.isFullScreenVideo = true; this.fullScreenHandler = e ? e.handler : null; this.setFullScreenWindowMode(true); })
@@ -871,8 +900,7 @@ struct Index {
               })
           }, (tab: BrowserTab) => tab.id)
         }.width('100%').height('100%').backgroundColor(this.palette.pageBg)
-          .expandSafeArea([SafeAreaType.SYSTEM], this.shouldExpandWebTop() ? [SafeAreaEdge.TOP, SafeAreaEdge.BOTTOM] : [SafeAreaEdge.BOTTOM])
-          .translate({ y: this.webTranslateY() }).animation({ duration: MOTION_SHEET, curve: Curve.FastOutSlowIn })
+          .expandSafeArea([SafeAreaType.SYSTEM], this.viewport.webSafeAreaEdges)
 
         if (this.activeIsNewTab) {
           Column() {
@@ -880,14 +908,17 @@ struct Index {
               palette: this.palette, isIncognito: this.activeIsIncognito, searchEngine: this.settings.searchEngine,
               toolbarPosition: this.settings.toolbarPosition, autoHideToolbar: this.settings.autoHideToolbar,
               shortcuts: this.shortcuts, totalBlockedRequests: this.totalBlockedRequests,
-              estimatedMemorySavedMb: PerformanceMonitor.estimateMemorySavedMb(this.sleepingTabCount, this.totalBlockedRequests), layout: this.layout,
+              estimatedMemorySavedMb: PerformanceMonitor.estimateMemorySavedMb(this.sleepingTabCount, this.totalBlockedRequests),
+              bottomClearance: this.viewport.chromeBottomAboveSafe,
+              safeLeft: this.windowSafeInsets.safeLeft, safeRight: this.windowSafeInsets.safeRight,
+              layout: this.layout,
               onSearchBarTap: () => this.openOmnibox(), onOpenUrl: (u: string) => this.navigate(u),
               onToggleToolbarPosition: () => this.toggleToolbarPos(), onOpenPerformanceCenter: () => this.openPerformanceCenter(),
               onRequestAddShortcut: () => { this.ensureSecondaryHydrated(); this.showAddShortcutSheet = true; },
               onRemoveShortcut: (id: string) => this.removeShortcutWithUndo(id),
               onRegisterBack: (h: (() => boolean) | undefined) => this.registerBack('ntp', h)
             })
-          }.width('100%').height('100%').padding({ top: this.settings.toolbarPosition === ToolbarPosition.TOP && !this.isStaticTopBar() ? this.layout.toolbarHeight : 0 })
+          }.width('100%').height('100%')
         }
 
         if (!this.activeIsNewTab && this.activeLoadError.length > 0 && !this.activeIsLoading) {
@@ -898,7 +929,8 @@ struct Index {
             Button('重新加载').height(40).fontSize(14).fontWeight(FontWeight.Medium).fontColor(this.palette.onAccent).backgroundColor(this.palette.accent).borderRadius(20).padding({ left: 24, right: 24 }).onClick(() => this.reloadOrStop())
           }.width('100%').height('100%').padding(28).justifyContent(FlexAlign.Center).alignItems(HorizontalAlign.Center).backgroundColor(this.palette.pageBg).transition(fullPageTransition())
         }
-      }.width('100%').height('100%').padding({ top: this.isStaticTopBar() ? this.layout.toolbarHeight : 0 }).clip(true)
+      }.width('100%').height('100%').padding({ top: this.viewport.webPadTop, bottom: this.viewport.webPadBottom }).clip(true)
+        .animation({ duration: MOTION_SHEET, curve: Curve.FastOutSlowIn })
         .backgroundColor(this.palette.pageBg).expandSafeArea([SafeAreaType.SYSTEM], [SafeAreaEdge.TOP, SafeAreaEdge.BOTTOM])
         .parallelGesture(
           PanGesture({ direction: PanDirection.Down, distance: 14 })
@@ -925,76 +957,83 @@ struct Index {
             .onActionCancel(() => { this.pullEligible = false; this.pullHapticFired = false; this.pullDistanceVp = 0; })
         )
 
+      // 1.5 Subtle Top Status-Bar Readability Scrim for Scrolled Immersive Modes (wide phone / square / landscape)
+      if (this.viewport.showImmersiveTopScrim && this.isPageScrolled) {
+        PassThroughLayer({ alignContent: Alignment.Top, hitMode: HitTestMode.None }) {
+          Row()
+            .width('100%').height(this.windowSafeInsets.safeTop)
+            .expandSafeArea([SafeAreaType.SYSTEM], [SafeAreaEdge.TOP])
+            .linearGradient({
+              direction: GradientDirection.Bottom,
+              colors: [[this.palette.isDark ? '#61202124' : '#61FFFFFF', 0.0], ['#00000000', 1.0]]
+            })
+            .hitTestBehavior(HitTestMode.None)
+            .transition(TransitionEffect.OPACITY.animation({ duration: MOTION_MICRO, curve: Curve.FastOutSlowIn }))
+        }
+      }
+
       // 2. Deep Pull-to-Refresh Puck
       if (!this.isFullScreenVideo && !this.activeIsNewTab && (this.pullDistanceVp > 0 || this.isPullRefreshing)) {
         PassThroughLayer({ alignContent: Alignment.Top, hitMode: HitTestMode.None }) {
           PullToRefreshIndicator({
             palette: this.palette, pullDistanceVp: this.pullDistanceVp, thresholdVp: DEEP_PULL_THRESHOLD_VP, isRefreshing: this.isPullRefreshing,
-            topBaseOffset: (this.settings.toolbarPosition === ToolbarPosition.TOP && (this.isToolbarVisible || !this.settings.autoHideToolbar)) ? 56 : 10
+            topBaseOffset: this.viewport.pullRefreshTopOffset
           })
         }
       }
 
-      // 3. Hidden-Toolbar Re-Summon Handle
-      if (!this.isFullScreenVideo && !this.isToolbarVisible && !this.activeIsNewTab && !this.hasBlockingOverlay()) {
-        PassThroughLayer({ alignContent: this.settings.toolbarPosition === ToolbarPosition.TOP ? Alignment.Top : Alignment.Bottom }) {
-          Row() { Row().width(44).height(4).borderRadius(2).backgroundColor(this.palette.textSecondary).opacity(0.45) }
-            .width(120).height(24).justifyContent(FlexAlign.Center).alignItems(VerticalAlign.Center)
-            .margin({ top: this.settings.toolbarPosition === ToolbarPosition.TOP ? 4 : 0, bottom: this.settings.toolbarPosition === ToolbarPosition.BOTTOM ? 4 : 0 })
-            .onClick(() => { this.isToolbarVisible = true; }).transition(fullPageTransition())
-        }
-      }
-
-      // 3.5 Scroll-to-Top Micro FAB
+      // 3. Scroll-to-Top Micro FAB
       if (this.showScrollTopFab && !this.isFullScreenVideo && !this.activeIsNewTab && !this.hasBlockingOverlay()) {
         PassThroughLayer({ alignContent: this.settings.smartAdaptiveLayout && this.effectiveHand() === 'left' ? Alignment.BottomStart : Alignment.BottomEnd }) {
           Button({ type: ButtonType.Circle, stateEffect: true }) { Image($r('app.media.ic_chevron_up')).width(20).height(20).fillColor(this.palette.iconPrimary) }
             .width(42).height(42).backgroundColor(this.palette.floatingBarBg).backgroundBlurStyle(BlurStyle.Thin).border({ width: 0.7, color: this.palette.floatingBorder })
             .shadow({ radius: 16, color: this.palette.shadowColor, offsetX: 0, offsetY: 4 })
-            .margin({ left: 16, right: 16, bottom: this.settings.toolbarPosition === ToolbarPosition.BOTTOM && (this.isToolbarVisible || !this.settings.autoHideToolbar) ? 74 : 20 })
+            .margin({
+              left: Math.max(16, this.windowSafeInsets.safeLeft + 8),
+              right: Math.max(16, this.windowSafeInsets.safeRight + 8),
+              bottom: this.viewport.scrollFabBottomMargin
+            })
             .onClick(() => { this.showScrollTopFab = false; this.withCtrl((c: webview.WebviewController) => { ReaderModeEngine.scrollToTop(c); }); })
             .transition(TransitionEffect.OPACITY.animation({ duration: MOTION_MICRO, curve: Curve.FastOutSlowIn }).combine(TransitionEffect.scale({ x: 0.86, y: 0.86 }).animation({ duration: MOTION_MICRO, curve: Curve.FastOutSlowIn })))
         }
       }
 
-      // 4. Chrome Single-Row Toolbar (direct sibling positioned at top/bottom edge so touches on toolbar block Web behind it)
-      if (!this.isFullScreenVideo && !this.showFindBar) {
-        Column() {
-          ChromeToolbar({
-            palette: this.palette, toolbarPosition: this.settings.toolbarPosition, isVisible: this.isToolbarVisible || this.activeIsNewTab || !this.settings.autoHideToolbar,
-            topAvoidHeight: this.topAvoidHeight, bottomAvoidHeight: this.bottomAvoidHeight, currentUrl: this.activeUrl, isNewTab: this.activeIsNewTab,
-            isLoading: this.activeIsLoading, progress: this.activeProgress, canGoBack: this.activeCanGoBack, canGoForward: this.activeCanGoForward,
-            tabCount: this.activeGroupTabCount, isIncognito: this.activeIsIncognito, isDesktopMode: this.activeIsDesktopMode, isReaderMode: this.activeIsReaderMode,
-            isMuted: this.activeIsMuted, blockedCount: this.activeBlockedCount, activeDownloadCount: this.activeDownloadCount,
-            effectiveHand: this.effectiveHand(), smartAdaptiveLayout: this.settings.smartAdaptiveLayout, layout: this.layout,
-            onBack: () => this.withCtrl((c: webview.WebviewController) => { if (c.accessBackward()) { c.backward(); this.isToolbarVisible = true; } }),
-            onForward: () => this.withCtrl((c: webview.WebviewController) => { if (c.accessForward()) { c.forward(); this.isToolbarVisible = true; } }),
-            onBackLongPress: () => this.openTabHistory(false), onForwardLongPress: () => this.openTabHistory(true),
-            onReloadOrStop: () => this.reloadOrStop(), onOmniboxTap: () => this.openOmnibox(), onSiteInfoTap: () => { this.showSiteInfo = true; },
-            onTabSwitcherTap: () => this.openTabSwitcher(), onTabCounterLongPress: () => { this.showTabQuickActions = true; },
-            onSwipeSwitchTab: (d: number) => this.swipeTab(d), onMenuTap: () => { this.ensureSecondaryHydrated(); this.showOverflowMenu = true; }
-          })
-        }
-        .width('100%')
-        .position(this.settings.toolbarPosition === ToolbarPosition.TOP ? { left: 0, right: 0, top: 0 } : { left: 0, right: 0, bottom: 0 })
-        .hitTestBehavior((this.isToolbarVisible || this.activeIsNewTab || !this.settings.autoHideToolbar) ? HitTestMode.Default : HitTestMode.None)
+      // 4. Chrome Single-Row Toolbar (direct sibling in root Stack — zero .position() so expandSafeArea & sibling hit-blocking both work 100% natively)
+      if (!this.isFullScreenVideo) {
+        ChromeToolbar({
+          palette: this.palette, toolbarPosition: this.settings.toolbarPosition, isVisible: this.viewport.effectiveToolbarVisible,
+          viewport: this.viewport, currentUrl: this.activeUrl, isNewTab: this.activeIsNewTab,
+          isLoading: this.activeIsLoading, progress: this.activeProgress, canGoBack: this.activeCanGoBack, canGoForward: this.activeCanGoForward,
+          tabCount: this.activeGroupTabCount, isIncognito: this.activeIsIncognito, isDesktopMode: this.activeIsDesktopMode, isReaderMode: this.activeIsReaderMode,
+          isMuted: this.activeIsMuted, blockedCount: this.activeBlockedCount, activeDownloadCount: this.activeDownloadCount,
+          effectiveHand: this.effectiveHand(), smartAdaptiveLayout: this.settings.smartAdaptiveLayout, layout: this.layout,
+          onBack: () => this.withCtrl((c: webview.WebviewController) => { if (c.accessBackward()) { c.backward(); this.isToolbarVisible = true; } }),
+          onForward: () => this.withCtrl((c: webview.WebviewController) => { if (c.accessForward()) { c.forward(); this.isToolbarVisible = true; } }),
+          onBackLongPress: () => this.openTabHistory(false), onForwardLongPress: () => this.openTabHistory(true),
+          onReloadOrStop: () => this.reloadOrStop(), onOmniboxTap: () => this.openOmnibox(), onSiteInfoTap: () => { this.showSiteInfo = true; },
+          onTabSwitcherTap: () => this.openTabSwitcher(), onTabCounterLongPress: () => { this.showTabQuickActions = true; },
+          onSwipeSwitchTab: (d: number) => this.swipeTab(d), onMenuTap: () => { this.ensureSecondaryHydrated(); this.showOverflowMenu = true; }
+        })
       }
 
-      // 5. Find-in-Page Bar
+      // 5. Find-in-Page Bar (direct sibling at same anchor edge as ChromeToolbar)
       if (this.showFindBar) {
-        PassThroughLayer({ alignContent: this.settings.toolbarPosition === ToolbarPosition.TOP ? Alignment.Top : Alignment.Bottom }) {
-          FindInPageBar({
-            palette: this.palette, toolbarPosition: this.settings.toolbarPosition, layout: this.layout, activeMatchOrdinal: this.findActiveOrdinal, totalMatches: this.findTotalMatches,
-            onSearch: (kw: string) => this.withCtrl((c: webview.WebviewController) => { if (kw.trim().length === 0) { c.clearMatches(); this.findActiveOrdinal = 0; this.findTotalMatches = 0; } else { c.searchAllAsync(kw); } }),
-            onPrev: () => this.withCtrl((c: webview.WebviewController) => c.searchNext(false)), onNext: () => this.withCtrl((c: webview.WebviewController) => c.searchNext(true)), onClose: () => this.closeFind()
-          })
-        }
+        FindInPageBar({
+          palette: this.palette, toolbarPosition: this.settings.toolbarPosition, layout: this.layout,
+          safeLeft: this.windowSafeInsets.safeLeft, safeRight: this.windowSafeInsets.safeRight,
+          activeMatchOrdinal: this.findActiveOrdinal, totalMatches: this.findTotalMatches,
+          onSearch: (kw: string) => this.withCtrl((c: webview.WebviewController) => { if (kw.trim().length === 0) { c.clearMatches(); this.findActiveOrdinal = 0; this.findTotalMatches = 0; } else { c.searchAllAsync(kw); } }),
+          onPrev: () => this.withCtrl((c: webview.WebviewController) => c.searchNext(false)), onNext: () => this.withCtrl((c: webview.WebviewController) => c.searchNext(true)), onClose: () => this.closeFind()
+        })
       }
 
       // 6. Site Info Sheet
       if (this.showSiteInfo && !this.activeIsNewTab) {
         SiteInfoSheet({
-          palette: this.palette, toolbarPosition: this.settings.toolbarPosition, currentUrl: this.activeUrl, pageTitle: this.activeTitle,
+          palette: this.palette, toolbarPosition: this.settings.toolbarPosition,
+          topMargin: this.viewport.menuTopMargin, bottomMargin: this.viewport.menuBottomMargin,
+          safeLeft: this.windowSafeInsets.safeLeft, safeRight: this.windowSafeInsets.safeRight,
+          currentUrl: this.activeUrl, pageTitle: this.activeTitle,
           blockedCount: this.activeBlockedCount, isSiteWhitelisted: AdBlocker.isWhitelisted(this.activeUrl), isReaderModeActive: this.activeIsReaderMode,
           isDesktopMode: this.activeIsDesktopMode, isMuted: this.activeIsMuted, isIncognito: this.activeIsIncognito, textZoom: this.settings.textZoom, layout: this.layout,
           onDismiss: () => { this.showSiteInfo = false; }, onToggleSiteWhitelist: () => this.toggleWhitelist(),
@@ -1008,11 +1047,14 @@ struct Index {
       // 7. Chrome 3-Dot Overflow Menu
       if (this.showOverflowMenu) {
         OverflowMenu({
-          palette: this.palette, toolbarPosition: this.settings.toolbarPosition, isNewTab: this.activeIsNewTab,
+          palette: this.palette, toolbarPosition: this.settings.toolbarPosition,
+          topMargin: this.viewport.menuTopMargin, bottomMargin: this.viewport.menuBottomMargin,
+          startPad: this.viewport.menuStartPad, endPad: this.viewport.menuEndPad,
+          isNewTab: this.activeIsNewTab,
           isBookmarked: !this.activeIsNewTab && this.bookmarks.some((b: BookmarkItem) => b.url === this.activeUrl),
           isDesktopMode: this.activeIsDesktopMode, isReaderMode: this.activeIsReaderMode, sleepingTabCount: this.sleepingTabCount,
           activeDownloadCount: this.activeDownloadCount, offlineCount: this.offlinePages.length,
-          isTranslated: OfflineArchiveService.isTranslatedUrl(this.activeUrl), totalBlockedCount: this.totalBlockedRequests,
+          totalBlockedCount: this.totalBlockedRequests,
           anchorLeft: this.settings.smartAdaptiveLayout && this.effectiveHand() === 'left', layout: this.layout,
           onDismiss: () => { this.showOverflowMenu = false; }, onNewTab: () => this.createTab('', false, true), onNewIncognitoTab: () => this.createTab('', true, true),
           onToggleBookmark: () => this.toggleBookmark(), onToggleToolbarPosition: () => this.toggleToolbarPos(),
@@ -1020,7 +1062,7 @@ struct Index {
           onAddToSpeedDial: () => { if (!this.activeIsNewTab && this.activeUrl.length > 0) { this.shortcuts = ShortcutService.addShortcut(this.shortcuts, UrlHelper.displayTitle(this.activeTitle, this.activeUrl), this.activeUrl); this.toast('已添加到主页快捷方式'); } },
           onReload: () => this.reloadOrStop(), onOpenBookmarks: () => this.openPanel(ActivePanelType.BOOKMARKS), onOpenHistory: () => this.openPanel(ActivePanelType.HISTORY),
           onOpenDownloads: () => this.openDownloads(), onOpenOfflinePages: () => this.openPanel(ActivePanelType.OFFLINE), onSaveOfflinePage: () => this.saveCurrentPageOffline(),
-          onTranslatePage: () => this.translateCurrentPage(), onOpenFindInPage: () => { this.showFindBar = true; }, onCopyUrl: () => this.copyText(this.activeUrl),
+          onOpenFindInPage: () => { this.showFindBar = true; }, onCopyUrl: () => this.copyText(this.activeUrl),
           onSharePage: () => this.sharePage(this.activeTitle, this.activeUrl), onOpenPerformanceCenter: () => this.openPerformanceCenter(), onOpenSettings: () => this.openPanel(ActivePanelType.SETTINGS)
         })
       }
@@ -1039,7 +1081,7 @@ struct Index {
       // 9. Tab Switcher Grid
       if (this.showTabSwitcher) {
         TabSwitcherOverlay({
-          palette: this.palette, bottomAvoidHeight: this.bottomAvoidHeight, tabs: this.tabs, recentlyClosedTabs: this.recentlyClosedTabs,
+          palette: this.palette, tabs: this.tabs, recentlyClosedTabs: this.recentlyClosedTabs,
           activeTabId: this.activeTabId, showingIncognito: this.tabSwitcherIncognito, fabPositionMode: this.settings.fabPositionMode,
           effectiveHand: this.effectiveHand(), smartAdaptiveLayout: this.settings.smartAdaptiveLayout, detectionSource: this.gripSource, layout: this.layout, uiRevision: this.uiRevision,
           onSelectTab: (id: string) => this.activateTab(id), onCloseTab: (id: string) => this.closeTab(id), onNewTab: (inc: boolean) => this.createTab('', inc, true),
@@ -1057,7 +1099,7 @@ struct Index {
       // 10. Downloads Overlay
       if (this.showDownloads) {
         DownloadsOverlay({
-          palette: this.palette, bottomAvoidHeight: this.bottomAvoidHeight, layout: this.layout,
+          palette: this.palette, layout: this.layout,
           downloads: this.downloads, usingSystemDownloadDir: this.usingSystemDownloadDir, downloadDirLabel: this.downloadDirLabel,
           onDismiss: () => { this.showDownloads = false; }, onAuthorizeSystemDownloadDir: () => this.authorizeSystemDownloadDir(),
           onOpenFile: (rec: DownloadRecord, done: () => void) => {
@@ -1077,7 +1119,7 @@ struct Index {
       // 11. Bookmarks / History / Offline / Settings Sheets
       if (this.activePanel !== ActivePanelType.NONE) {
         PanelsOverlay({
-          palette: this.palette, panelType: this.activePanel, bottomAvoidHeight: this.bottomAvoidHeight,
+          palette: this.palette, panelType: this.activePanel,
           bookmarks: this.bookmarks, history: this.history, offlinePages: this.offlinePages, settings: this.settings,
           detectedHand: this.detectedHand, gripSource: this.gripSource, layout: this.layout, bookmarkPortingMode: this.bookmarkPortingMode,
           onDismiss: () => { this.activePanel = ActivePanelType.NONE; }, onOpenUrl: (u: string) => this.navigate(u),
@@ -1107,7 +1149,7 @@ struct Index {
       // 12. Performance Center
       if (this.showPerformanceSheet) {
         PerformanceSheet({
-          palette: this.palette, snapshot: this.perfSnapshot(), bottomAvoidHeight: this.bottomAvoidHeight, layout: this.layout,
+          palette: this.palette, snapshot: this.perfSnapshot(), layout: this.layout,
           onDismiss: () => { this.showPerformanceSheet = false; },
           onOptimizeMemory: () => {
             const n = KernelOptimizer.applyMemorySaver(this.tabs, this.activeTabId, true, 1);
@@ -1126,7 +1168,7 @@ struct Index {
       // 12.5 Add Homepage Shortcut Sheet (Bookmark Picker + Manual)
       if (this.showAddShortcutSheet) {
         AddShortcutSheet({
-          palette: this.palette, bottomAvoidHeight: this.bottomAvoidHeight, layout: this.layout,
+          palette: this.palette, layout: this.layout,
           bookmarks: this.bookmarks, shortcuts: this.shortcuts,
           onAddShortcut: (t: string, u: string) => {
             this.shortcuts = ShortcutService.addShortcut(this.shortcuts, t, u);
@@ -1152,7 +1194,12 @@ struct Index {
             Button('撤销').height(32).fontSize(13).fontWeight(FontWeight.Medium).fontColor(this.palette.accent).backgroundColor(this.palette.accentSoftBg).borderRadius(16).padding({ left: 14, right: 14 }).onClick(() => this.triggerUndo())
           }.width('92%').constraintSize({ maxWidth: Math.min(this.layout.sheetMaxWidth, 440) }).height(48).padding({ left: 16, right: 10 })
             .borderRadius(24).backgroundColor(this.palette.surfaceElevated).border({ width: 0.6, color: this.palette.divider }).shadow({ radius: 24, color: this.palette.shadowColor, offsetX: 0, offsetY: 6 })
-            .margin({ bottom: this.showTabSwitcher ? Math.max(76, this.bottomAvoidHeight + 66) : (this.activePanel !== ActivePanelType.NONE ? Math.max(20, this.bottomAvoidHeight + 12) : (this.settings.toolbarPosition === ToolbarPosition.BOTTOM ? 74 : 20)) })
+            .margin({
+              left: this.windowSafeInsets.safeLeft,
+              right: this.windowSafeInsets.safeRight,
+              bottom: this.showTabSwitcher ? 68 : ((this.activePanel !== ActivePanelType.NONE || this.showDownloads) ? 16 : this.viewport.snackbarBottomMargin)
+            })
+            .onClick(() => {})
             .transition(snackbarTransition())
         }
       }
@@ -1160,7 +1207,7 @@ struct Index {
       // 14-18. Modals & Sheets
       if (this.showContextMenu) {
         WebContextMenuSheet({
-          palette: this.palette, data: this.contextMenuData, bottomAvoidHeight: this.bottomAvoidHeight, layout: this.layout, onDismiss: () => this.dismissContextMenu(),
+          palette: this.palette, data: this.contextMenuData, layout: this.layout, onDismiss: () => this.dismissContextMenu(),
           onOpenForeground: (u: string) => this.createTab(u, this.activeIsIncognito, true),
           onOpenBackground: (u: string) => { this.createTab(u, this.activeIsIncognito, false); this.toast('已在后台新标签页打开'); },
           onOpenIncognito: (u: string) => this.createTab(u, true, true), onCopyUrl: (u: string) => this.copyText(u),
@@ -1172,13 +1219,13 @@ struct Index {
       }
       if (this.showTabHistorySheet) {
         TabHistorySheet({
-          palette: this.palette, title: this.tabHistoryTitle, entries: this.tabHistoryEntries, isIncognito: this.activeIsIncognito, bottomAvoidHeight: this.bottomAvoidHeight, layout: this.layout,
+          palette: this.palette, title: this.tabHistoryTitle, entries: this.tabHistoryEntries, isIncognito: this.activeIsIncognito, layout: this.layout,
           onSelectStep: (step: number) => this.withCtrl((c: webview.WebviewController) => { c.backOrForward(step); this.isToolbarVisible = true; }), onDismiss: () => { this.showTabHistorySheet = false; }
         })
       }
       if (this.showTabQuickActions) {
         TabQuickActionSheet({
-          palette: this.palette, bottomAvoidHeight: this.bottomAvoidHeight, layout: this.layout,
+          palette: this.palette, layout: this.layout,
           onNewTab: () => this.createTab('', false, true), onNewIncognitoTab: () => this.createTab('', true, true),
           onCloseCurrentTab: () => { if (this.activeTabId.length > 0) { this.closeTab(this.activeTabId); } }, onDismiss: () => { this.showTabQuickActions = false; }
         })
@@ -1194,13 +1241,17 @@ struct Index {
     .onAreaChange((_o: Area, n: Area) => {
       const w = Number(n.width); const h = Number(n.height);
       if (!isNaN(w) && !isNaN(h) && w > 0 && h > 0) {
-        this.vpW = w; this.vpH = h; this.gripService.updateViewportSize(w, h, true);
-        this.updateLayoutIfChanged(resolveLayoutMetrics(w, h, this.gripService.getState().formFactor));
+        this.touchAreaW = w; this.touchAreaH = h;
+        // Only fall back to root Area before EntryAbility publishes real windowRect;
+        // prevents KeyboardAvoidMode.RESIZE shrink from misclassifying formFactor.
+        if (this.windowWidthVp <= 0 || this.windowHeightVp <= 0) {
+          this.recomputeLayout(w, h);
+        }
       }
     })
     .onTouch((e: TouchEvent) => {
-      if (this.shouldRunGrip() && e?.type === TouchType.Down && e.touches.length > 0 && this.vpW > 0 && this.vpH > 0) {
-        this.gripService.recordTouchPoint(e.touches[0].x / this.vpW, e.touches[0].y / this.vpH);
+      if (this.shouldRunGrip() && e?.type === TouchType.Down && e.touches.length > 0 && this.touchAreaW > 0 && this.touchAreaH > 0) {
+        this.gripService.recordTouchPoint(e.touches[0].x / this.touchAreaW, e.touches[0].y / this.touchAreaH);
       }
     })
     .expandSafeArea([SafeAreaType.SYSTEM], [SafeAreaEdge.TOP, SafeAreaEdge.BOTTOM])

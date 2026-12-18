@@ -34,7 +34,6 @@ struct ContextActionRow {
 export struct WebContextMenuSheet {
   @Prop palette: BrowserPalette;
   @Prop data: WebContextMenuData = { linkUrl: '', imageUrl: '', linkText: '' };
-  @Prop bottomAvoidHeight: number = 16;
   @Prop layout: LayoutMetrics = createDefaultLayoutMetrics();
 
   onDismiss: () => void = () => {};
@@ -54,7 +53,7 @@ export struct WebContextMenuSheet {
 
   build() {
     BottomSheetShell({
-      palette: this.palette, bottomAvoidHeight: this.bottomAvoidHeight, maxWidth: this.layout.sheetMaxWidth,
+      palette: this.palette, maxWidth: this.layout.sheetMaxWidth,
       title: this.headerTitle(), subtitle: this.primaryUrl(), onDismiss: () => this.onDismiss()
     }) {
       Column() {
@@ -158,7 +157,6 @@ export struct TabHistorySheet {
   @Prop title: string = '返回历史';
   @Prop entries: TabHistoryEntry[] = [];
   @Prop isIncognito: boolean = false;
-  @Prop bottomAvoidHeight: number = 16;
   @Prop layout: LayoutMetrics = createDefaultLayoutMetrics();
 
   onSelectStep: (step: number) => void = () => {};
@@ -166,7 +164,7 @@ export struct TabHistorySheet {
 
   build() {
     BottomSheetShell({
-      palette: this.palette, bottomAvoidHeight: this.bottomAvoidHeight, maxWidth: this.layout.sheetMaxWidth,
+      palette: this.palette, maxWidth: this.layout.sheetMaxWidth,
       title: this.title, subtitle: `${this.entries.length} 条记录`, onDismiss: () => this.onDismiss()
     }) {
       Column() {
@@ -199,7 +197,6 @@ export struct TabHistorySheet {
 @Component
 export struct TabQuickActionSheet {
   @Prop palette: BrowserPalette;
-  @Prop bottomAvoidHeight: number = 16;
   @Prop layout: LayoutMetrics = createDefaultLayoutMetrics();
 
   onNewTab: () => void = () => {};
@@ -209,7 +206,7 @@ export struct TabQuickActionSheet {
 
   build() {
     BottomSheetShell({
-      palette: this.palette, bottomAvoidHeight: this.bottomAvoidHeight,
+      palette: this.palette,
       maxWidth: this.layout.sheetMaxWidth, onDismiss: () => this.onDismiss()
     }) {
       Column() {

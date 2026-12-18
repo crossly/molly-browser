@@ -1,5 +1,5 @@
 import { BrowserTab, FabPositionMode, RecentlyClosedTab } from '../model/BrowserTypes';
-import { buildGridColumnsTemplate, createDefaultLayoutMetrics, LayoutMetrics } from '../model/LayoutMetrics';
+import { buildGridColumnsTemplate, createDefaultLayoutMetrics, createDefaultWindowSafeInsets, LayoutMetrics, WindowSafeInsets } from '../model/LayoutMetrics';
 import { BrowserPalette, fireHaptic, fullPageTransition, HAPTIC_TICK, MOTION_EMPHASIS, MOTION_MICRO, MOTION_STANDARD, RADIUS_CARD } from '../theme/BrowserTheme';
 import { UrlHelper } from '../engine/UrlHelper';
 import { GripAwarenessService, GripDetectionSource, GripHand } from '../services/GripAwarenessService';
@@ -141,7 +141,8 @@ struct RecentClosedChip {
 
 @Component
 export struct TabSwitcherOverlay {
-  @Prop @Watch('syncProvides') palette: BrowserPalette; @Prop bottomAvoidHeight: number = 16;
+  @StorageProp('windowSafeInsets') windowSafeInsets: WindowSafeInsets = createDefaultWindowSafeInsets();
+  @Prop @Watch('syncProvides') palette: BrowserPalette;
   @Link @Watch('syncTabs') tabs: BrowserTab[]; @Link recentlyClosedTabs: RecentlyClosedTab[];
   @Prop @Watch('syncProvides') activeTabId: string = ''; @Prop @Watch('syncTabs') showingIncognito: boolean = false;
   @Prop fabPositionMode: FabPositionMode = FabPositionMode.AUTO_GRIP; @Prop effectiveHand: GripHand = 'right';
@@ -264,7 +265,7 @@ export struct TabSwitcherOverlay {
               Row({ space: 4 }) { Image($r('app.media.ic_delete')).width(15).height(15).fillColor(this.palette.textSecondary); Text('清空').fontSize(12).fontColor(this.palette.textSecondary) }.padding({ left: 10, right: 12 })
             }.height(34).borderRadius(17).backgroundColor(this.palette.chipBg).onClick(() => { this.confirmCloseAll = true; })
           }
-        }.width('100%').constraintSize({ maxWidth: this.layout.settingsMaxWidth }).padding({ left: 16, right: 16, top: 10, bottom: 10 }).alignItems(VerticalAlign.Center)
+        }.width('100%').constraintSize({ maxWidth: this.layout.settingsMaxWidth }).padding({ left: Math.max(16, this.windowSafeInsets.safeLeft), right: Math.max(16, this.windowSafeInsets.safeRight), top: 10, bottom: 10 }).alignItems(VerticalAlign.Center)
 
         if (this.showSearch || this.activeGroupCount() >= 4) {
           SearchFilterBar({ palette: this.palette, value: this.searchText, placeholder: '搜索已打开的标签页...', maxWidth: this.layout.settingsMaxWidth, onChange: (v: string) => { this.searchText = v; } })
@@ -308,14 +309,22 @@ export struct TabSwitcherOverlay {
               }
             }, (tab: BrowserTab) => tab.id)
           }.columnsTemplate(buildGridColumnsTemplate(this.layout.tabGridColumns)).columnsGap(12).rowsGap(12)
-            .padding({ left: this.layout.horizontalPadding, right: this.layout.horizontalPadding, top: 12, bottom: 96 + Math.max(10, this.bottomAvoidHeight) }).layoutWeight(1).width('100%')
+            .padding({
+              left: Math.max(this.layout.horizontalPadding, this.windowSafeInsets.safeLeft),
+              right: Math.max(this.layout.horizontalPadding, this.windowSafeInsets.safeRight),
+              top: 12,
+              bottom: 84
+            })
+            .expandSafeArea([SafeAreaType.SYSTEM], this.windowSafeInsets.isPortraitThreeButton ? [] : [SafeAreaEdge.BOTTOM])
+            .layoutWeight(1).width('100%')
         }
       }.width('100%').height('100%').alignItems(HorizontalAlign.Center).backgroundColor(this.palette.pageBg)
 
       Row({ space: 10 }) {
         if (this.isLeftDock()) { this.NewTabFab(); Blank(); this.GroupSegmentDock() }
         else { this.GroupSegmentDock(); Blank(); this.NewTabFab() }
-      }.width('100%').constraintSize({ maxWidth: this.layout.settingsMaxWidth }).padding({ left: 14, right: 14, bottom: Math.max(10, this.bottomAvoidHeight) })
+      }.width('100%').constraintSize({ maxWidth: this.layout.settingsMaxWidth })
+        .padding({ left: Math.max(14, this.windowSafeInsets.safeLeft), right: Math.max(14, this.windowSafeInsets.safeRight), bottom: this.windowSafeInsets.isPortraitThreeButton ? 12 : 10 })
         .alignItems(VerticalAlign.Center).animation({ duration: MOTION_EMPHASIS, curve: Curve.FastOutSlowIn })
 
       if (this.confirmCloseAll) {

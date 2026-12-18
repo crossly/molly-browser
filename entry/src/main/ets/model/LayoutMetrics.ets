@@ -1,7 +1,27 @@
-// HarmonyOS responsive breakpoint & form-factor layout adapter calibrated against DevEco Studio profiles
+// HarmonyOS responsive breakpoint, real-time window geometry & unified viewport/chrome insets model
+import { isBottomToolbar, ToolbarPosition } from './BrowserTypes';
 
 export type WidthBreakpoint = 'xs' | 'sm' | 'md' | 'lg';
 export type ScreenFormFactor = 'cover_square' | 'compact_phone' | 'wide_phone' | 'phone_landscape' | 'fold_expanded' | 'fold_half' | 'tablet_wide';
+export type SystemNavMode = 'gesture' | 'three_button' | 'none';
+
+export interface WindowSafeInsets {
+  sysTop: number;
+  sysBottom: number;
+  sysLeft: number;
+  sysRight: number;
+  indicatorBottom: number;
+  cutoutTop: number;
+  cutoutLeft: number;
+  cutoutRight: number;
+  safeTop: number;
+  safeBottom: number;
+  safeLeft: number;
+  safeRight: number;
+  navMode: SystemNavMode;
+  isPortraitThreeButton: boolean;
+  isMultiWindow: boolean;
+}
 
 export interface LayoutMetrics {
   widthVp: number; heightVp: number; widthBp: WidthBreakpoint; formFactor: ScreenFormFactor; isCompactHeight: boolean;
@@ -9,6 +29,37 @@ export interface LayoutMetrics {
   ntpColumns: number; ntpMaxWidth: number; ntpTopSpacer: number; ntpIconSize: number; ntpLogoSize: number;
   tabGridColumns: number; tabCardHeight: number; settingsMaxWidth: number; uaCardWidthPct: string;
   sheetMaxWidth: number; overflowMenuWidth: number; horizontalPadding: number;
+}
+
+export interface ChromeViewportMetrics {
+  effectiveToolbarVisible: boolean;
+  fixedToolbarHeight: number;
+  floatingBottomPad: number;
+  toolbarExpandBottom: boolean;
+  shouldExpandWebTop: boolean;
+  shouldExpandWebBottom: boolean;
+  webSafeAreaEdges: Array<SafeAreaEdge>;
+  webPadTop: number;
+  webPadBottom: number;
+  chromeTopBelowSafe: number;
+  chromeBottomAboveSafe: number;
+  menuTopMargin: number;
+  menuBottomMargin: number;
+  menuStartPad: number;
+  menuEndPad: number;
+  pullRefreshTopOffset: number;
+  scrollFabBottomMargin: number;
+  snackbarBottomMargin: number;
+  showImmersiveTopScrim: boolean;
+  sheetExpandBottom: boolean;
+  sheetContentBottomPad: number;
+  scrollListExpandBottom: boolean;
+  scrollListBottomPad: number;
+  tabDockBottomPad: number;
+  tabGridBottomPad: number;
+  toolbarLeftPad: number;
+  toolbarRightPad: number;
+  toolbarHideTranslateY: number;
 }
 
 interface FormFactorSpec {
@@ -28,27 +79,73 @@ const FORM_FACTOR_SPECS: Record<ScreenFormFactor, FormFactorSpec> = {
   'compact_phone': { compactH: false, tbH: 52, tbBtn: 36, floatW: 720, sideAnchor: false, ntpCols: 4, ntpW: 540, ntpTop: 28, ntpIcon: 46, ntpLogo: 46, tabCols: 2, tabH: 210, setW: 600, uaPct: '48.6%', sheetW: 380, menuW: 274, hPad: 14 }
 };
 
+export function createDefaultWindowSafeInsets(): WindowSafeInsets {
+  return {
+    sysTop: 0, sysBottom: 0, sysLeft: 0, sysRight: 0,
+    indicatorBottom: 0, cutoutTop: 0, cutoutLeft: 0, cutoutRight: 0,
+    safeTop: 0, safeBottom: 0, safeLeft: 0, safeRight: 0,
+    navMode: 'none', isPortraitThreeButton: false, isMultiWindow: false
+  };
+}
+
+export function buildWindowSafeInsets(
+  sysTop: number, sysBottom: number, sysLeft: number, sysRight: number,
+  indicatorBottom: number, cutoutTop: number, cutoutLeft: number, cutoutRight: number,
+  isMultiWindow: boolean
+): WindowSafeInsets {
+  const sTop = Math.max(0, Math.round(sysTop));
+  const sBot = Math.max(0, Math.round(sysBottom));
+  const sLeft = Math.max(0, Math.round(sysLeft));
+  const sRight = Math.max(0, Math.round(sysRight));
+  const indBot = Math.max(0, Math.round(indicatorBottom));
+  const cTop = Math.max(0, Math.round(cutoutTop));
+  const cLeft = Math.max(0, Math.round(cutoutLeft));
+  const cRight = Math.max(0, Math.round(cutoutRight));
+  const isThreeBtn = sBot > 0 || sLeft > 0 || sRight > 0;
+  const navMode: SystemNavMode = isThreeBtn ? 'three_button' : (indBot > 0 ? 'gesture' : 'none');
+  return {
+    sysTop: sTop, sysBottom: sBot, sysLeft: sLeft, sysRight: sRight,
+    indicatorBottom: sBot > 0 ? 0 : indBot,
+    cutoutTop: cTop, cutoutLeft: cLeft, cutoutRight: cRight,
+    safeTop: Math.max(sTop, cTop),
+    safeBottom: Math.max(sBot, indBot),
+    // ArkUI natively indents TYPE_SYSTEM left/right (landscape side 3-button nav);
+    // only compensate for extra TYPE_CUTOUT overhang beyond native system insets.
+    safeLeft: Math.max(0, cLeft - sLeft),
+    safeRight: Math.max(0, cRight - sRight),
+    navMode,
+    isPortraitThreeButton: sBot > 0,
+    isMultiWindow
+  };
+}
+
+export function windowSafeInsetsEqual(a: WindowSafeInsets, b: WindowSafeInsets): boolean {
+  return a.sysTop === b.sysTop && a.sysBottom === b.sysBottom && a.sysLeft === b.sysLeft && a.sysRight === b.sysRight &&
+    a.indicatorBottom === b.indicatorBottom && a.cutoutTop === b.cutoutTop && a.cutoutLeft === b.cutoutLeft &&
+    a.cutoutRight === b.cutoutRight && a.isMultiWindow === b.isMultiWindow;
+}
+
 export function resolveWidthBreakpoint(wVp: number): WidthBreakpoint {
   return wVp < 320 ? 'xs' : (wVp < 600 ? 'sm' : (wVp < 840 ? 'md' : 'lg'));
 }
 
 export function classifyFormFactor(wVp: number, hVp: number, isHalfFolded: boolean): ScreenFormFactor {
-  if (isHalfFolded) { return 'fold_half'; }
-  if (wVp <= 0 || hVp <= 0) { return 'wide_phone'; }
+  if (wVp <= 0 || hVp <= 0) { return 'compact_phone'; }
   const ratio = hVp / wVp;
-  if (wVp <= 370 && hVp <= 460 && ratio >= 0.75 && ratio <= 1.35) { return 'cover_square'; }
-  if (wVp >= 520 && hVp < 500 && ratio < 0.8) { return 'phone_landscape'; }
+  if (wVp < 520 && hVp <= 480 && ratio >= 0.72 && ratio <= 1.40) { return 'cover_square'; }
+  if (wVp >= 480 && hVp < 500 && ratio < 0.95) { return 'phone_landscape'; }
   if (wVp >= 840) { return 'tablet_wide'; }
+  if (isHalfFolded && wVp >= 600) { return 'fold_half'; }
   if (wVp >= 600) { return 'fold_expanded'; }
-  return (wVp >= 405 || ratio <= 1.88) ? 'wide_phone' : 'compact_phone';
+  return ratio <= 1.86 ? 'wide_phone' : 'compact_phone';
 }
 
 export function resolveLayoutMetrics(wVp: number, hVp: number, formFactor: ScreenFormFactor): LayoutMetrics {
-  const safeW = wVp > 0 ? wVp : 440;
-  const safeH = hVp > 0 ? hVp : 744;
+  const safeW = wVp > 0 ? wVp : 380;
+  const safeH = hVp > 0 ? hVp : 800;
   const s = FORM_FACTOR_SPECS[formFactor] ?? FORM_FACTOR_SPECS['compact_phone'];
   return {
-    widthVp: safeW, heightVp: safeH, widthBp: resolveWidthBreakpoint(safeW), formFactor, isCompactHeight: s.compactH,
+    widthVp: safeW, heightVp: safeH, widthBp: resolveWidthBreakpoint(safeW), formFactor, isCompactHeight: s.compactH || safeH < 480,
     toolbarHeight: s.tbH, toolbarBtnSize: s.tbBtn, floatingBarMaxWidth: s.floatW, floatingBarSideAnchor: s.sideAnchor,
     ntpColumns: s.ntpCols, ntpMaxWidth: s.ntpW, ntpTopSpacer: s.ntpTop, ntpIconSize: s.ntpIcon, ntpLogoSize: s.ntpLogo,
     tabGridColumns: s.tabCols, tabCardHeight: s.tabH, settingsMaxWidth: s.setW, uaCardWidthPct: s.uaPct,
@@ -57,14 +154,122 @@ export function resolveLayoutMetrics(wVp: number, hVp: number, formFactor: Scree
 }
 
 export function layoutMetricsEqual(a: LayoutMetrics, b: LayoutMetrics): boolean {
-  return a.formFactor === b.formFactor && a.widthBp === b.widthBp &&
+  return a.formFactor === b.formFactor && a.widthBp === b.widthBp && a.isCompactHeight === b.isCompactHeight &&
     Math.round(a.widthVp) === Math.round(b.widthVp) && Math.round(a.heightVp) === Math.round(b.heightVp);
 }
 
-export function createDefaultLayoutMetrics(): LayoutMetrics { return resolveLayoutMetrics(440, 744, 'wide_phone'); }
+export function createDefaultLayoutMetrics(): LayoutMetrics { return resolveLayoutMetrics(380, 800, 'compact_phone'); }
 
-export function shouldAvoidTopStatusBarForWeb(formFactor: ScreenFormFactor, isFoldableDevice: boolean): boolean {
-  return !isFoldableDevice && formFactor === 'compact_phone';
+// Pure window-geometry immersion rule: wide phones / square covers / landscape phones stay top-immersive;
+// tall candybar phones, folded narrow outer screens, expanded foldables/tablets (with top multi-window handle),
+// and split/floating windows avoid the top status/window bar cleanly.
+export function shouldImmersiveTopForFormFactor(formFactor: ScreenFormFactor, isMultiWindow: boolean): boolean {
+  if (isMultiWindow) { return false; }
+  return formFactor === 'wide_phone' || formFactor === 'cover_square' || formFactor === 'phone_landscape';
+}
+
+export function resolveChromeViewportMetrics(
+  layout: LayoutMetrics,
+  insets: WindowSafeInsets,
+  toolbarPosition: ToolbarPosition,
+  autoHideToolbar: boolean,
+  isToolbarVisible: boolean,
+  activeIsNewTab: boolean,
+  isFullScreenVideo: boolean,
+  showFindBar: boolean
+): ChromeViewportMetrics {
+  const effectiveToolbarVisible = !isFullScreenVideo && !showFindBar && (isToolbarVisible || activeIsNewTab || !autoHideToolbar);
+  const fixedToolbarHeight = Math.max(46, layout.toolbarHeight - 4);
+  const floatingCapHeight = layout.toolbarHeight + 2;
+  const floatingBottomPad = insets.navMode === 'gesture' ? 4 : 8;
+  const toolbarExpandBottom = toolbarPosition === ToolbarPosition.BOTTOM_FIXED && !insets.isPortraitThreeButton;
+
+  const topBarOccupying = toolbarPosition === ToolbarPosition.TOP && (effectiveToolbarVisible || showFindBar);
+  const shouldExpandWebTop = isFullScreenVideo
+    ? true
+    : (topBarOccupying ? false : shouldImmersiveTopForFormFactor(layout.formFactor, insets.isMultiWindow));
+
+  let shouldExpandWebBottom = false;
+  if (isFullScreenVideo) {
+    shouldExpandWebBottom = true;
+  } else if (insets.isPortraitThreeButton) {
+    shouldExpandWebBottom = false;
+  } else if (toolbarPosition === ToolbarPosition.BOTTOM_FIXED) {
+    shouldExpandWebBottom = !effectiveToolbarVisible;
+  } else {
+    shouldExpandWebBottom = true;
+  }
+
+  const webSafeAreaEdges: Array<SafeAreaEdge> = [];
+  if (shouldExpandWebTop) { webSafeAreaEdges.push(SafeAreaEdge.TOP); }
+  if (shouldExpandWebBottom) { webSafeAreaEdges.push(SafeAreaEdge.BOTTOM); }
+
+  const findBarClearance = 58;
+  const webPadTop = (!isFullScreenVideo && toolbarPosition === ToolbarPosition.TOP)
+    ? (showFindBar ? findBarClearance : (effectiveToolbarVisible ? layout.toolbarHeight : 0))
+    : 0;
+
+  const webPadBottom = (!isFullScreenVideo && !activeIsNewTab && toolbarPosition === ToolbarPosition.BOTTOM_FIXED)
+    ? (showFindBar ? findBarClearance : (effectiveToolbarVisible ? fixedToolbarHeight : 0))
+    : 0;
+
+  const chromeTopBelowSafe = isFullScreenVideo ? 0 : (toolbarPosition === ToolbarPosition.TOP
+    ? (showFindBar ? findBarClearance : (effectiveToolbarVisible ? layout.toolbarHeight : 0))
+    : 0);
+
+  let chromeBottomAboveSafe = 0;
+  if (!isFullScreenVideo && isBottomToolbar(toolbarPosition)) {
+    if (showFindBar) {
+      chromeBottomAboveSafe = findBarClearance;
+    } else if (effectiveToolbarVisible) {
+      chromeBottomAboveSafe = toolbarPosition === ToolbarPosition.BOTTOM_FIXED
+        ? fixedToolbarHeight
+        : (floatingCapHeight + floatingBottomPad);
+    }
+  }
+
+  let toolbarHideTranslateY = 0;
+  if (toolbarPosition === ToolbarPosition.TOP) {
+    toolbarHideTranslateY = -(insets.safeTop + layout.toolbarHeight + 8);
+  } else if (toolbarPosition === ToolbarPosition.BOTTOM_FIXED) {
+    toolbarHideTranslateY = fixedToolbarHeight + insets.safeBottom + 12;
+  } else {
+    toolbarHideTranslateY = floatingCapHeight + insets.safeBottom + 16;
+  }
+
+  const sheetExpandBottom = !insets.isPortraitThreeButton;
+  const listTailPad = 20;
+
+  return {
+    effectiveToolbarVisible,
+    fixedToolbarHeight,
+    floatingBottomPad,
+    toolbarExpandBottom,
+    shouldExpandWebTop,
+    shouldExpandWebBottom,
+    webSafeAreaEdges,
+    webPadTop,
+    webPadBottom,
+    chromeTopBelowSafe,
+    chromeBottomAboveSafe,
+    menuTopMargin: toolbarPosition === ToolbarPosition.TOP ? chromeTopBelowSafe + 8 : 0,
+    menuBottomMargin: isBottomToolbar(toolbarPosition) ? chromeBottomAboveSafe + 10 : 0,
+    menuStartPad: Math.max(10, insets.safeLeft + 6),
+    menuEndPad: Math.max(10, insets.safeRight + 6),
+    pullRefreshTopOffset: chromeTopBelowSafe + 10,
+    scrollFabBottomMargin: chromeBottomAboveSafe + 16,
+    snackbarBottomMargin: chromeBottomAboveSafe + 14,
+    showImmersiveTopScrim: shouldExpandWebTop && !isFullScreenVideo && !activeIsNewTab && insets.safeTop > 0,
+    sheetExpandBottom,
+    sheetContentBottomPad: listTailPad,
+    scrollListExpandBottom: !insets.isPortraitThreeButton,
+    scrollListBottomPad: listTailPad,
+    tabDockBottomPad: insets.isPortraitThreeButton ? 12 : 10,
+    tabGridBottomPad: 84,
+    toolbarLeftPad: Math.max(toolbarPosition === ToolbarPosition.BOTTOM ? 10 : 8, insets.safeLeft),
+    toolbarRightPad: Math.max(toolbarPosition === ToolbarPosition.BOTTOM ? 10 : 8, insets.safeRight),
+    toolbarHideTranslateY
+  };
 }
 
 export function buildGridColumnsTemplate(cols: number): string {

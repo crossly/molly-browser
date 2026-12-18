@@ -13,9 +13,14 @@ export interface BrowserPalette {
 }
 
 export const MOTION_MICRO: number = 140;
+export const MOTION_SWIPE_SNAP: number = 160;
 export const MOTION_STANDARD: number = 200;
 export const MOTION_SHEET: number = 240;
 export const MOTION_EMPHASIS: number = 280;
+
+export function resolveMotionDuration(baseMs: number, reducedMotion: boolean = false): number {
+  return reducedMotion ? Math.min(80, baseMs) : baseMs;
+}
 
 export const RADIUS_POPOVER: number = 18;
 export const RADIUS_CARD: number = 18;

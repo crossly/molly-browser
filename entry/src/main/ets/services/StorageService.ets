@@ -91,7 +91,8 @@ export class StorageService {
     if (!StorageService.store.isReady()) { return d; }
     const p = StorageService.store.readJson<BrowserSettings>(K_SET);
     const loaded: BrowserSettings = p === null ? d : {
-      toolbarPosition: p.toolbarPosition === ToolbarPosition.TOP ? ToolbarPosition.TOP : ToolbarPosition.BOTTOM,
+      toolbarPosition: (p.toolbarPosition === ToolbarPosition.TOP || p.toolbarPosition === ToolbarPosition.BOTTOM_FIXED)
+        ? p.toolbarPosition : ToolbarPosition.BOTTOM,
       autoHideToolbar: StorageService.pickBool(p.autoHideToolbar, d.autoHideToolbar),
       pullToRefreshEnabled: StorageService.pickBool(p.pullToRefreshEnabled, d.pullToRefreshEnabled),
       themeMode: p.themeMode === ThemeMode.LIGHT || p.themeMode === ThemeMode.DARK ? p.themeMode : ThemeMode.SYSTEM,
