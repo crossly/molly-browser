@@ -145,7 +145,7 @@ export function cloneSettings(s: BrowserSettings): BrowserSettings {
   };
 }
 
-export interface BookmarkItem { id: string; title: string; url: string; createdAt: number; }
+export interface BookmarkItem { id: string; title: string; url: string; createdAt: number; folder?: string; }
 export interface HistoryItem { id: string; title: string; url: string; visitedAt: number; }
 export interface OfflinePageItem { id: string; title: string; url: string; filePath: string; }
 export interface RecentlyClosedTab { id: string; title: string; url: string; isDesktopMode: boolean; closedAt: number; }

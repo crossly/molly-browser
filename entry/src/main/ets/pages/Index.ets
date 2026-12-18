@@ -11,7 +11,7 @@ import {
 import { createDefaultLayoutMetrics, LayoutMetrics, layoutMetricsEqual, resolveLayoutMetrics } from '../model/LayoutMetrics';
 import {
   applySystemBarStyle, BrowserPalette, fireHaptic, fullPageTransition, getTodayStartMs,
-  HAPTIC_LONG_PRESS, HAPTIC_THRESHOLD, MOTION_MICRO, MOTION_SHEET, resolvePalette, snackbarTransition
+  HAPTIC_LONG_PRESS, HAPTIC_THRESHOLD, HAPTIC_TICK, MOTION_MICRO, MOTION_SHEET, resolvePalette, snackbarTransition
 } from '../theme/BrowserTheme';
 import { KernelOptimizer } from '../engine/KernelOptimizer';
 import { UserAgentManager } from '../engine/UserAgentManager';
@@ -24,6 +24,7 @@ import { PerformanceMonitor, PerformanceSnapshot } from '../engine/PerformanceMo
 import { StorageService } from '../services/StorageService';
 import { ShortcutService } from '../services/ShortcutService';
 import { ShareService } from '../services/ShareService';
+import { BookmarkPortabilityService } from '../services/BookmarkPortabilityService';
 import { OfflineArchiveService } from '../services/OfflineArchiveService';
 import { TabPreviewCache } from '../services/TabPreviewCache';
 import { FaviconService } from '../services/FaviconService';
@@ -94,6 +95,7 @@ struct Index {
 
   @State findActiveOrdinal: number = 0; @State findTotalMatches: number = 0;
   @State bookmarks: BookmarkItem[] = []; @State history: HistoryItem[] = []; @State offlinePages: OfflinePageItem[] = [];
+  @State bookmarkPortingMode: '' | 'import' | 'export' = '';
   @State recentlyClosedTabs: RecentlyClosedTab[] = []; @State shortcuts: QuickShortcut[] = DEFAULT_SHORTCUTS;
   @State downloads: DownloadRecord[] = []; @State activeDownloadCount: number = 0;
   @State usingSystemDownloadDir: boolean = false; @State downloadDirLabel: string = '系统「下载」目录';
@@ -603,6 +605,51 @@ struct Index {
       : [{ id: `bm_${Date.now()}`, title: UrlHelper.displayTitle(this.activeTitle, this.activeUrl), url: this.activeUrl, createdAt: Date.now() }, ...this.bookmarks];
     StorageService.saveBookmarks(this.bookmarks); this.toast(exists ? '已取消收藏书签' : '已添加到书签');
   }
+  private importBookmarks(): void {
+    this.ensureSecondaryHydrated();
+    if (this.bookmarkPortingMode.length > 0) { return; }
+    this.bookmarkPortingMode = 'import';
+    BookmarkPortabilityService.importWithPicker(this.hostContext()).then((res) => {
+      this.bookmarkPortingMode = '';
+      if (res.status === 'cancelled') { return; }
+      if (res.status !== 'ok') { this.toast(res.message || '导入书签失败'); return; }
+      const before = this.bookmarks.slice();
+      const merged = BookmarkPortabilityService.mergeImportedBookmarks(before, res.items);
+      if (merged.addedCount === 0) {
+        this.toast(`所选文件中的 ${res.items.length} 条书签均已存在`);
+        return;
+      }
+      this.bookmarks = merged.merged;
+      StorageService.saveBookmarks(merged.merged);
+      fireHaptic(HAPTIC_TICK);
+      const summary = merged.skippedCount > 0
+        ? `已导入 ${merged.addedCount} 条书签（跳过 ${merged.skippedCount} 条重复）`
+        : `已导入 ${merged.addedCount} 条书签`;
+      this.showUndo(summary, () => {
+        this.bookmarks = before;
+        StorageService.saveBookmarks(before);
+      });
+    }).catch(() => {
+      this.bookmarkPortingMode = '';
+      this.toast('导入书签失败');
+    });
+  }
+  private exportBookmarks(): void {
+    this.ensureSecondaryHydrated();
+    if (this.bookmarkPortingMode.length > 0) { return; }
+    if (this.bookmarks.length === 0) { this.toast('暂无可导出的书签'); return; }
+    this.bookmarkPortingMode = 'export';
+    BookmarkPortabilityService.exportWithPicker(this.hostContext(), this.bookmarks).then((res) => {
+      this.bookmarkPortingMode = '';
+      if (res.status === 'cancelled') { return; }
+      if (res.status !== 'ok') { this.toast(res.message || '导出书签失败'); return; }
+      fireHaptic(HAPTIC_TICK);
+      this.toast(`已导出 ${res.count} 条书签（${res.fileName}）`);
+    }).catch(() => {
+      this.bookmarkPortingMode = '';
+      this.toast('导出书签失败');
+    });
+  }
   private deleteItemWithUndo<T extends NamedUrlItem>(items: T[], id: string, label: string, apply: (next: T[]) => void, getLatest: () => T[]): void {
     const idx = items.findIndex((x: T) => x.id === id); if (idx < 0) { return; }
     const removed = items[idx]; apply(items.filter((x: T) => x.id !== id));
@@ -1013,15 +1060,17 @@ struct Index {
         PanelsOverlay({
           palette: this.palette, panelType: this.activePanel, bottomAvoidHeight: this.bottomAvoidHeight,
           bookmarks: this.bookmarks, history: this.history, offlinePages: this.offlinePages, settings: this.settings,
-          detectedHand: this.detectedHand, gripSource: this.gripSource, layout: this.layout,
+          detectedHand: this.detectedHand, gripSource: this.gripSource, layout: this.layout, bookmarkPortingMode: this.bookmarkPortingMode,
           onDismiss: () => { this.activePanel = ActivePanelType.NONE; }, onOpenUrl: (u: string) => this.navigate(u),
           onOpenUrlInNewTab: (u: string) => this.createTab(u, false, true), onCopyUrl: (u: string) => this.copyText(u),
           onEditBookmark: (id: string, title: string, url: string) => {
             const resolved = UrlHelper.resolveInput(url, this.settings.searchEngine);
-            this.bookmarks = this.bookmarks.map((b: BookmarkItem): BookmarkItem => b.id === id ? { id: b.id, title, url: resolved.length > 0 ? resolved : url, createdAt: b.createdAt } : b);
+            this.bookmarks = this.bookmarks.map((b: BookmarkItem): BookmarkItem => b.id === id ? { id: b.id, title, url: resolved.length > 0 ? resolved : url, createdAt: b.createdAt, folder: b.folder } : b);
             StorageService.saveBookmarks(this.bookmarks); this.toast('书签已更新');
           },
           onDeleteBookmark: (id: string) => this.deleteItemWithUndo<BookmarkItem>(this.bookmarks, id, '书签', (n: BookmarkItem[]) => { this.bookmarks = n; StorageService.saveBookmarks(n); }, () => this.bookmarks),
+          onImportBookmarks: () => this.importBookmarks(),
+          onExportBookmarks: () => this.exportBookmarks(),
           onDeleteHistoryItem: (id: string) => this.deleteItemWithUndo<HistoryItem>(this.history, id, '历史', (n: HistoryItem[]) => { this.history = n; StorageService.saveHistory(n); }, () => this.history),
           onClearHistory: (range: HistoryClearRange) => this.clearHistoryByRange(range),
           onOpenOfflinePage: (item: OfflinePageItem) => { this.createTab(`file://${item.filePath}`, false, true); },

@@ -3,6 +3,12 @@
 版本编码规范：`versionCode = MAJOR * 1_000_000 + MINOR * 10_000 + PATCH * 100 + BUILD`  
 后续迭代可通过 `node scripts/bump-version.mjs [build|patch|minor|major]` 自动同步更新 `AppScope/app.json5` 与 `AppVersion.ets`。
 
+## v1.4.1 · Build 1 (`versionCode: 1040101`)
+- **书签一键导入与导出（全面兼容 Chrome 通用格式）**：
+  - 新增 `BookmarkPortabilityService.ets`，严格遵循 Chrome / Edge / Firefox / Safari 通用 **Netscape Bookmark HTML 1.0（`<!DOCTYPE NETSCAPE-Bookmark-file-1>`）** 标准：一键导出自动生成 `bookmarks_YYYY_MM_DD.html` 并保留文件夹层级与添加时间；一键导入采用线性 O(N) 解析器（免疫 Chrome 大 Base64 `ICON` 属性回溯），同时兼容 Chromium `Bookmarks` JSON 格式，自动过滤非 HTTP(S) 不安全协议并按规范化 URL 智能去重。
+  - 在书签面板（`PanelsOverlay.ets`）新增 Chrome 风格一键「导入」「导出」入口（无书签时自动隐藏导出、操作期防连点与加载态反馈、支持按文件夹搜索与展示），导入完成后提供 4.5 秒「撤销」保护。
+  - 在 `MollyCore.test.ets` 新增书签导入/导出回环、文件夹保留、大图标与安全过滤、Chromium JSON 及去重合并单元测试。
+
 ## v1.4.0 · Build 5 (`versionCode: 1040005`)
 - **修复可滚动网页上底部工具栏上滑被网页抢占问题**：将 `Index.ets` 中 `ChromeToolbar` 从全屏 `PassThroughLayer(HitTestMode.Transparent)` 调整为视口直接兄弟节点边缘定位（`position({ left: 0, right: 0, top/bottom: 0 })`），触摸工具栏区域天然拦截背后 `Web` 滚动竞争，确保任意网页上都能顺滑触发上滑/下滑展开多标签页与左右滑切标签。
 - **Release 混淆加固与 GitHub Actions 自动发版**：优化 `obfuscation-rules.txt` 保护持久化 JSON 与通知模板字段，Release 包体积缩减至 **~1.4 MB** 且通过 `Mate 90 Pro`（HarmonyOS 7.0.0）模拟器全量端到端实测；新增 `.github/workflows/release.yml` 自动构建并发布 Release 未签名 HAP 与 `SHA256SUMS.txt`，同步完善 `README.md`。

@@ -19,7 +19,7 @@ struct BookmarkRow {
       SiteFavicon({ palette: this.palette, url: this.item.url, title: this.item.title, boxSize: 36, iconSize: 22, radius: 18, solidMonogramBg: true })
       Column({ space: 2 }) {
         Text(UrlHelper.displayTitle(this.item.title, this.item.url, this.item.url)).fontSize(15).fontColor(this.palette.textPrimary).maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
-        Text(this.item.url).fontSize(12).fontColor(this.palette.textSecondary).maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
+        Text(this.item.folder && this.item.folder.length > 0 ? `${this.item.folder} · ${this.item.url}` : this.item.url).fontSize(12).fontColor(this.palette.textSecondary).maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
       }.alignItems(HorizontalAlign.Start).layoutWeight(1)
       Button('编辑').height(32).fontSize(12).fontWeight(FontWeight.Medium).fontColor(this.palette.accent).backgroundColor(this.palette.accentSoftBg).borderRadius(16).padding({ left: 12, right: 12 }).onClick(() => this.onEdit(this.item))
       CircleIconBtn({ icon: $r('app.media.ic_delete'), iconColor: this.palette.textSecondary, btnSize: 36, iconSize: 16, onTap: () => this.onDelete(this.item.id) })
@@ -71,6 +71,7 @@ export struct PanelsOverlay {
   @Link @Watch('rebuildLists') offlinePages: OfflinePageItem[];
   @Prop settings: BrowserSettings = createDefaultSettings(); @Prop detectedHand: GripHand = 'right';
   @Prop gripSource: GripDetectionSource = 'default'; @Prop layout: LayoutMetrics = createDefaultLayoutMetrics();
+  @Prop bookmarkPortingMode: '' | 'import' | 'export' = '';
 
   @Provide('panelPalette') panelPalette: BrowserPalette = this.palette;
 
@@ -89,7 +90,8 @@ export struct PanelsOverlay {
   onDismiss: () => void = () => {}; onRegisterBack: (handler: (() => boolean) | undefined) => void = () => {};
   onOpenUrl: (url: string) => void = () => {}; onOpenUrlInNewTab: (url: string) => void = () => {};
   onCopyUrl: (url: string) => void = () => {}; onEditBookmark: (id: string, title: string, url: string) => void = () => {};
-  onDeleteBookmark: (id: string) => void = () => {}; onDeleteHistoryItem: (id: string) => void = () => {};
+  onDeleteBookmark: (id: string) => void = () => {}; onImportBookmarks: () => void = () => {}; onExportBookmarks: () => void = () => {};
+  onDeleteHistoryItem: (id: string) => void = () => {};
   onClearHistory: (range: HistoryClearRange) => void = () => {}; onOpenOfflinePage: (item: OfflinePageItem) => void = () => {};
   onDeleteOfflinePage: (id: string) => void = () => {}; onClearCacheAndCookies: () => void = () => {};
   onCopyUserAgent: (ua: string) => void = () => {}; onOpenPerformanceCenter: () => void = () => {};
@@ -123,7 +125,19 @@ export struct PanelsOverlay {
 
   private rebuildLists(): void {
     if (this.panelType === ActivePanelType.BOOKMARKS) {
-      const list = this.filterItems(this.bookmarks, (i: BookmarkItem) => i.title, (i: BookmarkItem) => i.url);
+      const q = this.searchQuery.trim().toLowerCase();
+      let list: BookmarkItem[] = this.bookmarks;
+      if (q.length > 0) {
+        list = [];
+        for (let i = 0; i < this.bookmarks.length; i++) {
+          const it = this.bookmarks[i];
+          if (UrlHelper.displayTitle(it.title, it.url).toLowerCase().indexOf(q) >= 0 ||
+            it.url.toLowerCase().indexOf(q) >= 0 ||
+            (it.folder && it.folder.toLowerCase().indexOf(q) >= 0)) {
+            list.push(it);
+          }
+        }
+      }
       this.filteredCount = list.length; this.bookmarksDS.setData(list); return;
     }
     if (this.panelType === ActivePanelType.OFFLINE) {
@@ -168,9 +182,23 @@ export struct PanelsOverlay {
 
         if (this.panelType === ActivePanelType.BOOKMARKS) {
           Column() {
-            SearchFilterBar({ palette: this.palette, value: this.searchQuery, placeholder: '搜索书签...', maxWidth: this.layout.settingsMaxWidth, onChange: (v: string) => { this.searchQuery = v; } })
+            SearchFilterBar({ palette: this.palette, value: this.searchQuery, placeholder: '搜索书签（标题、网址或文件夹）...', maxWidth: this.layout.settingsMaxWidth, onChange: (v: string) => { this.searchQuery = v; } })
+            Row({ space: 8 }) {
+              Text(this.isSearching() ? `匹配 ${this.filteredCount} / ${this.bookmarks.length} 条` : `共 ${this.bookmarks.length} 条书签 · 兼容 Chrome HTML`)
+                .fontSize(12).fontColor(this.palette.textSecondary).maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis }).layoutWeight(1)
+              Button(this.bookmarkPortingMode === 'import' ? '导入中...' : '导入', { type: ButtonType.Capsule, stateEffect: true })
+                .height(30).fontSize(12.5).fontWeight(FontWeight.Medium).fontColor(this.palette.accent).backgroundColor(this.palette.accentSoftBg)
+                .padding({ left: 13, right: 13 }).enabled(this.bookmarkPortingMode.length === 0)
+                .onClick(() => this.onImportBookmarks())
+              if (this.bookmarks.length > 0) {
+                Button(this.bookmarkPortingMode === 'export' ? '导出中...' : '导出', { type: ButtonType.Capsule, stateEffect: true })
+                  .height(30).fontSize(12.5).fontWeight(FontWeight.Medium).fontColor(this.palette.textPrimary).backgroundColor(this.palette.chipBg)
+                  .padding({ left: 13, right: 13 }).enabled(this.bookmarkPortingMode.length === 0)
+                  .onClick(() => this.onExportBookmarks())
+              }
+            }.width('100%').constraintSize({ maxWidth: this.layout.settingsMaxWidth }).padding({ left: 16, right: 16, bottom: 8 }).alignItems(VerticalAlign.Center)
             if (this.filteredCount === 0) {
-              EmptyStateView({ palette: this.palette, icon: this.isSearching() ? $r('app.media.ic_search') : $r('app.media.ic_bookmarks'), title: this.isSearching() ? '未找到匹配项' : '暂无书签', subtitle: this.isSearching() ? '换个关键词试试' : '浏览网页时点击菜单中的收藏即可添加到此处' })
+              EmptyStateView({ palette: this.palette, icon: this.isSearching() ? $r('app.media.ic_search') : $r('app.media.ic_bookmarks'), title: this.isSearching() ? '未找到匹配项' : '暂无书签', subtitle: this.isSearching() ? '换个关键词试试' : '浏览网页时点击收藏，或点击上方「导入」迁入 Chrome / 通用 HTML 书签' })
             } else {
               List() {
                 LazyForEach(this.bookmarksDS, (item: BookmarkItem) => {
@@ -181,7 +209,7 @@ export struct PanelsOverlay {
                       onDelete: (id: string) => this.onDeleteBookmark(id)
                     })
                   }
-                }, (i: BookmarkItem) => `${i.id}_${i.title}_${i.url}`)
+                }, (i: BookmarkItem) => `${i.id}_${i.title}_${i.url}_${i.folder || ''}`)
               }.cachedCount(6).layoutWeight(1).width('100%').constraintSize({ maxWidth: this.layout.settingsMaxWidth })
                 .padding({ bottom: this.bottomAvoidHeight + 16 }).divider({ strokeWidth: 0.5, color: this.palette.divider, startMargin: 64, endMargin: 16 })
             }

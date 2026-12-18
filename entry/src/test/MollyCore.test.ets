@@ -9,6 +9,7 @@ import { AdBlocker } from '../main/ets/engine/AdBlocker';
 import { PerformanceMonitor } from '../main/ets/engine/PerformanceMonitor';
 import { FaviconService } from '../main/ets/services/FaviconService';
 import { ShareService } from '../main/ets/services/ShareService';
+import { BookmarkPortabilityService } from '../main/ets/services/BookmarkPortabilityService';
 
 export default function mollyCoreTest(): void {
   describe('UrlHelperTest', () => {
@@ -303,6 +304,77 @@ export default function mollyCoreTest(): void {
       expect(ShareService.resolveMimeType('archive.zip', 'binary/octet-stream')).assertEqual('application/zip');
       expect(ShareService.resolveMimeType('molly.hap', 'application/octet-stream')).assertEqual('application/octet-stream');
       expect(ShareService.resolveMimeType('note.txt', 'text/plain; charset=utf-8')).assertEqual('text/plain');
+    });
+  });
+
+  describe('BookmarkPortabilityTest', () => {
+    it('exportsAndReimportsNetscapeHtmlPreservingFoldersAndEntities', 0, () => {
+      const sample = [
+        { id: '1', title: 'MDN & Web <Docs>', url: 'https://developer.mozilla.org/zh-CN/', createdAt: 1700000000000, folder: '技术文档' },
+        { id: '2', title: '百度搜索', url: 'https://www.baidu.com/', createdAt: 1700000060000 }
+      ];
+      const html = BookmarkPortabilityService.serializeToNetscapeHtml(sample, 1700000100000);
+      expect(html).assertContain('<!DOCTYPE NETSCAPE-Bookmark-file-1>');
+      expect(html).assertContain('PERSONAL_TOOLBAR_FOLDER="true"');
+      expect(html).assertContain('MDN &amp; Web &lt;Docs&gt;');
+      expect(html).assertContain('<H3 ');
+      expect(html).assertContain('技术文档');
+
+      const parsed = BookmarkPortabilityService.parseBookmarks(html, 1700000200000);
+      expect(parsed.length).assertEqual(2);
+      const mdn = parsed.find((x) => x.url === 'https://developer.mozilla.org/zh-CN/');
+      expect(mdn !== undefined).assertTrue();
+      expect(mdn?.title).assertEqual('MDN & Web <Docs>');
+      expect(mdn?.folder).assertEqual('技术文档');
+      expect(mdn?.createdAt).assertEqual(1700000000000);
+    });
+
+    it('parsesChromeHtmlWithIconsAndRejectsUnsafeSchemesAndDeduplicates', 0, () => {
+      const bigIcon = 'data:image/png;base64,' + 'A'.repeat(2048);
+      const chromeHtml = `\uFEFF<!DOCTYPE NETSCAPE-Bookmark-file-1>
+<DL><p>
+  <DT><H3 ADD_DATE="1700000000" PERSONAL_TOOLBAR_FOLDER="true">Bookmarks bar</H3>
+  <DL><p>
+    <DT><A HREF="https://github.com/" ADD_DATE="1700000001" ICON="${bigIcon}">GitHub</A>
+    <DT><A HREF="javascript:alert(1)">BadScript</A>
+    <DT><A HREF="chrome://settings">ChromeInternal</A>
+    <DT><H3>阅读</H3>
+    <DL><p>
+      <DT><A HREF="https://www.zhihu.com" ADD_DATE="1700000002">知乎 &#x2764;</A>
+      <DT><A HREF="https://github.com">Duplicate GitHub</A>
+    </DL><p>
+  </DL><p>
+</DL><p>`;
+      const parsed = BookmarkPortabilityService.parseBookmarks(chromeHtml, 1700000500000);
+      expect(parsed.length).assertEqual(3); // GitHub + 知乎 + Duplicate GitHub; unsafe schemes dropped
+      expect(parsed[0].title).assertEqual('GitHub');
+      expect(parsed[0].folder).assertEqual('');
+      expect(parsed[1].folder).assertEqual('阅读');
+
+      const existing = [{ id: 'e1', title: 'Old GitHub', url: 'https://github.com', createdAt: 1690000000000 }];
+      const merged = BookmarkPortabilityService.mergeImportedBookmarks(existing, parsed, 1700000600000);
+      expect(merged.addedCount).assertEqual(1);
+      expect(merged.skippedCount).assertEqual(2);
+      expect(merged.merged.length).assertEqual(2);
+    });
+
+    it('parsesChromiumBookmarksJsonFormat', 0, () => {
+      const json = JSON.stringify({
+        roots: {
+          bookmark_bar: {
+            name: 'Bookmarks bar',
+            type: 'folder',
+            children: [
+              { type: 'url', name: 'HarmonyOS', url: 'https://developer.huawei.com', date_added: '13350000000000000' },
+              { type: 'folder', name: '工具', children: [{ type: 'url', name: 'Example', url: 'https://example.com' }] }
+            ]
+          }
+        }
+      });
+      const parsed = BookmarkPortabilityService.parseBookmarks(json, 1700000500000);
+      expect(parsed.length).assertEqual(2);
+      expect(parsed[0].folder).assertEqual('');
+      expect(parsed[1].folder).assertEqual('工具');
     });
   });
 }
