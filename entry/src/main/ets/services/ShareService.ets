@@ -50,7 +50,7 @@ export class ShareService {
       const uri = fileUri.getUriFromPath(filePath);
       const dot = fileName.lastIndexOf('.');
       const ext = dot >= 0 ? fileName.substring(dot) : '';
-      let dataType: string = utd.UniformDataType.GENERAL_FILE;
+      let dataType: string = utd.UniformDataType.FILE;
       if (ext.length > 1) {
         try {
           const resolved = utd.getUniformDataTypeByFilenameExtension(ext);
