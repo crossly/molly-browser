@@ -891,9 +891,9 @@ struct Index {
         }
       }
 
-      // 4. Chrome Single-Row Toolbar
+      // 4. Chrome Single-Row Toolbar (direct sibling positioned at top/bottom edge so touches on toolbar block Web behind it)
       if (!this.isFullScreenVideo && !this.showFindBar) {
-        PassThroughLayer({ alignContent: this.settings.toolbarPosition === ToolbarPosition.TOP ? Alignment.Top : Alignment.Bottom }) {
+        Column() {
           ChromeToolbar({
             palette: this.palette, toolbarPosition: this.settings.toolbarPosition, isVisible: this.isToolbarVisible || this.activeIsNewTab || !this.settings.autoHideToolbar,
             topAvoidHeight: this.topAvoidHeight, bottomAvoidHeight: this.bottomAvoidHeight, currentUrl: this.activeUrl, isNewTab: this.activeIsNewTab,
@@ -909,6 +909,9 @@ struct Index {
             onSwipeSwitchTab: (d: number) => this.swipeTab(d), onMenuTap: () => { this.ensureSecondaryHydrated(); this.showOverflowMenu = true; }
           })
         }
+        .width('100%')
+        .position(this.settings.toolbarPosition === ToolbarPosition.TOP ? { left: 0, right: 0, top: 0 } : { left: 0, right: 0, bottom: 0 })
+        .hitTestBehavior((this.isToolbarVisible || this.activeIsNewTab || !this.settings.autoHideToolbar) ? HitTestMode.Default : HitTestMode.None)
       }
 
       // 5. Find-in-Page Bar

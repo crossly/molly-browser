@@ -3,6 +3,10 @@
 版本编码规范：`versionCode = MAJOR * 1_000_000 + MINOR * 10_000 + PATCH * 100 + BUILD`  
 后续迭代可通过 `node scripts/bump-version.mjs [build|patch|minor|major]` 自动同步更新 `AppScope/app.json5` 与 `AppVersion.ets`。
 
+## v1.4.0 · Build 5 (`versionCode: 1040005`)
+- **修复可滚动网页上底部工具栏上滑被网页抢占问题**：将 `Index.ets` 中 `ChromeToolbar` 从全屏 `PassThroughLayer(HitTestMode.Transparent)` 调整为视口直接兄弟节点边缘定位（`position({ left: 0, right: 0, top/bottom: 0 })`），触摸工具栏区域天然拦截背后 `Web` 滚动竞争，确保任意网页上都能顺滑触发上滑/下滑展开多标签页与左右滑切标签。
+- **Release 混淆加固与 GitHub Actions 自动发版**：优化 `obfuscation-rules.txt` 保护持久化 JSON 与通知模板字段，Release 包体积缩减至 **~1.4 MB** 且通过 `Mate 90 Pro`（HarmonyOS 7.0.0）模拟器全量端到端实测；新增 `.github/workflows/release.yml` 自动构建并发布 Release 未签名 HAP 与 `SHA256SUMS.txt`，同步完善 `README.md`。
+
 ## v1.4.0 · Build 4 (`versionCode: 1040004`)
 - **修复打开「设置」直接闪退的致命问题**：根除 ArkUI V1 父子组件（`PanelsOverlay` 与 `SettingsPanel`）因同时声明同名 `@Provide` 属性 `providedPalette` 触发的 `Duplicate @Provide property` 运行时异常，将全项目 6 处组件（设置、面板、首页、地址栏、多标签页、下载管理）的 `@Provide` 变量名全部改为全局唯一。
 - **修复底部工具栏地址栏弹出键盘时联想列表被顶出屏幕问题**：在 `EntryAbility.ets` 启用 `KeyboardAvoidMode.RESIZE`，确保弹出系统键盘时地址栏搜索建议与引擎快切条完整展示在可视区域内。
