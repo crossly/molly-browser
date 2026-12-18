@@ -3,6 +3,9 @@
 版本编码规范：`versionCode = MAJOR * 1_000_000 + MINOR * 10_000 + PATCH * 100 + BUILD`  
 后续迭代可通过 `node scripts/bump-version.mjs [build|patch|minor|major]` 自动同步更新 `AppScope/app.json5` 与 `AppVersion.ets`。
 
+## v1.3.0 · Build 7 (`versionCode: 1030007`)
+- **恢复并提速「选择打开方式」候选应用列表**：移除直接跳转单一默认应用或预览窗的行为，在 `startAbility(viewData)` 中显式携带 `showDefaultPicker: true` 保证稳定弹出候选应用列表（修复 `.hap` 误跳 WPS 移动版问题）；取消点击前多余的同步文件 IO / UTD 阻塞，对常见文档/图片/压缩包使用 O(1) 精确 MIME 缩小系统扫描范围，并保留即时触觉与加载态反馈。
+
 ## v1.3.0 · Build 6 (`versionCode: 1030006`)
 - **已完成下载文件实时秒开**：重构 `ShareService.openLocalFile`——对图片、PDF、Office 文档、文本与音视频优先走鸿蒙原生 `@kit.PreviewKit`（`filePreview.openPreview`）近零延迟直开；对压缩包/安装包等需调起“选择打开方式”的文件，先通过扩展名与 `UTD` 精准解析 MIME 类型，避免通配 `application/octet-stream`/`*/*` 触发全机应用扫描导致的明显延迟；列表项新增即时轻触觉反馈、加载态与防连点保护。
 - **鸿蒙系统下载通知（单条通知原位复用）**：新增 `DownloadNotificationService` 接入 `@kit.NotificationKit` 官方下载进度模板 `downloadTemplate` 与 `SERVICE_INFORMATION` 通道；整个下载周期严格复用同一条通知 ID（`10086`）——下载中静默刷新百分比与速率（节流防频控），完成后原位更新为“下载完成”横幅提醒，点击通知直达下载管理。

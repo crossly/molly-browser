@@ -267,7 +267,7 @@ export default function mollyCoreTest(): void {
       expect(ShareService.resolveMimeType('report.pdf', 'application/octet-stream')).assertEqual('application/pdf');
       expect(ShareService.resolveMimeType('photo.JPG', '')).assertEqual('image/jpeg');
       expect(ShareService.resolveMimeType('archive.zip', 'binary/octet-stream')).assertEqual('application/zip');
-      expect(ShareService.resolveMimeType('molly.hap', 'application/octet-stream')).assertEqual('application/vnd.ohos.hap');
+      expect(ShareService.resolveMimeType('molly.hap', 'application/octet-stream')).assertEqual('application/octet-stream');
       expect(ShareService.resolveMimeType('note.txt', 'text/plain; charset=utf-8')).assertEqual('text/plain');
     });
   });
