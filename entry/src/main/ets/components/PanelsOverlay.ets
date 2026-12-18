@@ -1,25 +1,85 @@
 import { BookmarkItem, BrowserSettings, createDefaultSettings, HistoryItem, OfflinePageItem } from '../model/BrowserTypes';
 import { createDefaultLayoutMetrics, LayoutMetrics } from '../model/LayoutMetrics';
-import { BrowserPalette, formatShortDateTime, fullPageTransition, getTodayStartMs } from '../theme/BrowserTheme';
+import { BrowserPalette, fireHaptic, formatShortDateTime, fullPageTransition, getTodayStartMs, HAPTIC_TICK, MOTION_MICRO } from '../theme/BrowserTheme';
 import { UrlHelper } from '../engine/UrlHelper';
 import { SettingsPanel } from './SettingsPanel';
 import { GripDetectionSource, GripHand } from '../services/GripAwarenessService';
+import { BookmarkFolderSummary, BookmarkPortabilityService } from '../services/BookmarkPortabilityService';
 import { ActionChoiceDialog, ArrayDataSource, CircleIconBtn, ConfirmDialog, EmptyStateView, OverlayHeader, SearchFilterBar, SiteFavicon, TwoFieldDialog } from './OverlayPrimitives';
 
 export enum ActivePanelType { NONE = 'none', BOOKMARKS = 'bookmarks', HISTORY = 'history', OFFLINE = 'offline', SETTINGS = 'settings' }
 export type HistoryClearRange = 'hour' | 'today' | 'all';
 interface HistoryDateGroup { key: string; label: string; ds: ArrayDataSource<HistoryItem>; }
+interface BookmarkBreadcrumb { label: string; path: string; isCurrent: boolean; }
+interface BookmarkListEntry {
+  kind: 'folder' | 'bookmark';
+  key: string;
+  folder?: BookmarkFolderSummary;
+  bookmark?: BookmarkItem;
+}
+
+@Component
+struct BookmarkFolderRow {
+  @Consume('panelPalette') palette: BrowserPalette;
+  @Prop folder: BookmarkFolderSummary;
+  onOpenFolder: (path: string) => void = () => {};
+
+  private subtitleText(): string {
+    if (this.folder.subfolderCount > 0) {
+      return `${this.folder.subfolderCount} 个子文件夹 · ${this.folder.bookmarkCount} 条书签`;
+    }
+    return `${this.folder.bookmarkCount} 条书签`;
+  }
+
+  build() {
+    Row({ space: 12 }) {
+      Stack({ alignContent: Alignment.Center }) {
+        Image($r('app.media.ic_folder')).width(20).height(20).fillColor(this.palette.accent)
+      }.width(36).height(36).borderRadius(11).backgroundColor(this.palette.accentSoftBg)
+
+      Column({ space: 2 }) {
+        Text(this.folder.name)
+          .fontSize(15).fontWeight(FontWeight.Medium).fontColor(this.palette.textPrimary)
+          .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
+        Text(this.subtitleText())
+          .fontSize(12).fontColor(this.palette.textSecondary)
+          .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
+      }.alignItems(HorizontalAlign.Start).layoutWeight(1)
+
+      Image($r('app.media.ic_chevron_right')).width(18).height(18).fillColor(this.palette.textSecondary)
+    }
+    .width('100%').padding({ left: 16, right: 14, top: 12, bottom: 12 }).alignItems(VerticalAlign.Center)
+    .onClick(() => {
+      fireHaptic(HAPTIC_TICK);
+      this.onOpenFolder(this.folder.path);
+    })
+  }
+}
 
 @Component
 struct BookmarkRow {
-  @Consume('panelPalette') palette: BrowserPalette; @Prop item: BookmarkItem;
-  onOpen: (url: string) => void = () => {}; onEdit: (item: BookmarkItem) => void = () => {}; onDelete: (id: string) => void = () => {};
+  @Consume('panelPalette') palette: BrowserPalette;
+  @Prop item: BookmarkItem;
+  @Prop showFolderPath: boolean = false;
+  onOpen: (url: string) => void = () => {};
+  onEdit: (item: BookmarkItem) => void = () => {};
+  onDelete: (id: string) => void = () => {};
+
+  private subtitleText(): string {
+    if (this.showFolderPath && this.item.folder && this.item.folder.length > 0) {
+      const prettyFolder = BookmarkPortabilityService.formatFolderBreadcrumb(this.item.folder);
+      const host = UrlHelper.formatDisplayHost(this.item.url) || this.item.url;
+      return prettyFolder.length > 0 ? `${prettyFolder} · ${host}` : host;
+    }
+    return this.item.url;
+  }
+
   build() {
     Row({ space: 10 }) {
       SiteFavicon({ palette: this.palette, url: this.item.url, title: this.item.title, boxSize: 36, iconSize: 22, radius: 18, solidMonogramBg: true })
       Column({ space: 2 }) {
         Text(UrlHelper.displayTitle(this.item.title, this.item.url, this.item.url)).fontSize(15).fontColor(this.palette.textPrimary).maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
-        Text(this.item.folder && this.item.folder.length > 0 ? `${this.item.folder} · ${this.item.url}` : this.item.url).fontSize(12).fontColor(this.palette.textSecondary).maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
+        Text(this.subtitleText()).fontSize(12).fontColor(this.palette.textSecondary).maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
       }.alignItems(HorizontalAlign.Start).layoutWeight(1)
       Button('编辑').height(32).fontSize(12).fontWeight(FontWeight.Medium).fontColor(this.palette.accent).backgroundColor(this.palette.accentSoftBg).borderRadius(16).padding({ left: 12, right: 12 }).onClick(() => this.onEdit(this.item))
       CircleIconBtn({ icon: $r('app.media.ic_delete'), iconColor: this.palette.textSecondary, btnSize: 36, iconSize: 16, onTap: () => this.onDelete(this.item.id) })
@@ -76,12 +136,16 @@ export struct PanelsOverlay {
   @Provide('panelPalette') panelPalette: BrowserPalette = this.palette;
 
   @State @Watch('rebuildLists') searchQuery: string = ''; @State filteredCount: number = 0;
+  @State @Watch('rebuildLists') currentFolderPath: string = '';
+  @State bookmarkBreadcrumbs: BookmarkBreadcrumb[] = [];
+  @State currentFolderChildCount: number = 0;
+  @State currentFolderDirectCount: number = 0;
   @State historyGroups: HistoryDateGroup[] = [];
   @State todayCount: number = 0; @State yesterdayCount: number = 0; @State earlierCount: number = 0;
   @State confirmAction: string = ''; @State editingBookmarkId: string = ''; @State editTitleDraft: string = ''; @State editUrlDraft: string = '';
   @State pendingDeleteOfflineId: string = ''; @State pendingDeleteOfflineTitle: string = '';
 
-  private bookmarksDS: ArrayDataSource<BookmarkItem> = new ArrayDataSource<BookmarkItem>();
+  private bookmarkEntriesDS: ArrayDataSource<BookmarkListEntry> = new ArrayDataSource<BookmarkListEntry>();
   private offlineDS: ArrayDataSource<OfflinePageItem> = new ArrayDataSource<OfflinePageItem>();
   private todayDS: ArrayDataSource<HistoryItem> = new ArrayDataSource<HistoryItem>();
   private yesterdayDS: ArrayDataSource<HistoryItem> = new ArrayDataSource<HistoryItem>();
@@ -100,17 +164,40 @@ export struct PanelsOverlay {
   aboutToAppear(): void { this.syncPalette(); this.rebuildLists(); this.onRegisterBack(() => this.handleInternalBack()); }
   aboutToDisappear(): void { this.onRegisterBack(undefined); }
   private syncPalette(): void { this.panelPalette = this.palette; }
-  private onPanelTypeChange(): void { if (this.searchQuery.length > 0) { this.searchQuery = ''; } else { this.rebuildLists(); } }
+  private onPanelTypeChange(): void {
+    const hadState = this.searchQuery.length > 0 || this.currentFolderPath.length > 0;
+    this.searchQuery = '';
+    this.currentFolderPath = '';
+    if (!hadState) { this.rebuildLists(); }
+  }
   private clearPendingOfflineDelete(): void { this.pendingDeleteOfflineId = ''; this.pendingDeleteOfflineTitle = ''; }
   private handleInternalBack(): boolean {
     if (this.editingBookmarkId.length > 0) { this.editingBookmarkId = ''; return true; }
     if (this.confirmAction.length > 0) { this.confirmAction = ''; return true; }
     if (this.pendingDeleteOfflineId.length > 0) { this.clearPendingOfflineDelete(); return true; }
     if (this.searchQuery.length > 0) { this.searchQuery = ''; return true; }
+    if (this.panelType === ActivePanelType.BOOKMARKS && this.currentFolderPath.length > 0) {
+      this.currentFolderPath = BookmarkPortabilityService.parentFolderPath(this.currentFolderPath);
+      return true;
+    }
     return false;
   }
+  private handleHeaderBack(): void {
+    if (this.panelType === ActivePanelType.BOOKMARKS && !this.isSearching() && this.currentFolderPath.length > 0) {
+      this.currentFolderPath = BookmarkPortabilityService.parentFolderPath(this.currentFolderPath);
+      return;
+    }
+    this.onDismiss();
+  }
   private title(): string {
-    return this.panelType === ActivePanelType.BOOKMARKS ? '书签' : (this.panelType === ActivePanelType.HISTORY ? '历史记录' : (this.panelType === ActivePanelType.OFFLINE ? '离线网页' : 'Molly 设置'));
+    if (this.panelType === ActivePanelType.BOOKMARKS) {
+      if (!this.isSearching() && this.currentFolderPath.length > 0) {
+        const segs = BookmarkPortabilityService.folderSegments(this.currentFolderPath);
+        if (segs.length > 0) { return segs[segs.length - 1]; }
+      }
+      return '书签';
+    }
+    return this.panelType === ActivePanelType.HISTORY ? '历史记录' : (this.panelType === ActivePanelType.OFFLINE ? '离线网页' : 'Molly 设置');
   }
   private isSearching(): boolean { return this.searchQuery.trim().length > 0; }
   private filterItems<T>(items: T[], getTitle: (item: T) => string, getUrl: (item: T) => string): T[] {
@@ -123,22 +210,81 @@ export struct PanelsOverlay {
     return out;
   }
 
+  private bookmarkSummaryText(): string {
+    if (this.isSearching()) {
+      return `匹配 ${this.filteredCount} / ${this.bookmarks.length} 条`;
+    }
+    if (this.currentFolderPath.length > 0) {
+      if (this.currentFolderChildCount > 0 && this.currentFolderDirectCount > 0) {
+        return `${this.currentFolderChildCount} 个子文件夹 · ${this.currentFolderDirectCount} 条书签`;
+      }
+      if (this.currentFolderChildCount > 0) {
+        return `${this.currentFolderChildCount} 个子文件夹`;
+      }
+      return `当前文件夹 ${this.currentFolderDirectCount} 条书签`;
+    }
+    if (this.currentFolderChildCount > 0) {
+      return `${this.currentFolderChildCount} 个文件夹 · 共 ${this.bookmarks.length} 条书签`;
+    }
+    return `共 ${this.bookmarks.length} 条书签 · 兼容 Chrome HTML`;
+  }
+
   private rebuildLists(): void {
     if (this.panelType === ActivePanelType.BOOKMARKS) {
       const q = this.searchQuery.trim().toLowerCase();
-      let list: BookmarkItem[] = this.bookmarks;
+      const entries: BookmarkListEntry[] = [];
       if (q.length > 0) {
-        list = [];
         for (let i = 0; i < this.bookmarks.length; i++) {
           const it = this.bookmarks[i];
           if (UrlHelper.displayTitle(it.title, it.url).toLowerCase().indexOf(q) >= 0 ||
             it.url.toLowerCase().indexOf(q) >= 0 ||
             (it.folder && it.folder.toLowerCase().indexOf(q) >= 0)) {
-            list.push(it);
+            entries.push({ kind: 'bookmark', key: `s_${it.id}_${it.title}_${it.url}_${it.folder || ''}`, bookmark: it });
           }
         }
+        this.currentFolderChildCount = 0;
+        this.currentFolderDirectCount = entries.length;
+        this.bookmarkBreadcrumbs = [];
+        this.filteredCount = entries.length;
+        this.bookmarkEntriesDS.setData(entries);
+        return;
       }
-      this.filteredCount = list.length; this.bookmarksDS.setData(list); return;
+
+      const normPath = BookmarkPortabilityService.normalizeFolderPath(this.currentFolderPath);
+      const view = BookmarkPortabilityService.listFolderContents(this.bookmarks, normPath);
+      for (let i = 0; i < view.folders.length; i++) {
+        const f = view.folders[i];
+        entries.push({
+          kind: 'folder',
+          key: `f_${f.path}_${f.bookmarkCount}_${f.subfolderCount}`,
+          folder: f
+        });
+      }
+      for (let i = 0; i < view.bookmarks.length; i++) {
+        const bm = view.bookmarks[i];
+        entries.push({
+          kind: 'bookmark',
+          key: `b_${bm.id}_${bm.title}_${bm.url}_${bm.folder || ''}`,
+          bookmark: bm
+        });
+      }
+
+      const crumbs: BookmarkBreadcrumb[] = [];
+      if (normPath.length > 0) {
+        const segs = BookmarkPortabilityService.folderSegments(normPath);
+        crumbs.push({ label: '全部书签', path: '', isCurrent: false });
+        let acc = '';
+        for (let i = 0; i < segs.length; i++) {
+          acc = acc.length > 0 ? `${acc}/${segs[i]}` : segs[i];
+          crumbs.push({ label: segs[i], path: acc, isCurrent: i === segs.length - 1 });
+        }
+      }
+      this.bookmarkBreadcrumbs = crumbs;
+      this.currentFolderChildCount = view.folders.length;
+      this.currentFolderDirectCount = view.bookmarks.length;
+      this.filteredCount = entries.length;
+      this.bookmarkEntriesDS.setData(entries);
+      return;
     }
     if (this.panelType === ActivePanelType.OFFLINE) {
       const list = this.filterItems(this.offlinePages, (i: OfflinePageItem) => i.title, (i: OfflinePageItem) => i.url);
@@ -177,14 +323,45 @@ export struct PanelsOverlay {
       Column() {
         OverlayHeader({
           palette: this.palette, title: this.title(), rightLabel: this.panelType === ActivePanelType.HISTORY && this.history.length > 0 ? '清空' : '',
-          rightDanger: true, maxWidth: this.layout.settingsMaxWidth, onClose: () => this.onDismiss(), onRightTap: () => { this.confirmAction = 'clear_history'; }
+          rightDanger: true, maxWidth: this.layout.settingsMaxWidth, onClose: () => this.handleHeaderBack(), onRightTap: () => { this.confirmAction = 'clear_history'; }
         })
 
         if (this.panelType === ActivePanelType.BOOKMARKS) {
           Column() {
             SearchFilterBar({ palette: this.palette, value: this.searchQuery, placeholder: '搜索书签（标题、网址或文件夹）...', maxWidth: this.layout.settingsMaxWidth, onChange: (v: string) => { this.searchQuery = v; } })
+
+            if (this.bookmarkBreadcrumbs.length > 0) {
+              Scroll() {
+                Row({ space: 4 }) {
+                  ForEach(this.bookmarkBreadcrumbs, (crumb: BookmarkBreadcrumb, idx: number) => {
+                    Row({ space: 4 }) {
+                      if (idx > 0) {
+                        Image($r('app.media.ic_chevron_right')).width(14).height(14).fillColor(this.palette.textSecondary)
+                      }
+                      Text(crumb.label)
+                        .fontSize(12.5)
+                        .fontWeight(crumb.isCurrent ? FontWeight.Medium : FontWeight.Normal)
+                        .fontColor(crumb.isCurrent ? this.palette.accent : this.palette.textPrimary)
+                        .padding({ left: 10, right: 10, top: 5, bottom: 5 })
+                        .borderRadius(14)
+                        .backgroundColor(crumb.isCurrent ? this.palette.accentSoftBg : this.palette.chipBg)
+                        .animation({ duration: MOTION_MICRO, curve: Curve.FastOutSlowIn })
+                        .onClick(() => {
+                          if (!crumb.isCurrent) {
+                            fireHaptic(HAPTIC_TICK);
+                            this.currentFolderPath = crumb.path;
+                          }
+                        })
+                    }.alignItems(VerticalAlign.Center)
+                  }, (c: BookmarkBreadcrumb) => `${c.path}_${c.isCurrent}`)
+                }.padding({ left: 16, right: 16, bottom: 8 }).alignItems(VerticalAlign.Center)
+              }
+              .scrollable(ScrollDirection.Horizontal).scrollBar(BarState.Off)
+              .align(Alignment.Start).width('100%').constraintSize({ maxWidth: this.layout.settingsMaxWidth })
+            }
+
             Row({ space: 8 }) {
-              Text(this.isSearching() ? `匹配 ${this.filteredCount} / ${this.bookmarks.length} 条` : `共 ${this.bookmarks.length} 条书签 · 兼容 Chrome HTML`)
+              Text(this.bookmarkSummaryText())
                 .fontSize(12).fontColor(this.palette.textSecondary).maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis }).layoutWeight(1)
               Button(this.bookmarkPortingMode === 'import' ? '导入中...' : '导入', { type: ButtonType.Capsule, stateEffect: true })
                 .height(30).fontSize(12.5).fontWeight(FontWeight.Medium).fontColor(this.palette.accent).backgroundColor(this.palette.accentSoftBg)
@@ -197,19 +374,34 @@ export struct PanelsOverlay {
                   .onClick(() => this.onExportBookmarks())
               }
             }.width('100%').constraintSize({ maxWidth: this.layout.settingsMaxWidth }).padding({ left: 16, right: 16, bottom: 8 }).alignItems(VerticalAlign.Center)
+
             if (this.filteredCount === 0) {
-              EmptyStateView({ palette: this.palette, icon: this.isSearching() ? $r('app.media.ic_search') : $r('app.media.ic_bookmarks'), title: this.isSearching() ? '未找到匹配项' : '暂无书签', subtitle: this.isSearching() ? '换个关键词试试' : '浏览网页时点击收藏，或点击上方「导入」迁入 Chrome / 通用 HTML 书签' })
+              EmptyStateView({
+                palette: this.palette,
+                icon: this.isSearching() ? $r('app.media.ic_search') : (this.currentFolderPath.length > 0 ? $r('app.media.ic_folder') : $r('app.media.ic_bookmarks')),
+                title: this.isSearching() ? '未找到匹配项' : (this.currentFolderPath.length > 0 ? '该文件夹暂无书签' : '暂无书签'),
+                subtitle: this.isSearching() ? '换个关键词试试' : (this.currentFolderPath.length > 0 ? '点击上方路径或返回键回到上一级文件夹' : '浏览网页时点击收藏，或点击上方「导入」迁入 Chrome / 通用 HTML 书签')
+              })
             } else {
               List() {
-                LazyForEach(this.bookmarksDS, (item: BookmarkItem) => {
+                LazyForEach(this.bookmarkEntriesDS, (entry: BookmarkListEntry) => {
                   ListItem() {
-                    BookmarkRow({
-                      item: item, onOpen: (u: string) => { this.onDismiss(); this.onOpenUrl(u); },
-                      onEdit: (bm: BookmarkItem) => { this.editingBookmarkId = bm.id; this.editTitleDraft = bm.title; this.editUrlDraft = bm.url; },
-                      onDelete: (id: string) => this.onDeleteBookmark(id)
-                    })
+                    if (entry.kind === 'folder' && entry.folder !== undefined) {
+                      BookmarkFolderRow({
+                        folder: entry.folder,
+                        onOpenFolder: (path: string) => { this.currentFolderPath = path; }
+                      })
+                    } else if (entry.bookmark !== undefined) {
+                      BookmarkRow({
+                        item: entry.bookmark,
+                        showFolderPath: this.isSearching(),
+                        onOpen: (u: string) => { this.onDismiss(); this.onOpenUrl(u); },
+                        onEdit: (bm: BookmarkItem) => { this.editingBookmarkId = bm.id; this.editTitleDraft = bm.title; this.editUrlDraft = bm.url; },
+                        onDelete: (id: string) => this.onDeleteBookmark(id)
+                      })
+                    }
                   }
-                }, (i: BookmarkItem) => `${i.id}_${i.title}_${i.url}_${i.folder || ''}`)
+                }, (e: BookmarkListEntry) => e.key)
               }.cachedCount(6).layoutWeight(1).width('100%').constraintSize({ maxWidth: this.layout.settingsMaxWidth })
                 .padding({ bottom: this.bottomAvoidHeight + 16 }).divider({ strokeWidth: 0.5, color: this.palette.divider, startMargin: 64, endMargin: 16 })
             }

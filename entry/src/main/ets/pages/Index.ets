@@ -618,16 +618,23 @@ struct Index {
       if (res.status !== 'ok') { this.toast(res.message || '导入书签失败'); return; }
       const before = this.bookmarks.slice();
       const merged = BookmarkPortabilityService.mergeImportedBookmarks(before, res.items);
-      if (merged.addedCount === 0) {
+      if (merged.addedCount === 0 && merged.updatedFolderCount === 0) {
         this.toast(`所选文件中的 ${res.items.length} 条书签均已存在`);
         return;
       }
       this.bookmarks = merged.merged;
       StorageService.saveBookmarks(merged.merged);
       fireHaptic(HAPTIC_TICK);
-      const summary = merged.skippedCount > 0
-        ? `已导入 ${merged.addedCount} 条书签（跳过 ${merged.skippedCount} 条重复）`
-        : `已导入 ${merged.addedCount} 条书签`;
+      let summary = '';
+      if (merged.addedCount > 0 && merged.updatedFolderCount > 0) {
+        summary = `已导入 ${merged.addedCount} 条书签，并恢复 ${merged.updatedFolderCount} 条文件夹分类`;
+      } else if (merged.addedCount === 0 && merged.updatedFolderCount > 0) {
+        summary = `已为 ${merged.updatedFolderCount} 条已有书签恢复文件夹结构`;
+      } else if (merged.skippedCount > 0) {
+        summary = `已导入 ${merged.addedCount} 条书签（跳过 ${merged.skippedCount} 条重复）`;
+      } else {
+        summary = `已导入 ${merged.addedCount} 条书签`;
+      }
       this.showUndo(summary, () => {
         this.bookmarks = before;
         StorageService.saveBookmarks(before);

@@ -3,13 +3,55 @@ import { createDefaultLayoutMetrics, LayoutMetrics } from '../model/LayoutMetric
 import { BrowserPalette, fireHaptic, HAPTIC_TICK, MOTION_MICRO } from '../theme/BrowserTheme';
 import { UrlHelper } from '../engine/UrlHelper';
 import { ShortcutService } from '../services/ShortcutService';
+import { BookmarkFolderSummary, BookmarkPortabilityService } from '../services/BookmarkPortabilityService';
 import { BottomSheetShell, EmptyStateView, SearchFilterBar, SiteFavicon } from './OverlayPrimitives';
+
+interface SheetBreadcrumb { label: string; path: string; isCurrent: boolean; }
+
+@Component
+struct BookmarkFolderPickRow {
+  @Consume('asPalette') palette: BrowserPalette;
+  @Prop folder: BookmarkFolderSummary;
+  onOpenFolder: (path: string) => void = () => {};
+
+  private subtitleText(): string {
+    if (this.folder.subfolderCount > 0) {
+      return `${this.folder.subfolderCount} 个子文件夹 · ${this.folder.bookmarkCount} 条书签`;
+    }
+    return `${this.folder.bookmarkCount} 条书签`;
+  }
+
+  build() {
+    Row({ space: 10 }) {
+      Stack({ alignContent: Alignment.Center }) {
+        Image($r('app.media.ic_folder')).width(19).height(19).fillColor(this.palette.accent)
+      }.width(36).height(36).borderRadius(11).backgroundColor(this.palette.accentSoftBg)
+
+      Column({ space: 2 }) {
+        Text(this.folder.name)
+          .fontSize(14.5).fontWeight(FontWeight.Medium).fontColor(this.palette.textPrimary)
+          .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
+        Text(this.subtitleText())
+          .fontSize(11.5).fontColor(this.palette.textSecondary)
+          .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
+      }.alignItems(HorizontalAlign.Start).layoutWeight(1)
+
+      Image($r('app.media.ic_chevron_right')).width(18).height(18).fillColor(this.palette.textSecondary)
+    }
+    .width('100%').padding({ left: 16, right: 14, top: 10, bottom: 10 }).alignItems(VerticalAlign.Center)
+    .onClick(() => {
+      fireHaptic(HAPTIC_TICK);
+      this.onOpenFolder(this.folder.path);
+    })
+  }
+}
 
 @Component
 struct BookmarkPickRow {
   @Consume('asPalette') palette: BrowserPalette;
   @Consume('asShortcutKeySet') shortcutKeys: string;
   @Prop item: BookmarkItem;
+  @Prop showFolderPath: boolean = false;
   onToggle: (item: BookmarkItem, currentlyAdded: boolean) => void = () => {};
 
   private isAdded(): boolean {
@@ -19,7 +61,11 @@ struct BookmarkPickRow {
 
   private subtitleText(): string {
     const host = UrlHelper.formatDisplayHost(this.item.url) || this.item.url;
-    return this.item.folder && this.item.folder.length > 0 ? `${this.item.folder} · ${host}` : host;
+    if (this.showFolderPath && this.item.folder && this.item.folder.length > 0) {
+      const pretty = BookmarkPortabilityService.formatFolderBreadcrumb(this.item.folder);
+      return pretty.length > 0 ? `${pretty} · ${host}` : host;
+    }
+    return host;
   }
 
   build() {
@@ -66,7 +112,10 @@ export struct AddShortcutSheet {
 
   @State mode: 'bookmarks' | 'manual' = 'bookmarks';
   @State @Watch('rebuildList') searchQuery: string = '';
+  @State @Watch('rebuildList') currentFolderPath: string = '';
+  @State currentFolders: BookmarkFolderSummary[] = [];
   @State filteredBookmarks: BookmarkItem[] = [];
+  @State breadcrumbs: SheetBreadcrumb[] = [];
   @State titleDraft: string = '';
   @State urlDraft: string = '';
 
@@ -92,22 +141,42 @@ export struct AddShortcutSheet {
     this.asShortcutKeySet = keys.length > 0 ? `\n${keys.join('\n')}\n` : '\n';
   }
 
+  private isSearching(): boolean { return this.searchQuery.trim().length > 0; }
+
   private rebuildList(): void {
     const q = this.searchQuery.trim().toLowerCase();
-    if (q.length === 0) {
-      this.filteredBookmarks = this.bookmarks.slice(0, 120);
+    if (q.length > 0) {
+      const list: BookmarkItem[] = [];
+      for (let i = 0; i < this.bookmarks.length && list.length < 120; i++) {
+        const it = this.bookmarks[i];
+        if (UrlHelper.displayTitle(it.title, it.url).toLowerCase().indexOf(q) >= 0 ||
+          it.url.toLowerCase().indexOf(q) >= 0 ||
+          (it.folder && it.folder.toLowerCase().indexOf(q) >= 0)) {
+          list.push(it);
+        }
+      }
+      this.currentFolders = [];
+      this.breadcrumbs = [];
+      this.filteredBookmarks = list;
       return;
     }
-    const list: BookmarkItem[] = [];
-    for (let i = 0; i < this.bookmarks.length && list.length < 120; i++) {
-      const it = this.bookmarks[i];
-      if (UrlHelper.displayTitle(it.title, it.url).toLowerCase().indexOf(q) >= 0 ||
-        it.url.toLowerCase().indexOf(q) >= 0 ||
-        (it.folder && it.folder.toLowerCase().indexOf(q) >= 0)) {
-        list.push(it);
+
+    const normPath = BookmarkPortabilityService.normalizeFolderPath(this.currentFolderPath);
+    const view = BookmarkPortabilityService.listFolderContents(this.bookmarks, normPath);
+    this.currentFolders = view.folders;
+    this.filteredBookmarks = view.bookmarks.slice(0, 120);
+
+    const crumbs: SheetBreadcrumb[] = [];
+    if (normPath.length > 0) {
+      const segs = BookmarkPortabilityService.folderSegments(normPath);
+      crumbs.push({ label: '全部书签', path: '', isCurrent: false });
+      let acc = '';
+      for (let i = 0; i < segs.length; i++) {
+        acc = acc.length > 0 ? `${acc}/${segs[i]}` : segs[i];
+        crumbs.push({ label: segs[i], path: acc, isCurrent: i === segs.length - 1 });
       }
     }
-    this.filteredBookmarks = list;
+    this.breadcrumbs = crumbs;
   }
 
   private submitManual(): void {
@@ -161,21 +230,61 @@ export struct AddShortcutSheet {
               onChange: (v: string) => { this.searchQuery = v; }
             })
           }
-          if (this.filteredBookmarks.length === 0) {
+          if (this.breadcrumbs.length > 0) {
+            Scroll() {
+              Row({ space: 4 }) {
+                ForEach(this.breadcrumbs, (crumb: SheetBreadcrumb, idx: number) => {
+                  Row({ space: 4 }) {
+                    if (idx > 0) {
+                      Image($r('app.media.ic_chevron_right')).width(14).height(14).fillColor(this.palette.textSecondary)
+                    }
+                    Text(crumb.label)
+                      .fontSize(12)
+                      .fontWeight(crumb.isCurrent ? FontWeight.Medium : FontWeight.Normal)
+                      .fontColor(crumb.isCurrent ? this.palette.accent : this.palette.textPrimary)
+                      .padding({ left: 9, right: 9, top: 4, bottom: 4 })
+                      .borderRadius(12)
+                      .backgroundColor(crumb.isCurrent ? this.palette.accentSoftBg : this.palette.chipBg)
+                      .onClick(() => {
+                        if (!crumb.isCurrent) {
+                          fireHaptic(HAPTIC_TICK);
+                          this.currentFolderPath = crumb.path;
+                        }
+                      })
+                  }.alignItems(VerticalAlign.Center)
+                }, (c: SheetBreadcrumb) => `${c.path}_${c.isCurrent}`)
+              }.padding({ left: 16, right: 16, bottom: 6 }).alignItems(VerticalAlign.Center)
+            }.scrollable(ScrollDirection.Horizontal).scrollBar(BarState.Off).align(Alignment.Start).width('100%')
+          }
+
+          if (this.currentFolders.length === 0 && this.filteredBookmarks.length === 0) {
             Column() {
               EmptyStateView({
                 palette: this.palette,
-                icon: this.searchQuery.trim().length > 0 ? $r('app.media.ic_search') : $r('app.media.ic_bookmarks'),
-                title: this.searchQuery.trim().length > 0 ? '未找到匹配收藏' : '收藏夹还是空的',
-                subtitle: this.searchQuery.trim().length > 0 ? '换个关键词试试' : '可切换到「手动输入」，或在书签页一键导入 Chrome 书签'
+                icon: this.isSearching() ? $r('app.media.ic_search') : $r('app.media.ic_bookmarks'),
+                title: this.isSearching() ? '未找到匹配收藏' : '收藏夹还是空的',
+                subtitle: this.isSearching() ? '换个关键词试试' : '可切换到「手动输入」，或在书签页一键导入 Chrome 书签'
               })
             }.width('100%').height(220)
           } else {
             Column() {
+              ForEach(this.currentFolders, (folder: BookmarkFolderSummary, idx: number) => {
+                Column() {
+                  BookmarkFolderPickRow({
+                    folder: folder,
+                    onOpenFolder: (path: string) => { this.currentFolderPath = path; }
+                  })
+                  if (idx < this.currentFolders.length - 1 || this.filteredBookmarks.length > 0) {
+                    Divider().strokeWidth(0.5).color(this.palette.divider).margin({ left: 62, right: 16 })
+                  }
+                }.width('100%')
+              }, (f: BookmarkFolderSummary) => `${f.path}_${f.bookmarkCount}_${f.subfolderCount}`)
+
               ForEach(this.filteredBookmarks, (item: BookmarkItem, idx: number) => {
                 Column() {
                   BookmarkPickRow({
                     item: item,
+                    showFolderPath: this.isSearching(),
                     onToggle: (bm: BookmarkItem, added: boolean) => {
                       if (added) {
                         this.onRemoveShortcutByUrl(bm.url);
@@ -188,12 +297,7 @@ export struct AddShortcutSheet {
                     Divider().strokeWidth(0.5).color(this.palette.divider).margin({ left: 62, right: 16 })
                   }
                 }.width('100%')
-              }, (i: BookmarkItem) => i.id)
-              if (this.bookmarks.length > 120 && this.searchQuery.trim().length === 0) {
-                Text(`仅展示前 120 条，可使用上方搜索框快速定位其余 ${this.bookmarks.length - 120} 条收藏`)
-                  .fontSize(11.5).fontColor(this.palette.textSecondary).textAlign(TextAlign.Center)
-                  .width('100%').padding({ left: 16, right: 16, top: 8, bottom: 4 })
-              }
+              }, (i: BookmarkItem) => `${i.id}_${i.folder || ''}`)
             }.width('100%')
           }
         } else {

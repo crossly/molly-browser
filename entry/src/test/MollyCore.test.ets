@@ -1,5 +1,5 @@
 import { describe, beforeEach, afterEach, it, expect } from '@ohos/hypium';
-import { BrowserTab, RenderModeSetting, SearchEngineId, ToolbarPosition } from '../main/ets/model/BrowserTypes';
+import { BookmarkItem, BrowserTab, RenderModeSetting, SearchEngineId, ToolbarPosition } from '../main/ets/model/BrowserTypes';
 import { GestureController } from '../main/ets/engine/GestureController';
 import { UrlHelper } from '../main/ets/engine/UrlHelper';
 import { UserAgentManager } from '../main/ets/engine/UserAgentManager';
@@ -308,73 +308,109 @@ export default function mollyCoreTest(): void {
   });
 
   describe('BookmarkPortabilityTest', () => {
-    it('exportsAndReimportsNetscapeHtmlPreservingFoldersAndEntities', 0, () => {
-      const sample = [
-        { id: '1', title: 'MDN & Web <Docs>', url: 'https://developer.mozilla.org/zh-CN/', createdAt: 1700000000000, folder: '技术文档' },
-        { id: '2', title: '百度搜索', url: 'https://www.baidu.com/', createdAt: 1700000060000 }
+    it('exportsAndReimportsNestedNetscapeHtmlAndListsFolderTree', 0, () => {
+      const sample: BookmarkItem[] = [
+        { id: '1', title: 'MDN & Web <Docs>', url: 'https://developer.mozilla.org/zh-CN/', createdAt: 1700000000000, folder: '大杂烩/JSON' },
+        { id: '2', title: 'Regex101', url: 'https://regex101.com/', createdAt: 1700000030000, folder: '大杂烩/正则表达式' },
+        { id: '3', title: 'Bridge', url: 'https://bridge.example.com/', createdAt: 1700000040000, folder: '领水/跨链桥' },
+        { id: '4', title: 'Faucet', url: 'https://faucet.example.com/', createdAt: 1700000050000, folder: '领水' },
+        { id: '5', title: '百度搜索', url: 'https://www.baidu.com/', createdAt: 1700000060000 }
       ];
       const html = BookmarkPortabilityService.serializeToNetscapeHtml(sample, 1700000100000);
       expect(html).assertContain('<!DOCTYPE NETSCAPE-Bookmark-file-1>');
       expect(html).assertContain('PERSONAL_TOOLBAR_FOLDER="true"');
       expect(html).assertContain('MDN &amp; Web &lt;Docs&gt;');
-      expect(html).assertContain('<H3 ');
-      expect(html).assertContain('技术文档');
+      expect(html).assertContain('>大杂烩</H3>');
+      expect(html).assertContain('>JSON</H3>');
+      expect(html).assertContain('>跨链桥</H3>');
 
       const parsed = BookmarkPortabilityService.parseBookmarks(html, 1700000200000);
-      expect(parsed.length).assertEqual(2);
+      expect(parsed.length).assertEqual(5);
       const mdn = parsed.find((x) => x.url === 'https://developer.mozilla.org/zh-CN/');
       expect(mdn !== undefined).assertTrue();
       expect(mdn?.title).assertEqual('MDN & Web <Docs>');
-      expect(mdn?.folder).assertEqual('技术文档');
+      expect(mdn?.folder).assertEqual('大杂烩/JSON');
       expect(mdn?.createdAt).assertEqual(1700000000000);
+
+      const bridge = parsed.find((x) => x.url === 'https://bridge.example.com/');
+      expect(bridge?.folder).assertEqual('领水/跨链桥');
+
+      // Verify folder tree listing at root, level-1, and level-2
+      const rootView = BookmarkPortabilityService.listFolderContents(sample, '');
+      expect(rootView.folders.length).assertEqual(2);
+      expect(rootView.folders[0].name).assertEqual('大杂烩');
+      expect(rootView.folders[0].subfolderCount).assertEqual(2);
+      expect(rootView.folders[0].bookmarkCount).assertEqual(2);
+      expect(rootView.folders[1].name).assertEqual('领水');
+      expect(rootView.folders[1].subfolderCount).assertEqual(1);
+      expect(rootView.folders[1].bookmarkCount).assertEqual(2);
+      expect(rootView.bookmarks.length).assertEqual(1);
+
+      const lvl1 = BookmarkPortabilityService.listFolderContents(sample, '大杂烩');
+      expect(lvl1.folders.length).assertEqual(2);
+      expect(lvl1.folders[0].path).assertEqual('大杂烩/JSON');
+      expect(lvl1.bookmarks.length).assertEqual(0);
+
+      const lvl2 = BookmarkPortabilityService.listFolderContents(sample, '大杂烩/JSON');
+      expect(lvl2.folders.length).assertEqual(0);
+      expect(lvl2.bookmarks.length).assertEqual(1);
+      expect(BookmarkPortabilityService.parentFolderPath('大杂烩/JSON')).assertEqual('大杂烩');
+      expect(BookmarkPortabilityService.parentFolderPath('大杂烩')).assertEqual('');
     });
 
-    it('parsesChromeHtmlWithIconsAndRejectsUnsafeSchemesAndDeduplicates', 0, () => {
+    it('parsesChromeHtmlWithIconsAndBackfillsFoldersOnReimport', 0, () => {
       const bigIcon = 'data:image/png;base64,' + 'A'.repeat(2048);
       const chromeHtml = `\uFEFF<!DOCTYPE NETSCAPE-Bookmark-file-1>
 <DL><p>
-  <DT><H3 ADD_DATE="1700000000" PERSONAL_TOOLBAR_FOLDER="true">Bookmarks bar</H3>
+  <DT><H3 ADD_DATE="1700000000" PERSONAL_TOOLBAR_FOLDER="true">Bookmarks Bar</H3>
   <DL><p>
     <DT><A HREF="https://github.com/" ADD_DATE="1700000001" ICON="${bigIcon}">GitHub</A>
     <DT><A HREF="javascript:alert(1)">BadScript</A>
-    <DT><A HREF="chrome://settings">ChromeInternal</A>
+    <DT><A HREF="chrome-native://newtab/">打开新的标签页</A>
+    <DT><H3>大杂烩</H3>
+    <DL><p>
+      <DT><H3>JSON</H3>
+      <DL><p>
+        <DT><A HREF="https://json.cn/" ADD_DATE="1700000002">JSON &#x2764;</A>
+      </DL><p>
+    </DL><p>
     <DT><H3>阅读</H3>
     <DL><p>
-      <DT><A HREF="https://www.zhihu.com" ADD_DATE="1700000002">知乎 &#x2764;</A>
+      <DT><A HREF="https://www.zhihu.com" ADD_DATE="1700000003">知乎</A>
       <DT><A HREF="https://github.com">Duplicate GitHub</A>
     </DL><p>
   </DL><p>
 </DL><p>`;
       const parsed = BookmarkPortabilityService.parseBookmarks(chromeHtml, 1700000500000);
-      expect(parsed.length).assertEqual(3); // GitHub + 知乎 + Duplicate GitHub; unsafe schemes dropped
+      expect(parsed.length).assertEqual(4); // GitHub + JSON + 知乎 + Duplicate GitHub; unsafe schemes dropped
       expect(parsed[0].title).assertEqual('GitHub');
       expect(parsed[0].folder).assertEqual('');
-      expect(parsed[1].folder).assertEqual('阅读');
+      expect(parsed[1].folder).assertEqual('大杂烩/JSON');
+      expect(parsed[2].folder).assertEqual('阅读');
 
-      const existing = [{ id: 'e1', title: 'Old GitHub', url: 'https://github.com', createdAt: 1690000000000 }];
+      // Simulate re-importing after an earlier flat/1-level import
+      const existing: BookmarkItem[] = [
+        { id: 'e1', title: 'Old GitHub', url: 'https://github.com', createdAt: 1690000000000 },
+        { id: 'e2', title: 'Old JSON', url: 'https://json.cn', createdAt: 1690000001000, folder: 'JSON' }
+      ];
       const merged = BookmarkPortabilityService.mergeImportedBookmarks(existing, parsed, 1700000600000);
-      expect(merged.addedCount).assertEqual(1);
-      expect(merged.skippedCount).assertEqual(2);
-      expect(merged.merged.length).assertEqual(2);
+      expect(merged.addedCount).assertEqual(1); // 知乎
+      expect(merged.updatedFolderCount).assertEqual(2); // Old JSON -> 大杂烩/JSON, Old GitHub -> 阅读
+      expect(merged.skippedCount).assertEqual(1); // root GitHub duplicate
+      expect(merged.merged.length).assertEqual(3);
+      const upgradedJson = merged.merged.find((x) => x.id === 'e2');
+      expect(upgradedJson?.folder).assertEqual('大杂烩/JSON');
     });
 
-    it('parsesChromiumBookmarksJsonFormat', 0, () => {
-      const json = JSON.stringify({
-        roots: {
-          bookmark_bar: {
-            name: 'Bookmarks bar',
-            type: 'folder',
-            children: [
-              { type: 'url', name: 'HarmonyOS', url: 'https://developer.huawei.com', date_added: '13350000000000000' },
-              { type: 'folder', name: '工具', children: [{ type: 'url', name: 'Example', url: 'https://example.com' }] }
-            ]
-          }
-        }
-      });
+    it('parsesNestedChromiumBookmarksJsonFormat', 0, () => {
+      const json = '{"roots":{"bookmark_bar":{"name":"Bookmarks bar","type":"folder","children":[' +
+        '{"type":"url","name":"HarmonyOS","url":"https://developer.huawei.com","date_added":"13350000000000000"},' +
+        '{"type":"folder","name":"大杂烩","children":[{"type":"folder","name":"工具","children":[{"type":"url","name":"Example","url":"https://example.com"}]}]}' +
+        ']}}}';
       const parsed = BookmarkPortabilityService.parseBookmarks(json, 1700000500000);
       expect(parsed.length).assertEqual(2);
       expect(parsed[0].folder).assertEqual('');
-      expect(parsed[1].folder).assertEqual('工具');
+      expect(parsed[1].folder).assertEqual('大杂烩/工具');
     });
   });
 }

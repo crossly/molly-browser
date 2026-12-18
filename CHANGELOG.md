@@ -3,6 +3,12 @@
 版本编码规范：`versionCode = MAJOR * 1_000_000 + MINOR * 10_000 + PATCH * 100 + BUILD`  
 后续迭代可通过 `node scripts/bump-version.mjs [build|patch|minor|major]` 自动同步更新 `AppScope/app.json5` 与 `AppVersion.ets`。
 
+## v1.4.1 · Build 3 (`versionCode: 1040103`)
+- **书签多级文件夹结构完整保留与 Chrome 风格层级浏览**：
+  - 升级 `BookmarkPortabilityService.ets`：Netscape HTML 与 Chromium JSON 导入完整保留任意深度嵌套路径（如 `大杂烩/JSON`、`领水/跨链桥`），导出还原为标准嵌套 `<DT><H3>...<DL><p>` 树形结构（与 Chrome 双向无损互通）；重复导入同一份书签文件时自动为已存在但缺少完整路径的旧书签原地补全文件夹结构，支持一键撤销。
+  - 升级书签页（`PanelsOverlay.ets`）与主页快捷方式选择器（`AddShortcutSheet.ets`）：新增可点击文件夹卡片（展示子文件夹与书签数量统计）、左对齐可横向滚动的面包屑路径导航（`全部书签 › 大杂烩 › JSON`）、标题栏与系统返回键逐级回退、以及全局跨文件夹搜索（高亮展示完整目录路径）。
+  - 补充多级嵌套导出/导入回环、`listFolderContents` 目录树汇总及旧版重导入目录补全单元测试，并使用真实 Chrome 导出文件在 `Mate 90 Pro`（HarmonyOS 7.0.0）模拟器完成端到端验收。
+
 ## v1.4.1 · Build 2 (`versionCode: 1040102`)
 - **主页快捷方式支持从收藏夹一键选择添加**：
   - 新增统一底部抽屉 `AddShortcutSheet.ets`（挂载于工具栏上层、支持返回键与遮罩关闭）：提供「从收藏夹选择」与「手动输入」双模式切换，有收藏时默认直达收藏夹列表（超 5 条自动展示实时搜索框，支持按标题/网址/文件夹检索）。
