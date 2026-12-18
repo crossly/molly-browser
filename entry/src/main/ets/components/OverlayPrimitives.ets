@@ -261,6 +261,7 @@ export struct TwoFieldDialog {
   @Prop palette: BrowserPalette; @Prop title: string = ''; @Prop firstPlaceholder: string = '名称';
   @Prop secondPlaceholder: string = '网址（如 example.com）'; @Prop confirmLabel: string = '保存';
   @Prop initialFirst: string = ''; @Prop initialSecond: string = ''; @Prop maxWidth: number = 380;
+  @Prop httpWarningHint: string = '';
   onCancel: () => void = () => {}; onSubmit: (first: string, second: string) => void = () => {};
   @State firstVal: string = ''; @State secondVal: string = '';
 
@@ -277,6 +278,9 @@ export struct TwoFieldDialog {
           .fontColor(this.palette.textPrimary).placeholderColor(this.palette.textSecondary)
           .backgroundColor(this.palette.omniboxBg).borderRadius(12).padding({ left: 12, right: 12 })
           .onChange((v: string) => { this.secondVal = v; }).onSubmit(() => this.onSubmit(this.firstVal, this.secondVal))
+        if (this.httpWarningHint.length > 0 && this.secondVal.trim().toLowerCase().startsWith('http://')) {
+          Text(this.httpWarningHint).fontSize(11.5).lineHeight(16).fontColor(this.palette.accent).width('100%')
+        }
         Row({ space: 10 }) {
           Button('取消').layoutWeight(1).height(40).fontSize(14).fontWeight(FontWeight.Medium)
             .fontColor(this.palette.textPrimary).backgroundColor(this.palette.chipBg).borderRadius(20).onClick(() => this.onCancel())

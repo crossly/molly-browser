@@ -19,6 +19,10 @@ export struct OverflowMenu {
   @Prop activeDownloadCount: number = 0;
   @Prop offlineCount: number = 0;
   @Prop totalBlockedCount: number = 0;
+  @Prop adBlockEnabled: boolean = true;
+  @Prop isSiteWhitelisted: boolean = false;
+  @Prop mediaSnifferEnabled: boolean = false;
+  @Prop sniffedMediaCount: number = 0;
   @Prop anchorLeft: boolean = false;
   @Prop layout: LayoutMetrics = createDefaultLayoutMetrics();
 
@@ -40,6 +44,8 @@ export struct OverflowMenu {
   onCopyUrl: () => void = () => {};
   onSharePage: () => void = () => {};
   onOpenPerformanceCenter: () => void = () => {};
+  onOpenMediaSniff: () => void = () => {};
+  onStartElementPicker: () => void = () => {};
   onOpenSettings: () => void = () => {};
 
   @Builder
@@ -130,6 +136,24 @@ export struct OverflowMenu {
 
           if (!this.isNewTab) {
             Divider().strokeWidth(0.5).color(this.palette.divider)
+            if (this.mediaSnifferEnabled) {
+              this.MenuRow(
+                $r('app.media.ic_video'),
+                '网页媒体嗅探',
+                this.sniffedMediaCount > 0 ? `已发现 ${this.sniffedMediaCount} 个可播放或下载资源` : '查看或重新扫描当前页视频资源',
+                this.sniffedMediaCount > 0,
+                () => this.onOpenMediaSniff()
+              )
+            }
+            if (this.adBlockEnabled && !this.isSiteWhitelisted) {
+              this.MenuRow(
+                $r('app.media.ic_shield'),
+                '隐藏页面元素',
+                '点选页面中的顽固广告或浮层并永久屏蔽',
+                false,
+                () => this.onStartElementPicker()
+              )
+            }
             this.MenuRow($r('app.media.ic_reader'), this.isReaderMode ? '退出阅读模式' : '进入阅读模式', '提取正文，去除杂乱排版', this.isReaderMode, () => this.onToggleReaderMode())
             this.MenuRow($r('app.media.ic_download'), '保存离线网页', '归档本页内容，无网也能随时打开', false, () => this.onSaveOfflinePage())
             this.MenuRow($r('app.media.ic_find'), '在页面中查找', '', false, () => this.onOpenFindInPage())

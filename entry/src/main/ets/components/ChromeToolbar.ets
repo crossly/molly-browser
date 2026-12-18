@@ -29,11 +29,13 @@ export struct ChromeToolbar {
   @Prop canGoBack: boolean = false;
   @Prop canGoForward: boolean = false;
   @Prop tabCount: number = 1;
+  @Prop @Watch('onTabAddedPulse') tabAddedPulseSeq: number = 0;
   @Prop isIncognito: boolean = false;
   @Prop isDesktopMode: boolean = false;
   @Prop isReaderMode: boolean = false;
   @Prop isMuted: boolean = false;
   @Prop blockedCount: number = 0;
+  @Prop sniffedMediaCount: number = 0;
   @Prop activeDownloadCount: number = 0;
   @Prop effectiveHand: GripHand = 'right';
   @Prop smartAdaptiveLayout: boolean = true;
@@ -44,8 +46,24 @@ export struct ChromeToolbar {
   @State isDraggingGesture: boolean = false;
   @State pullSwitcherProgress: number = 0;
   @State pullSwitcherReady: boolean = false;
+  @State tabCounterPulsing: boolean = false;
+  private tabPulseTimerId: number = -1;
   private gestureController: GestureController = new GestureController();
   private hapticFired: boolean = false;
+
+  aboutToDisappear(): void {
+    if (this.tabPulseTimerId !== -1) { clearTimeout(this.tabPulseTimerId); this.tabPulseTimerId = -1; }
+  }
+
+  private onTabAddedPulse(): void {
+    if (this.tabAddedPulseSeq <= 0) { return; }
+    this.tabCounterPulsing = true;
+    if (this.tabPulseTimerId !== -1) { clearTimeout(this.tabPulseTimerId); }
+    this.tabPulseTimerId = setTimeout(() => {
+      this.tabPulseTimerId = -1;
+      this.tabCounterPulsing = false;
+    }, this.reducedMotion ? 140 : 400);
+  }
 
   onBack: () => void = () => {};
   onForward: () => void = () => {};
@@ -54,6 +72,7 @@ export struct ChromeToolbar {
   onReloadOrStop: () => void = () => {};
   onOmniboxTap: () => void = () => {};
   onSiteInfoTap: () => void = () => {};
+  onMediaSniffTap: () => void = () => {};
   onTabSwitcherTap: () => void = () => {};
   onTabCounterLongPress: () => void = () => {};
   onSwipeSwitchTab: (delta: number) => void = () => {};
@@ -139,8 +158,17 @@ export struct ChromeToolbar {
   @Builder private TabCounterButton() {
     Button({ type: ButtonType.Circle, stateEffect: true }) {
       Stack({ alignContent: Alignment.Center }) {
-        Text(this.tabCount > 99 ? ':D' : `${this.tabCount}`).fontSize(this.tabCount > 99 ? 10 : 11).fontWeight(FontWeight.Bold).fontColor(this.palette.iconPrimary).textAlign(TextAlign.Center)
-      }.width(20).height(20).borderRadius(5).border({ width: 1.8, color: this.palette.iconPrimary })
+        Text(this.tabCount > 99 ? ':D' : `${this.tabCount}`)
+          .fontSize(this.tabCount > 99 ? 10 : 11).fontWeight(FontWeight.Bold)
+          .fontColor(this.tabCounterPulsing ? this.palette.accent : this.palette.iconPrimary)
+          .textAlign(TextAlign.Center)
+          .animation({ duration: resolveMotionDuration(MOTION_MICRO, this.reducedMotion), curve: Curve.FastOutSlowIn })
+      }
+      .width(20).height(20).borderRadius(5)
+      .backgroundColor(this.tabCounterPulsing ? this.palette.accentSoftBg : Color.Transparent)
+      .border({ width: 1.8, color: this.tabCounterPulsing ? this.palette.accent : this.palette.iconPrimary })
+      .scale({ x: this.tabCounterPulsing ? 1.24 : 1.0, y: this.tabCounterPulsing ? 1.24 : 1.0 })
+      .animation({ duration: resolveMotionDuration(MOTION_STANDARD, this.reducedMotion), curve: Curve.FastOutSlowIn })
     }.width(this.layout.toolbarBtnSize).height(this.layout.toolbarBtnSize).backgroundColor(Color.Transparent).onClick(() => this.onTabSwitcherTap())
       .gesture(LongPressGesture({ repeat: false, duration: 420 }).onAction(() => { fireHaptic(HAPTIC_LONG_PRESS); this.onTabCounterLongPress(); }))
   }
@@ -158,6 +186,18 @@ export struct ChromeToolbar {
         .fillColor(tone === 'accent' ? this.palette.accent : (tone === 'success' ? this.palette.success : this.palette.textSecondary))
     }.width(24).height(28).borderRadius(12).onClick(() => this.onSiteInfoTap())
   }
+  @Builder private MediaSniffBadge() {
+    Row({ space: 2 }) {
+      Image($r('app.media.ic_play')).width(11).height(11).fillColor(this.palette.accent)
+      Text(this.sniffedMediaCount > 9 ? '9+' : `${this.sniffedMediaCount}`)
+        .fontSize(11).fontWeight(FontWeight.Bold).fontColor(this.palette.accent)
+    }
+    .height(24).padding({ left: 6, right: 7 }).margin({ right: 2 }).borderRadius(12)
+    .backgroundColor(this.palette.accentSoftBg)
+    .alignItems(VerticalAlign.Center)
+    .transition(TransitionEffect.OPACITY.animation({ duration: resolveMotionDuration(MOTION_MICRO, this.reducedMotion), curve: Curve.FastOutSlowIn }))
+    .onClick(() => { fireHaptic(HAPTIC_TICK); this.onMediaSniffTap(); })
+  }
   @Builder private OmniboxPill() {
     Row({ space: 2 }) {
       Stack({ alignContent: Alignment.Center }) {
@@ -166,14 +206,19 @@ export struct ChromeToolbar {
       Text(this.getOmniboxLabel()).fontSize(14).fontWeight(this.isNewTab ? FontWeight.Normal : FontWeight.Medium)
         .fontColor(this.isNewTab ? this.palette.textSecondary : this.palette.textPrimary).maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis }).layoutWeight(1).margin({ left: 2 }).onClick(() => this.onOmniboxTap())
       if (!this.isNewTab) {
+        if (this.sniffedMediaCount > 0) {
+          this.MediaSniffBadge()
+        }
         if (this.isNarrowViewport()) {
           // On xs / <360vp viewports show at most 1 highest-priority status badge to preserve >=90vp readable host width
-          if (this.isReaderMode) { this.StatusBadgeSlot($r('app.media.ic_reader'), 14, 'accent') }
-          else if (this.isMuted) { this.StatusBadgeSlot($r('app.media.ic_volume_off'), 14, 'muted') }
-          else if (this.isDesktopMode) { this.StatusBadgeSlot($r('app.media.ic_desktop'), 14, 'accent') }
+          if (this.sniffedMediaCount === 0) {
+            if (this.isReaderMode) { this.StatusBadgeSlot($r('app.media.ic_reader'), 14, 'accent') }
+            else if (this.isMuted) { this.StatusBadgeSlot($r('app.media.ic_volume_off'), 14, 'muted') }
+            else if (this.isDesktopMode) { this.StatusBadgeSlot($r('app.media.ic_desktop'), 14, 'accent') }
+          }
         } else {
           if (this.isReaderMode) { this.StatusBadgeSlot($r('app.media.ic_reader'), 14, 'accent') }
-          else if (this.blockedCount > 0) { this.StatusBadgeSlot($r('app.media.ic_shield'), 13, 'success') }
+          else if (this.blockedCount > 0 && this.sniffedMediaCount === 0) { this.StatusBadgeSlot($r('app.media.ic_shield'), 13, 'success') }
           if (this.isMuted) { this.StatusBadgeSlot($r('app.media.ic_volume_off'), 14, 'muted') }
           if (this.isDesktopMode) { this.StatusBadgeSlot($r('app.media.ic_desktop'), 14, 'accent') }
         }

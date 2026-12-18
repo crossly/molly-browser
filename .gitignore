@@ -4,6 +4,8 @@
 .DS_Store
 build/
 entry/build/
+.test/
+entry/.test/
 oh_modules/
 entry/oh_modules/
 local.properties

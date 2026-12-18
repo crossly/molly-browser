@@ -1,4 +1,5 @@
 import { AbilityConstant, Configuration, ConfigurationConstant, UIAbility, Want } from '@kit.AbilityKit';
+import { settings } from '@kit.BasicServicesKit';
 import { display, KeyboardAvoidMode, window } from '@kit.ArkUI';
 import { KernelOptimizer } from '../engine/KernelOptimizer';
 import { AdBlocker } from '../engine/AdBlocker';
@@ -26,6 +27,7 @@ export default class EntryAbility extends UIAbility {
   onCreate(want: Want, _launchParam: AbilityConstant.LaunchParam): void {
     const isDark = this.context.config.colorMode === ConfigurationConstant.ColorMode.COLOR_MODE_DARK;
     AppStorage.setOrCreate<boolean>('systemDarkMode', isDark);
+    this.syncReducedMotion();
     AppStorage.setOrCreate<boolean>('appInForeground', true);
     AppStorage.setOrCreate<WindowSafeInsets>('windowSafeInsets', this.lastInsets);
     AppStorage.setOrCreate<number>('windowWidthVp', 0);
@@ -55,6 +57,7 @@ export default class EntryAbility extends UIAbility {
 
   onConfigurationUpdate(cfg: Configuration): void {
     AppStorage.setOrCreate<boolean>('systemDarkMode', cfg.colorMode === ConfigurationConstant.ColorMode.COLOR_MODE_DARK);
+    this.syncReducedMotion();
     if (this.mainWindow) { this.updateWindowMetrics(this.mainWindow); }
   }
 
@@ -86,8 +89,19 @@ export default class EntryAbility extends UIAbility {
 
   onForeground(): void {
     AppStorage.setOrCreate<boolean>('appInForeground', true);
+    this.syncReducedMotion();
     if (this.mainWindow) { this.updateWindowMetrics(this.mainWindow); }
     KernelOptimizer.onAppForeground();
+  }
+
+  private syncReducedMotion(): void {
+    let reduced = false;
+    try {
+      const animScale = Number(settings.getValueSync(this.context, 'animator_duration_scale', '1'));
+      const transScale = Number(settings.getValueSync(this.context, 'transition_animation_scale', '1'));
+      reduced = (!isNaN(animScale) && animScale <= 0) || (!isNaN(transScale) && transScale <= 0);
+    } catch (_e) {}
+    AppStorage.setOrCreate<boolean>('reducedMotion', reduced);
   }
 
   onBackground(): void {

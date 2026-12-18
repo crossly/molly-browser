@@ -1,7 +1,7 @@
 import { preferences } from '@kit.ArkData';
 import { common } from '@kit.AbilityKit';
 import {
-  BookmarkItem, BrowserSettings, cloneSettings, createDefaultSettings, FabPositionMode, HistoryItem,
+  AdBlockSubscription, BookmarkItem, BrowserSettings, cloneSettings, createDefaultSettings, FabPositionMode, HistoryItem,
   OfflinePageItem, PersistedSession, RenderModeSetting, SEARCH_ENGINES, SearchEngineOption, ThemeMode, ToolbarPosition
 } from '../model/BrowserTypes';
 import { UserAgentManager, UserAgentPreset } from '../engine/UserAgentManager';
@@ -65,6 +65,8 @@ export class PrefStore {
 const K_SET = 'settings_v1'; const K_BM = 'bookmarks_v1'; const K_HIS = 'history_v1'; const K_WL = 'adblock_whitelist_v1';
 const K_PRIVACY = 'privacy_accepted_v1'; const K_SESSION = 'session_tabs_v1'; const K_OFFLINE = 'offline_pages_v1';
 const K_DL_DIR = 'system_download_dir_v1'; const K_DL_RECS = 'download_records_v1';
+const K_AB_CUSTOM = 'adblock_custom_rules_v1'; const K_AB_SUBS = 'adblock_subscriptions_v1';
+const K_AB_HASH = 'adblock_native_hash_v1';
 
 export class StorageService {
   private static readonly store: PrefStore = new PrefStore('molly_browser_store', 350);
@@ -102,6 +104,7 @@ export class StorageService {
       maxLiveTabs: typeof p.maxLiveTabs === 'number' ? Math.max(2, Math.min(8, p.maxLiveTabs)) : d.maxLiveTabs,
       desktopModeDefault: StorageService.pickBool(p.desktopModeDefault, d.desktopModeDefault),
       adBlockEnabled: StorageService.pickBool(p.adBlockEnabled, d.adBlockEnabled),
+      adBlockBlockPopups: StorageService.pickBool(p.adBlockBlockPopups, d.adBlockBlockPopups),
       blockAppSchemes: StorageService.pickBool(p.blockAppSchemes, d.blockAppSchemes),
       userAgentPreset: UserAgentManager.PRESETS.some((u: UserAgentPreset) => u.id === p.userAgentPreset) ? p.userAgentPreset : d.userAgentPreset,
       customUserAgent: typeof p.customUserAgent === 'string' ? p.customUserAgent : '',
@@ -109,7 +112,8 @@ export class StorageService {
       smartAdaptiveLayout: StorageService.pickBool(p.smartAdaptiveLayout, d.smartAdaptiveLayout),
       textZoom: typeof p.textZoom === 'number' ? Math.max(75, Math.min(150, Math.round(p.textZoom))) : d.textZoom,
       forceWebDark: StorageService.pickBool(p.forceWebDark, d.forceWebDark),
-      noImageMode: StorageService.pickBool(p.noImageMode, d.noImageMode)
+      noImageMode: StorageService.pickBool(p.noImageMode, d.noImageMode),
+      mediaSnifferEnabled: StorageService.pickBool(p.mediaSnifferEnabled, d.mediaSnifferEnabled)
     };
     StorageService.cachedSettings = cloneSettings(loaded);
     return loaded;
@@ -160,4 +164,22 @@ export class StorageService {
   public static loadDownloadRecordsRaw(): string { return StorageService.store.readString(K_DL_RECS); }
   public static saveDownloadRecordsRaw(json: string): void { StorageService.store.writeDebounced(K_DL_RECS, json); }
   public static saveDownloadRecordsLazy(producer: () => string): void { StorageService.store.writeLazyJson(K_DL_RECS, producer); }
+  public static loadAdBlockCustomRules(): string[] {
+    const list = StorageService.store.readJson<string[]>(K_AB_CUSTOM);
+    return Array.isArray(list) ? list : [];
+  }
+  public static saveAdBlockCustomRules(rules: string[]): void {
+    const snap = rules.slice(0, 500);
+    StorageService.store.writeLazyJson(K_AB_CUSTOM, () => JSON.stringify(snap));
+  }
+  public static loadAdBlockSubscriptions(): AdBlockSubscription[] {
+    const list = StorageService.store.readJson<AdBlockSubscription[]>(K_AB_SUBS);
+    return Array.isArray(list) ? list : [];
+  }
+  public static saveAdBlockSubscriptions(subs: AdBlockSubscription[]): void {
+    const snap = subs.slice(0, 20);
+    StorageService.store.writeLazyJson(K_AB_SUBS, () => JSON.stringify(snap));
+  }
+  public static loadAdBlockNativeHash(): string { return StorageService.store.readString(K_AB_HASH); }
+  public static saveAdBlockNativeHash(hash: string): void { StorageService.store.writeImmediate(K_AB_HASH, hash); }
 }

@@ -33,7 +33,7 @@ export struct PrivacyDialog {
               .fontSize(13).lineHeight(20).fontColor(this.palette.textPrimary)
 
             this.PolicyBullet('1. 纯本地数据存储', '您的书签、历史记录、自定义快捷导航与浏览器设置仅加密/本地保存在本机应用沙盒中，绝不上传至任何服务器，您可随时在设置中一键清空。')
-            this.PolicyBullet('2. 网络访问说明', '本应用仅在您主动访问网页或同意本指引后使用网络能力加载网页内容，未集成任何第三方广告或统计追踪 SDK。')
+            this.PolicyBullet('2. 网络访问说明', '本应用仅在您主动访问网页、主动添加/更新外部规则订阅或同意本指引后使用网络能力加载内容，未集成任何第三方广告或统计追踪 SDK。')
             this.PolicyBullet('3. 本地传感器与震动', '加速度与手势握持感知仅用于本地识别左右手握持姿态，以自适应调整工具栏与新建按钮位置；震动仅用于下拉刷新、工具栏手势与长按触觉反馈，均不记录或上传任何数据。')
             this.PolicyBullet('4. 无痕模式与网页净化', '无痕模式下不记录浏览历史，关闭全部无痕标签自动清理无痕 Cookie；内置追踪防护仅在本地过滤常见追踪脚本。')
           }.width('100%').alignItems(HorizontalAlign.Start)

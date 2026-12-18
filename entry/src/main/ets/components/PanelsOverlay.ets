@@ -132,6 +132,7 @@ export struct PanelsOverlay {
   @Prop settings: BrowserSettings = createDefaultSettings(); @Prop detectedHand: GripHand = 'right';
   @Prop gripSource: GripDetectionSource = 'default'; @Prop layout: LayoutMetrics = createDefaultLayoutMetrics();
   @Prop bookmarkPortingMode: '' | 'import' | 'export' = '';
+  @Prop adBlockRuleCount: number = 0;
 
   @Provide('panelPalette') panelPalette: BrowserPalette = this.palette;
 
@@ -159,6 +160,7 @@ export struct PanelsOverlay {
   onClearHistory: (range: HistoryClearRange) => void = () => {}; onOpenOfflinePage: (item: OfflinePageItem) => void = () => {};
   onDeleteOfflinePage: (id: string) => void = () => {}; onClearCacheAndCookies: () => void = () => {};
   onCopyUserAgent: (ua: string) => void = () => {}; onOpenPerformanceCenter: () => void = () => {};
+  onOpenAdBlockRules: () => void = () => {};
   onOpenPrivacyPolicy: () => void = () => {}; onUpdateSettings: (next: BrowserSettings) => void = () => {};
 
   aboutToAppear(): void { this.syncPalette(); this.rebuildLists(); this.onRegisterBack(() => this.handleInternalBack()); }
@@ -460,8 +462,10 @@ export struct PanelsOverlay {
           SettingsPanel({
             palette: this.palette, settings: this.settings,
             detectedHand: this.detectedHand, gripSource: this.gripSource, layout: this.layout,
+            adBlockRuleCount: this.adBlockRuleCount,
             onUpdateSettings: (next: BrowserSettings) => this.onUpdateSettings(next),
             onOpenPerformanceCenter: () => { this.onDismiss(); this.onOpenPerformanceCenter(); },
+            onOpenAdBlockRules: () => { this.onOpenAdBlockRules(); },
             onOpenPrivacyPolicy: () => { this.onOpenPrivacyPolicy(); },
             onCopyUserAgent: (ua: string) => this.onCopyUserAgent(ua),
             onRequestClearCache: () => { this.confirmAction = 'clear_cache'; }

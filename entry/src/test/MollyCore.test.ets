@@ -9,10 +9,13 @@ import {
   resolveLayoutMetrics, resolveWidthBreakpoint, shouldImmersiveTopForFormFactor
 } from '../main/ets/model/LayoutMetrics';
 import { AdBlocker } from '../main/ets/engine/AdBlocker';
+import { AdBlockRuleEngine } from '../main/ets/engine/AdBlockRuleEngine';
 import { PerformanceMonitor } from '../main/ets/engine/PerformanceMonitor';
 import { FaviconService } from '../main/ets/services/FaviconService';
 import { ShareService } from '../main/ets/services/ShareService';
 import { BookmarkPortabilityService } from '../main/ets/services/BookmarkPortabilityService';
+import { MediaSniffer } from '../main/ets/engine/MediaSniffer';
+import { DownloadManager } from '../main/ets/services/DownloadManager';
 
 export default function mollyCoreTest(): void {
   describe('UrlHelperTest', () => {
@@ -310,11 +313,20 @@ export default function mollyCoreTest(): void {
 
   describe('AdBlockerFastPathTest', () => {
     beforeEach(() => {
+      AdBlocker.resetForTest();
       AdBlocker.setEnabled(true);
       AdBlocker.loadWhitelist([]);
     });
 
+    afterEach(() => {
+      AdBlocker.resetForTest();
+    });
+
     it('shortCircuitsNonHttpAndMatchesDomainsAndPathRules', 0, () => {
+      AdBlocker.addCustomRule('||googlesyndication.com^');
+      AdBlocker.addCustomRule('||doubleclick.net^');
+      AdBlocker.addCustomRule('/adbanner');
+      AdBlocker.addCustomRule('/cpro/ui/');
       expect(AdBlocker.shouldBlockRequest('data:image/png;base64,AAAA', 'https://example.com', false)).assertFalse();
       expect(AdBlocker.shouldBlockRequest('blob:https://example.com/123', 'https://example.com', false)).assertFalse();
       expect(AdBlocker.shouldBlockRequest('https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js', 'https://example.com', false)).assertTrue();
@@ -516,6 +528,528 @@ export default function mollyCoreTest(): void {
       expect(parsed.length).assertEqual(2);
       expect(parsed[0].folder).assertEqual('');
       expect(parsed[1].folder).assertEqual('大杂烩/工具');
+    });
+  });
+
+  describe('MediaSnifferTest', () => {
+    beforeEach(() => {
+      MediaSniffer.setEnabled(false);
+    });
+
+    afterEach(() => {
+      MediaSniffer.setEnabled(false);
+    });
+
+    it('staysZeroOverheadAndEmptyWhenDisabled', 0, () => {
+      expect(MediaSniffer.isEnabled()).assertFalse();
+      expect(MediaSniffer.getDocumentStartScripts().length).assertEqual(0);
+      expect(MediaSniffer.captureNativeRequest('t1', 'https://cdn.example.com/movie.mp4', 'https://example.com', 'Demo')).assertFalse();
+      expect(MediaSniffer.getCountForTab('t1')).assertEqual(0);
+    });
+
+    it('classifiesDirectStreamsDrmAndExemptsManifestsFromNoiseFilter', 0, () => {
+      MediaSniffer.setEnabled(true);
+      expect(MediaSniffer.getDocumentStartScripts().length).assertEqual(1);
+
+      expect(MediaSniffer.detectKindFromUrl('https://cdn.example.com/live/chunklist.m3u8?token=1')).assertEqual('hls');
+      expect(MediaSniffer.detectKindFromUrl('https://cdn.example.com/vod/manifest.mpd')).assertEqual('dash');
+      expect(MediaSniffer.detectKindFromUrl('https://cdn.example.com/v/clip.mp4?bytestart=0&byteend=999')).assertEqual('video');
+      expect(MediaSniffer.detectKindFromUrl('https://cdn.example.com/a/song.m4a')).assertEqual('audio');
+      expect(MediaSniffer.detectKindFromMime('application/vnd.apple.mpegurl')).assertEqual('hls');
+      expect(MediaSniffer.detectKindFromMime('video/mp2t')).assertEqual('');
+
+      // HLS/DASH manifests must never be dropped even if URL contains noise-like tokens
+      expect(MediaSniffer.isIgnoredUrl('https://cdn.example.com/hls/bytestart=0/index.m3u8', 'hls')).assertFalse();
+      expect(MediaSniffer.isIgnoredUrl('https://cdn.example.com/seg-001.ts', 'video')).assertTrue();
+      expect(MediaSniffer.isIgnoredUrl('https://cdn.example.com/app.js', 'video')).assertTrue();
+
+      // Deduplication strips bytestart/byteend and merges metadata without downgrading kind
+      expect(MediaSniffer.captureNativeRequest('t1', 'https://cdn.example.com/v/demo.mp4?bytestart=0&byteend=1024', 'https://example.com', '示例视频')).assertTrue();
+      expect(MediaSniffer.ingestBridgePayload('t1', JSON.stringify({
+        url: 'https://cdn.example.com/v/demo.mp4',
+        kind: 'probe',
+        width: 1920,
+        height: 1080,
+        duration: 125,
+        via: 'player',
+        pageUrl: 'https://example.com',
+        title: '示例视频'
+      }), 'https://example.com', '示例视频')).assertTrue();
+      expect(MediaSniffer.ingestBridgePayload('t1', JSON.stringify({
+        url: 'https://cdn.example.com/hls/master.m3u8',
+        kind: 'hls',
+        via: 'fetch',
+        pageUrl: 'https://example.com',
+        title: '示例视频'
+      }), 'https://example.com', '示例视频')).assertTrue();
+      expect(MediaSniffer.ingestBridgePayload('t1', JSON.stringify({
+        url: 'https://cdn.example.com/drm/widevine.m3u8',
+        kind: 'hls',
+        drm: true,
+        via: 'fetch'
+      }), 'https://example.com', '示例视频')).assertTrue();
+
+      const items = MediaSniffer.getItemsForTab('t1');
+      expect(items.length).assertEqual(3);
+      // Non-DRM items come before DRM item; direct MP4 is downloadable while HLS is stream-only
+      expect(items[items.length - 1].isDrmProtected).assertTrue();
+      const mp4 = items.find((i) => i.kind === 'video');
+      const hls = items.find((i) => i.kind === 'hls' && !i.isDrmProtected);
+      expect(mp4 !== undefined && MediaSniffer.isDirectDownloadable(mp4)).assertTrue();
+      expect(mp4?.url).assertEqual('https://cdn.example.com/v/demo.mp4');
+      expect(mp4?.width).assertEqual(1920);
+      expect(MediaSniffer.formatResolution(1920, 1080)).assertEqual('1080p');
+      expect(MediaSniffer.formatDuration(125)).assertEqual('02:05');
+      expect(hls !== undefined && MediaSniffer.isDirectDownloadable(hls)).assertFalse();
+
+      // Header cascade: prioritizes captured exact Referer (including explicit no-referrer), then no-Referer, pageOrigin, pageUrl, mediaOrigin
+      expect(MediaSniffer.captureNativeRequest(
+        't2',
+        'https://cdn.example.net/media/demo.mp4?token=abc',
+        'https://video.example.com/watch/101.html',
+        '示例纪录片',
+        [{ headerKey: 'User-Agent', headerValue: 'Mozilla/5.0' }]
+      )).assertTrue();
+      const mediaItem = MediaSniffer.getItemsForTab('t2')[0];
+      expect(mediaItem.hasCapturedReferer).assertTrue();
+      expect(mediaItem.capturedReferer).assertEqual('');
+      const candidates = MediaSniffer.buildPlaybackHeaderCandidates(mediaItem, 'https://video.example.com/watch/101.html', 'MollyUA', false);
+      expect(candidates.length).assertEqual(4);
+      expect(candidates[0]['Referer']).assertEqual(undefined);
+      expect(candidates[1]['Referer']).assertEqual('https://video.example.com/');
+      expect(candidates[2]['Referer']).assertEqual('https://video.example.com/watch/101.html');
+      expect(candidates[3]['Referer']).assertEqual('https://cdn.example.net/');
+
+      // Cross-origin iframe title ("正在播放") must NEVER override top-frame og:title/og:image
+      expect(MediaSniffer.ingestBridgePayload('t2', JSON.stringify({
+        url: 'https://cdn.example.net/media/demo.mp4?token=abc',
+        kind: 'video',
+        title: '正在播放',
+        inFrame: true,
+        via: 'dom'
+      }), 'https://video.example.com/watch/101.html', '《示例纪录片》第1集-在线观看')).assertFalse();
+      expect(MediaSniffer.ingestBridgePayload('t2', JSON.stringify({
+        kind: '__meta',
+        title: '《示例纪录片》第1集',
+        poster: 'https://img.example.net/poster/demo/600.jpg',
+        inFrame: false
+      }), 'https://video.example.com/watch/101.html', '')).assertTrue();
+      const refreshed = MediaSniffer.getItemsForTab('t2')[0];
+      expect(refreshed.title).assertEqual('《示例纪录片》第1集');
+      expect(refreshed.posterUrl).assertEqual('https://img.example.net/poster/demo/600.jpg');
+      expect(MediaSniffer.suggestFileName(refreshed)).assertEqual('《示例纪录片》第1集.mp4');
+
+      // Turning off clears all tracked state
+      MediaSniffer.setEnabled(false);
+      expect(MediaSniffer.getCountForTab('t1')).assertEqual(0);
+      expect(MediaSniffer.getCountForTab('t2')).assertEqual(0);
+    });
+
+    it('preservesCrossOriginIframeUrlAndCascadesHeaders', 0, () => {
+      MediaSniffer.setEnabled(true);
+      expect(MediaSniffer.ingestBridgePayload('t_frame', JSON.stringify({
+        url: 'https://cdn.stream-host.net/vod/ep1.m3u8',
+        kind: 'hls',
+        via: 'fetch',
+        inFrame: true,
+        pageUrl: 'https://player.embed-cdn.org/v/play.html?id=101',
+        title: '正在播放'
+      }), 'https://portal.example.com/watch/101', '示例剧集 第1集')).assertTrue();
+
+      // Native capture with explicit Referer merges while preserving frameUrl
+      expect(MediaSniffer.captureNativeRequest(
+        't_frame',
+        'https://cdn.stream-host.net/vod/ep1.m3u8',
+        'https://portal.example.com/watch/101',
+        '示例剧集 第1集',
+        [{ headerKey: 'Referer', headerValue: 'https://player.embed-cdn.org/' }]
+      )).assertFalse();
+
+      const item = MediaSniffer.getItemsForTab('t_frame')[0];
+      expect(item.frameUrl).assertEqual('https://player.embed-cdn.org/v/play.html?id=101');
+      expect(item.pageUrl).assertEqual('https://portal.example.com/watch/101');
+      expect(item.title).assertEqual('示例剧集 第1集');
+
+      const hdrs = MediaSniffer.buildPlaybackHeaderCandidates(item, 'https://portal.example.com/watch/101', 'MollyUA', false);
+      expect(hdrs.length).assertEqual(6);
+      expect(hdrs[0]['Referer']).assertEqual('https://player.embed-cdn.org/');
+      expect(hdrs[1]['Referer']).assertEqual(undefined);
+      expect(hdrs[2]['Referer']).assertEqual('https://player.embed-cdn.org/v/play.html?id=101');
+      expect(hdrs[3]['Referer']).assertEqual('https://portal.example.com/');
+      expect(hdrs[4]['Referer']).assertEqual('https://portal.example.com/watch/101');
+      expect(hdrs[5]['Referer']).assertEqual('https://cdn.stream-host.net/');
+    });
+
+    it('resetsBucketOnSpaNavigationAndUpdatesTopTitle', 0, () => {
+      MediaSniffer.setEnabled(true);
+      expect(MediaSniffer.normalizeNavigationUrl('https://spa.example.com/v/1#comments'))
+        .assertEqual('https://spa.example.com/v/1');
+      expect(MediaSniffer.normalizeNavigationUrl('https://spa.example.com/#/episode/2'))
+        .assertEqual('https://spa.example.com/#/episode/2');
+      expect(MediaSniffer.normalizeNavigationUrl('https://spa.example.com/#!/episode/3'))
+        .assertEqual('https://spa.example.com/#!/episode/3');
+      // Standard universal tracking params (utm_*, fbclid, gclid, msclkid) normalize equal while business params (?p=2, ?share_id=A, ?from=x) stay distinct
+      expect(MediaSniffer.normalizeNavigationUrl('https://m.example.com/video/101?utm_source=web&fbclid=xyz&gclid=123'))
+        .assertEqual('https://m.example.com/video/101');
+      expect(MediaSniffer.normalizeNavigationUrl('https://m.example.com/video/101?p=2&share_id=A&utm_medium=social'))
+        .assertEqual('https://m.example.com/video/101?p=2&share_id=A');
+
+      expect(MediaSniffer.captureNativeRequest('t_spa', 'https://cdn.example.com/ep1.mp4', 'https://spa.example.com/v/1', '第1集')).assertTrue();
+      expect(MediaSniffer.getCountForTab('t_spa')).assertEqual(1);
+
+      // SPA episode switch clears previous episode media and stale metadata
+      MediaSniffer.onSpaNavigation('t_spa', 'https://spa.example.com/v/2', '第2集');
+      expect(MediaSniffer.getCountForTab('t_spa')).assertEqual(0);
+
+      expect(MediaSniffer.captureNativeRequest('t_spa', 'https://cdn.example.com/ep2.mp4', 'https://spa.example.com/v/2', '正在播放')).assertTrue();
+      expect(MediaSniffer.getItemsForTab('t_spa')[0].title).assertEqual('第2集');
+
+      // Generic title is ignored while valid updated top title propagates live
+      expect(MediaSniffer.onTopTitleChanged('t_spa', '播放器')).assertFalse();
+      expect(MediaSniffer.onTopTitleChanged('t_spa', '第2集 完整版')).assertTrue();
+      expect(MediaSniffer.getItemsForTab('t_spa')[0].title).assertEqual('第2集 完整版');
+    });
+
+    it('prioritizesHlsMasterDemotesVariantsAndBackfillsMseMeta', 0, () => {
+      MediaSniffer.setEnabled(true);
+      // Variant sub-playlist arrives first
+      expect(MediaSniffer.ingestBridgePayload('t_hls', JSON.stringify({
+        url: 'https://cdn.example.com/hls/720p.m3u8',
+        kind: 'hls',
+        via: 'fetch',
+        pageUrl: 'https://video.example.com/watch',
+        title: '测试直播'
+      }), 'https://video.example.com/watch', '测试直播')).assertTrue();
+
+      // Master playlist arrives with variants and audio-only track reference
+      expect(MediaSniffer.ingestBridgePayload('t_hls', JSON.stringify({
+        url: 'https://cdn.example.com/hls/master.m3u8',
+        kind: 'hls',
+        via: 'fetch',
+        isMaster: true,
+        width: 1920,
+        height: 1080,
+        variants: ['https://cdn.example.com/hls/720p.m3u8', 'https://cdn.example.com/hls/audio.m3u8'],
+        audioVariants: ['https://cdn.example.com/hls/audio.m3u8'],
+        pageUrl: 'https://video.example.com/watch',
+        title: '测试直播'
+      }), 'https://video.example.com/watch', '测试直播')).assertTrue();
+
+      expect(MediaSniffer.ingestBridgePayload('t_hls', JSON.stringify({
+        url: 'https://cdn.example.com/hls/audio.m3u8',
+        kind: 'hls',
+        via: 'fetch',
+        pageUrl: 'https://video.example.com/watch',
+        title: '测试直播'
+      }), 'https://video.example.com/watch', '测试直播')).assertTrue();
+
+      // MSE blob:<video> reports resolution, duration, and poster -> backfills HLS items
+      expect(MediaSniffer.ingestBridgePayload('t_hls', JSON.stringify({
+        kind: '__mse_meta',
+        width: 1920,
+        height: 1080,
+        duration: 365,
+        poster: 'https://cdn.example.com/poster.jpg',
+        pageUrl: 'https://video.example.com/watch',
+        inFrame: false
+      }), 'https://video.example.com/watch', '测试直播')).assertTrue();
+
+      const ranked = MediaSniffer.getItemsForTab('t_hls');
+      expect(ranked.length).assertEqual(3);
+      expect(ranked[0].url).assertEqual('https://cdn.example.com/hls/master.m3u8');
+      expect(ranked[0].isMaster).assertTrue();
+      expect(ranked[0].durationSec).assertEqual(365);
+      expect(ranked[0].posterUrl).assertEqual('https://cdn.example.com/poster.jpg');
+      expect(ranked[ranked.length - 1].audioOnly).assertTrue();
+
+      // Expiry timestamp detection (10-digit sec & hex wsTime)
+      const expiredSecItem = ranked[0];
+      const origUrl = expiredSecItem.url;
+      expiredSecItem.url = 'https://cdn.example.com/hls/master.m3u8?expires=1700000000';
+      expect(MediaSniffer.isPossiblyExpired(expiredSecItem, 1700001000000)).assertTrue();
+      expiredSecItem.url = 'https://cdn.example.com/hls/master.m3u8?expires=2000000000';
+      expect(MediaSniffer.isPossiblyExpired(expiredSecItem, 1700001000000)).assertFalse();
+      expiredSecItem.url = origUrl;
+    });
+  });
+
+  describe('DownloadManagerTest', () => {
+    it('parsesContentDispositionAndPreventsConcurrentPathCollision', 0, () => {
+      expect(DownloadManager.parseContentDispositionFileName('attachment; filename*=UTF-8\'\'%E6%B5%8B%E8%AF%95%E8%A7%86%E9%A2%91.mp4; filename="fallback.mp4"'))
+        .assertEqual('测试视频.mp4');
+      expect(DownloadManager.parseContentDispositionFileName('attachment; filename="demo_clip_01.mp4"'))
+        .assertEqual('demo_clip_01.mp4');
+      expect(DownloadManager.parseContentDispositionFileName('inline; filename=sample.webm'))
+        .assertEqual('sample.webm');
+      expect(DownloadManager.parseContentDispositionFileName('')).assertEqual('');
+
+      // In-memory reservation prevents two concurrent tasks from colliding on identical savePath
+      const reserved: Set<string> = new Set<string>();
+      const firstPath = DownloadManager.resolveUniquePathWithChecker('/downloads', 'episode.mp4', (p: string) => reserved.has(p));
+      expect(firstPath).assertEqual('/downloads/episode.mp4');
+      reserved.add(firstPath);
+
+      const secondPath = DownloadManager.resolveUniquePathWithChecker('/downloads', 'episode.mp4', (p: string) => reserved.has(p));
+      expect(secondPath).assertEqual('/downloads/episode (1).mp4');
+      reserved.add(secondPath);
+
+      const thirdPath = DownloadManager.resolveUniquePathWithChecker('/downloads', 'episode.mp4', (p: string) => reserved.has(p));
+      expect(thirdPath).assertEqual('/downloads/episode (2).mp4');
+    });
+  });
+
+  describe('AdBlockRuleEngineTest', () => {
+    beforeEach(() => {
+      AdBlocker.resetForTest();
+    });
+
+    afterEach(() => {
+      AdBlocker.resetForTest();
+    });
+
+    it('parsesEasyListNetworkRulesDeterministicallyWithoutHardcodedHeuristics', 0, () => {
+      const set = AdBlockRuleEngine.createEmptyRuleSet();
+      const nativeLines: string[] = [];
+      const rules = [
+        '[Adblock Plus 2.0]',
+        '! comment line',
+        '||ads.example.net^',
+        '@@||safe.ads.example.net^',
+        '||cdn.partner.com/promo/^',
+        '@@||cdn.partner.com/promo/ok.js',
+        '/banner_ad',
+        '@@/banner_ad_safe'
+      ].join('\n');
+      const stats = AdBlockRuleEngine.parseRulesInto(rules, set, nativeLines);
+      expect(stats.networkCount).assertEqual(6);
+      expect(nativeLines.length).assertEqual(6);
+
+      expect(AdBlockRuleEngine.shouldBlockNetworkRequest(set, 'https://sub.ads.example.net/js/a.js', 'https://news.site/')).assertTrue();
+      expect(AdBlockRuleEngine.shouldBlockNetworkRequest(set, 'https://safe.ads.example.net/ok.js', 'https://news.site/')).assertFalse();
+      expect(AdBlockRuleEngine.shouldBlockNetworkRequest(set, 'https://cdn.partner.com/promo/box.js', 'https://news.site/')).assertTrue();
+      expect(AdBlockRuleEngine.shouldBlockNetworkRequest(set, 'https://cdn.partner.com/promo/ok.js', 'https://news.site/')).assertFalse();
+      expect(AdBlockRuleEngine.shouldBlockNetworkRequest(set, 'https://other-partner.com/promo/ok.js', 'https://news.site/')).assertFalse();
+      expect(AdBlockRuleEngine.shouldBlockNetworkRequest(set, 'https://cdn.partner.com/content/video.mp4', 'https://news.site/')).assertFalse();
+      expect(AdBlockRuleEngine.shouldBlockNetworkRequest(set, 'https://site.com/banner_ad/1.png', 'https://site.com/')).assertTrue();
+      expect(AdBlockRuleEngine.shouldBlockNetworkRequest(set, 'https://site.com/banner_ad_safe/1.png', 'https://site.com/')).assertFalse();
+
+      // Query parameters must NEVER trigger path substring false positives
+      expect(AdBlockRuleEngine.shouldBlockNetworkRequest(set, 'https://site.com/search?q=googlesyndication&ref=doubleclick&tag=popunder&from=/banner_ad', 'https://site.com/')).assertFalse();
+
+      // Pure deterministic matcher: empty ruleset NEVER blocks arbitrary ports or public IPv4 scripts
+      const emptySet = AdBlockRuleEngine.createEmptyRuleSet();
+      expect(AdBlockRuleEngine.shouldBlockNetworkRequest(emptySet, 'https://service.example.org:9443/ui.js', 'https://app.example.com/')).assertFalse();
+      expect(AdBlockRuleEngine.shouldBlockNetworkRequest(emptySet, 'http://203.0.113.10/sdk.js', 'https://app.example.com/')).assertFalse();
+    });
+
+    it('supportsStandardEasyListPopupRulesWildcardsExceptionsAndDomainScopes', 0, () => {
+      const set = AdBlockRuleEngine.createEmptyRuleSet();
+      const nativeLines: string[] = [];
+      const rules = [
+        '||pop-only.example.org^$popup',
+        '||promo.example.net/pop?*$popup',
+        '/popunder*$popup',
+        '/pop?*$popup,domain=video.example.com|~safe.video.example.com',
+        '@@||auth.example.com/popup?$popup',
+        '||tp-pop.example.org^$popup,third-party',
+        '||fp-pop.example.org^$popup,~third-party',
+        '||tp-only.example.org^$third-party',
+        '||script-only.example.org^$script',
+        '@@||allow-on-news.example.org^$domain=news.site',
+        '||first-party-only.example.org^$~third-party',
+        '||skip-redirect.example.org^$redirect=noopjs',
+        '||skip-doc.example.org^$document',
+        '/https?:\\/\\/ads[0-9]+\\.example\\.org\\//',
+        '/\\/pop[0-9]+\\.js$/'
+      ].join('\n');
+      const stats = AdBlockRuleEngine.parseRulesInto(rules, set, nativeLines);
+      expect(stats.networkCount).assertEqual(11);
+
+      // $popup rules MUST NOT enter blockedDomains or nativeLines (no whole-site/subresource breakage)
+      expect(set.popupBlockedDomains.has('pop-only.example.org')).assertTrue();
+      expect(set.blockedDomains.has('pop-only.example.org')).assertFalse();
+      expect(nativeLines.some((l: string) => l.indexOf('pop-only.example.org') >= 0)).assertFalse();
+      expect(AdBlockRuleEngine.shouldBlockNetworkRequest(set, 'https://pop-only.example.org/app.js', 'https://site.com/')).assertFalse();
+      expect(AdBlockRuleEngine.shouldBlockPopupByRules(set, 'https://pop-only.example.org/promo', 'https://site.com/')).assertTrue();
+
+      // Domain + path wildcard $popup rule
+      expect(AdBlockRuleEngine.shouldBlockPopupByRules(set, 'https://promo.example.net/pop?zone=1', 'https://site.com/')).assertTrue();
+      expect(AdBlockRuleEngine.shouldBlockPopupByRules(set, 'https://promo.example.net/article', 'https://site.com/')).assertFalse();
+
+      // Generic path $popup rule blocks popups without hurting normal articles/subresources
+      expect(AdBlockRuleEngine.shouldBlockPopupByRules(set, 'https://any.example.org/js/popunder.html', 'https://site.com/')).assertTrue();
+      expect(AdBlockRuleEngine.shouldBlockNetworkRequest(set, 'https://blog.example.org/popunder-study.png', 'https://blog.example.org/')).assertFalse();
+
+      // Domain-scoped $popup rule with ~exclusion
+      expect(AdBlockRuleEngine.shouldBlockPopupByRules(set, 'https://video.example.com/pop?id=9', 'https://video.example.com/watch/1')).assertTrue();
+      expect(AdBlockRuleEngine.shouldBlockPopupByRules(set, 'https://safe.video.example.com/pop?id=9', 'https://safe.video.example.com/watch/1')).assertFalse();
+      expect(AdBlockRuleEngine.shouldBlockPopupByRules(set, 'https://other.example.com/pop?id=9', 'https://other.example.com/')).assertFalse();
+
+      // OAuth / legitimate /popup? URLs are NEVER hardcoded-blocked; @@...$popup exceptions override
+      expect(AdBlockRuleEngine.shouldBlockPopupByRules(set, 'https://auth.example.com/oauth/popup?client_id=1', 'https://app.example.com/')).assertFalse();
+      expect(AdBlockRuleEngine.shouldBlockPopupByRules(set, 'https://auth.example.com/popup?state=xyz', 'https://app.example.com/')).assertFalse();
+
+      // $popup,third-party and $popup,~third-party
+      expect(AdBlockRuleEngine.shouldBlockPopupByRules(set, 'https://tp-pop.example.org/go', 'https://other.site/')).assertTrue();
+      expect(AdBlockRuleEngine.shouldBlockPopupByRules(set, 'https://tp-pop.example.org/go', 'https://www.tp-pop.example.org/')).assertFalse();
+      expect(AdBlockRuleEngine.shouldBlockPopupByRules(set, 'https://fp-pop.example.org/go', 'https://www.fp-pop.example.org/')).assertTrue();
+      expect(AdBlockRuleEngine.shouldBlockPopupByRules(set, 'https://fp-pop.example.org/go', 'https://other.site/')).assertFalse();
+
+      // $third-party blocks cross-site only, preserves same-site, and passes intact to nativeLines
+      expect(set.thirdPartyBlockedDomains.has('tp-only.example.org')).assertTrue();
+      expect(set.blockedDomains.has('tp-only.example.org')).assertFalse();
+      expect(AdBlockRuleEngine.shouldBlockNetworkRequest(set, 'https://tp-only.example.org/sdk.js', 'https://other.site/')).assertTrue();
+      expect(AdBlockRuleEngine.shouldBlockNetworkRequest(set, 'https://cdn.tp-only.example.org/sdk.js', 'https://www.tp-only.example.org/')).assertFalse();
+      expect(nativeLines.indexOf('||tp-only.example.org^$third-party') >= 0).assertTrue();
+
+      // $script / @@$domain= / $~third-party MUST NOT leak into L2 sets; forwarded intact to C++ nativeLines
+      expect(set.blockedDomains.has('script-only.example.org')).assertFalse();
+      expect(set.exceptionDomains.has('allow-on-news.example.org')).assertFalse();
+      expect(set.blockedDomains.has('first-party-only.example.org')).assertFalse();
+      expect(nativeLines.indexOf('||script-only.example.org^$script') >= 0).assertTrue();
+      expect(nativeLines.indexOf('@@||allow-on-news.example.org^$domain=news.site') >= 0).assertTrue();
+      expect(nativeLines.indexOf('||first-party-only.example.org^$~third-party') >= 0).assertTrue();
+    });
+
+    it('computesRegistrableDomainAndSameSiteWithMultiPartPublicSuffixes', 0, () => {
+      expect(AdBlockRuleEngine.extractRegistrableDomain('m.bilibili.com')).assertEqual('bilibili.com');
+      expect(AdBlockRuleEngine.extractRegistrableDomain('passport.bilibili.com')).assertEqual('bilibili.com');
+      expect(AdBlockRuleEngine.isSameSite('m.bilibili.com', 'passport.bilibili.com')).assertTrue();
+
+      expect(AdBlockRuleEngine.extractRegistrableDomain('a.com.cn')).assertEqual('a.com.cn');
+      expect(AdBlockRuleEngine.extractRegistrableDomain('b.com.cn')).assertEqual('b.com.cn');
+      expect(AdBlockRuleEngine.isSameSite('a.com.cn', 'b.com.cn')).assertFalse();
+      expect(AdBlockRuleEngine.isSameSite('sub.a.co.uk', 'www.a.co.uk')).assertTrue();
+      expect(AdBlockRuleEngine.isSameSite('192.168.1.1', '192.168.1.2')).assertFalse();
+      expect(AdBlockRuleEngine.isSameSite('localhost', 'localhost')).assertTrue();
+    });
+
+    it('compilesCosmeticSelectorsWithDomainScopeExceptionsSanitizationAndNativeSync', 0, () => {
+      const set = AdBlockRuleEngine.createEmptyRuleSet();
+      const nativeLines: string[] = [];
+      const rules = [
+        '##.global-ad',
+        '##body',
+        '##html, body',
+        '##:root',
+        '##> .bad-start',
+        '##.bad-end,',
+        '##.ad/*comment*/',
+        '##.evil{background:url(javascript:alert(1))}',
+        'example.com##.float-mask',
+        'example.com,~sub.example.com##.top-promo',
+        'news.example.com#@#.global-ad',
+        'example.com#?#div:has-text(Ad)'
+      ].join('\n');
+      AdBlockRuleEngine.parseRulesInto(rules, set, nativeLines);
+
+      const onRoot = AdBlockRuleEngine.getCosmeticSelectorsForHost(set, 'https://www.example.com/page');
+      expect(onRoot.indexOf('.global-ad') >= 0).assertTrue();
+      expect(onRoot.indexOf('.float-mask') >= 0).assertTrue();
+      expect(onRoot.indexOf('.top-promo') >= 0).assertTrue();
+      expect(onRoot.indexOf('body') < 0).assertTrue();
+      expect(onRoot.indexOf('html, body') < 0).assertTrue();
+      expect(onRoot.indexOf(':root') < 0).assertTrue();
+      expect(onRoot.indexOf('.ad/*comment*/') < 0).assertTrue();
+
+      // Sanitized standard ## and #@# rules are mirrored to nativeLines for cross-origin iframe coverage
+      expect(nativeLines.indexOf('##.global-ad') >= 0).assertTrue();
+      expect(nativeLines.indexOf('example.com##.float-mask') >= 0).assertTrue();
+      expect(nativeLines.indexOf('news.example.com#@#.global-ad') >= 0).assertTrue();
+      expect(nativeLines.indexOf('##html, body') < 0).assertTrue();
+
+      const onSub = AdBlockRuleEngine.getCosmeticSelectorsForHost(set, 'https://sub.example.com/page');
+      expect(onSub.indexOf('.float-mask') >= 0).assertTrue();
+      expect(onSub.indexOf('.top-promo') < 0).assertTrue();
+
+      const onNews = AdBlockRuleEngine.getCosmeticSelectorsForHost(set, 'https://news.example.com/page');
+      expect(onNews.indexOf('.global-ad') < 0).assertTrue();
+
+      const css = AdBlockRuleEngine.compileSelectorsToCss(onRoot);
+      expect(css).assertContain('.float-mask{display:none!important;');
+      expect(css.indexOf('javascript:') < 0).assertTrue();
+    });
+
+    it('normalizesUserRulesValidatesBridgePopupGuardAndIncognitoIsolation', 0, () => {
+      expect(AdBlockRuleEngine.normalizeUserRule('ads.test.com')).assertEqual('||ads.test.com^');
+      expect(AdBlockRuleEngine.normalizeUserRule('https://example.com/')).assertEqual('||example.com^');
+      expect(AdBlockRuleEngine.normalizeUserRule('https://example.com/ads/pop.js?v=1')).assertEqual('||example.com/ads/pop.js');
+      expect(AdBlockRuleEngine.normalizeUserRule('example.com###notice')).assertEqual('example.com###notice');
+      expect(AdBlockRuleEngine.normalizeUserRule('example.com##body')).assertEqual('');
+      expect(AdBlockRuleEngine.normalizeUserRule('example.com##html, body')).assertEqual('');
+      expect(AdBlockRuleEngine.normalizeUserRule('! comment')).assertEqual('');
+
+      const pickEvt = AdBlocker.parseBridgePayload(JSON.stringify({ type: 'pickRule', host: 'www.demo.org', selector: '#float_box' }));
+      expect(pickEvt !== null && pickEvt.host === 'demo.org' && pickEvt.selector === '#float_box').assertTrue();
+      expect(AdBlocker.parseBridgePayload(JSON.stringify({ type: 'pickRule', host: 'demo.org', selector: 'body' }))).assertEqual(null);
+      const closeEvt = AdBlocker.parseBridgePayload(JSON.stringify({ type: 'pickerClosed' }));
+      expect(closeEvt !== null && closeEvt.type === 'pickerClosed').assertTrue();
+
+      // addCustomRule status semantics (added / duplicate / invalid)
+      const r1 = AdBlocker.addCustomRule('tracker.demo.org');
+      expect(r1.status).assertEqual('added');
+      expect(r1.rule).assertEqual('||tracker.demo.org^');
+      const r2 = AdBlocker.addCustomRule('tracker.demo.org');
+      expect(r2.status).assertEqual('duplicate');
+      const r3 = AdBlocker.addCustomRule('example.com##html, body');
+      expect(r3.status).assertEqual('invalid');
+
+      // Popup guard (relying strictly on Blink UserActivation + EasyList $popup rules + explicit Site Lock)
+      AdBlocker.setEnabled(true);
+      AdBlocker.setPopupGuardEnabled(true);
+      AdBlocker.loadWhitelist([]);
+      AdBlocker.addCustomRule('||doubleclick.net^');
+      AdBlocker.addCustomRule('||popads.net^$popup');
+      expect(AdBlocker.shouldBlockPopup('tab_p', 'https://other.site/a', 'https://news.site/', false)).assertTrue();
+      expect(AdBlocker.shouldBlockPopup('tab_p', 'https://popads.net/go', 'https://news.site/', true)).assertTrue();
+      expect(AdBlocker.shouldBlockPopup('tab_p', 'https://auth.example.com/oauth/popup?id=1', 'https://app.example.com/', true)).assertFalse();
+
+      // Incognito memory-only isolation: never leaks to normal mode, synced into incognito document-start script, clears cleanly
+      expect(AdBlocker.toggleIncognitoWhitelist('https://private.example.com/read')).assertTrue();
+      expect(AdBlocker.isWhitelisted('https://private.example.com/read', true)).assertTrue();
+      expect(AdBlocker.isWhitelisted('https://private.example.com/read', false)).assertFalse();
+      expect(AdBlocker.shouldBlockRequest('https://doubleclick.net/ad.js', 'https://private.example.com/read', false, true)).assertFalse();
+      expect(AdBlocker.shouldBlockRequest('https://doubleclick.net/ad.js', 'https://private.example.com/read', false, false)).assertTrue();
+      const normalScripts = AdBlocker.getDocumentStartScripts(false);
+      const incScripts = AdBlocker.getDocumentStartScripts(true);
+      expect(incScripts[0].script.indexOf('private.example.com') >= 0).assertTrue();
+      expect(normalScripts[0].script.indexOf('private.example.com') < 0).assertTrue();
+
+      const incRule = AdBlocker.addIncognitoCustomRule('||incognito-only.ads.test^');
+      expect(incRule.status).assertEqual('added');
+      expect(AdBlocker.getCustomRules().indexOf('||incognito-only.ads.test^') < 0).assertTrue();
+      expect(AdBlocker.shouldBlockRequest('https://incognito-only.ads.test/x.js', 'https://news.site/', false, true)).assertTrue();
+      expect(AdBlocker.shouldBlockRequest('https://incognito-only.ads.test/x.js', 'https://news.site/', false, false)).assertFalse();
+
+      AdBlocker.clearIncognitoSession();
+      expect(AdBlocker.isWhitelisted('https://private.example.com/read', true)).assertFalse();
+      expect(AdBlocker.shouldBlockRequest('https://incognito-only.ads.test/x.js', 'https://news.site/', false, true)).assertFalse();
+    });
+
+    it('enforcesExplicitSiteLockWhilePreservingMainstreamNavigationsAndOAuthPopups', 0, () => {
+      AdBlocker.setEnabled(true);
+      AdBlocker.setPopupGuardEnabled(true);
+      AdBlocker.resetTabCount('tab_m');
+
+      // 1. Main-frame navigation without Site Lock NEVER blocks OAuth/SSO multi-hop or async payment jumps
+      expect(AdBlocker.evaluateMainFrameRedirect('tab_m', 'https://auth.example.org/authorize').blocked).assertFalse();
+      expect(AdBlocker.evaluateMainFrameRedirect('tab_m', 'https://pay.example.net/checkout').blocked).assertFalse();
+
+      // 2. Explicit user-enabled per-tab Site Lock blocks cross-site jumps & popups while preserving same-site
+      expect(AdBlocker.toggleTabSiteLock('tab_m', 'https://m.video.example.com/p/1')).assertEqual('example.com');
+      const lockMain = AdBlocker.evaluateMainFrameRedirect('tab_m', 'https://external.org/out');
+      expect(lockMain.blocked && lockMain.reason === 'site_lock').assertTrue();
+      const lockPop = AdBlocker.evaluatePopup('tab_m', 'https://external.org/out', 'https://m.video.example.com/p/1', true, false);
+      expect(lockPop.blocked && lockPop.reason === 'site_lock').assertTrue();
+      expect(AdBlocker.evaluateMainFrameRedirect('tab_m', 'https://video.example.com/p/2').blocked).assertFalse();
+
+      // 3. Temporary one-time allowance works cleanly under Site Lock
+      AdBlocker.allowSiteTemporarily('tab_m', 'https://external.org/out');
+      expect(AdBlocker.evaluateMainFrameRedirect('tab_m', 'https://external.org/out').blocked).assertFalse();
+
+      AdBlocker.unlockTabSite('tab_m');
+      expect(AdBlocker.isTabSiteLocked('tab_m')).assertFalse();
+      expect(AdBlocker.evaluateMainFrameRedirect('tab_m', 'https://another-external.org/page').blocked).assertFalse();
     });
   });
 }

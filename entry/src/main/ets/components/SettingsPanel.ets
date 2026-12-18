@@ -152,11 +152,13 @@ export struct SettingsPanel {
   @StorageProp('windowSafeInsets') windowSafeInsets: WindowSafeInsets = createDefaultWindowSafeInsets();
   @Prop @Watch('syncProvides') palette: BrowserPalette; @Prop @Watch('syncProvides') settings: BrowserSettings = createDefaultSettings();
   @Prop detectedHand: GripHand = 'right'; @Prop gripSource: GripDetectionSource = 'default'; @Prop @Watch('syncProvides') layout: LayoutMetrics = createDefaultLayoutMetrics();
+  @Prop adBlockRuleCount: number = 0;
   @Provide('spPalette') spPalette: BrowserPalette = this.palette;
   @Provide('spSettings') spSettings: BrowserSettings = createDefaultSettings();
   @Provide('spUaWidth') spUaWidth: string = '48.6%';
   @State customUaDraft: string = '';
   onUpdateSettings: (next: BrowserSettings) => void = () => {}; onOpenPerformanceCenter: () => void = () => {};
+  onOpenAdBlockRules: () => void = () => {};
   onOpenPrivacyPolicy: () => void = () => {}; onCopyUserAgent: (ua: string) => void = () => {}; onRequestClearCache: () => void = () => {};
 
   aboutToAppear(): void { this.syncProvides(); this.customUaDraft = this.settings.customUserAgent; }
@@ -275,7 +277,13 @@ export struct SettingsPanel {
         SettingsCard({ palette: this.palette }) {
           this.ActionRow($r('app.media.ic_speed'), '内核性能与省电中心', '查看实时防护统计、活跃/休眠标签与估算节省内存', 'accent', true, () => this.onOpenPerformanceCenter())
           this.CardDivider()
-          SettingsSwitchRow({ palette: this.palette, icon: $r('app.media.ic_shield'), title: '网页净化与追踪防护', sub: '在本地网络层过滤常见追踪脚本，降低流量与 CPU 负载', isOn: this.settings.adBlockEnabled, onToggle: (v: boolean) => this.patch((d: BrowserSettings) => { d.adBlockEnabled = v; }) })
+          SettingsSwitchRow({ palette: this.palette, icon: $r('app.media.ic_shield'), title: '网页净化与广告拦截', sub: 'EasyList 原生内核过滤、网页元素隐藏与广告弹窗拦截', isOn: this.settings.adBlockEnabled, onToggle: (v: boolean) => this.patch((d: BrowserSettings) => { d.adBlockEnabled = v; }) })
+          if (this.settings.adBlockEnabled) {
+            this.CardDivider()
+            this.ActionRow($r('app.media.ic_shield'), '广告拦截规则与高级防护', `已生效 ${this.adBlockRuleCount} 条规则 · 自定义规则、订阅与白名单`, 'accent', true, () => this.onOpenAdBlockRules())
+          }
+          this.CardDivider()
+          SettingsSwitchRow({ palette: this.palette, icon: $r('app.media.ic_video'), title: '网页媒体嗅探', sub: '开启后自动识别网页视频与流媒体，直链一键下载、流媒体极简播放；关闭时零注入零开销', isOn: this.settings.mediaSnifferEnabled, onToggle: (v: boolean) => this.patch((d: BrowserSettings) => { d.mediaSnifferEnabled = v; }) })
           this.CardDivider()
           SettingsSwitchRow({ palette: this.palette, icon: $r('app.media.ic_lock'), title: '阻止网页强制唤起第三方 App', sub: '拦截非 HTTP/HTTPS 私有跳转协议', isOn: this.settings.blockAppSchemes, onToggle: (v: boolean) => this.patch((d: BrowserSettings) => { d.blockAppSchemes = v; }) })
           this.CardDivider()

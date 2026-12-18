@@ -81,6 +81,7 @@ export interface BrowserSettings {
   maxLiveTabs: number;
   desktopModeDefault: boolean;
   adBlockEnabled: boolean;
+  adBlockBlockPopups: boolean;
   blockAppSchemes: boolean;
   userAgentPreset: UserAgentPresetId;
   customUserAgent: string;
@@ -89,6 +90,7 @@ export interface BrowserSettings {
   textZoom: number;
   forceWebDark: boolean;
   noImageMode: boolean;
+  mediaSnifferEnabled: boolean;
 }
 
 export interface PersistedTabSnapshot {
@@ -114,6 +116,7 @@ export function createDefaultSettings(): BrowserSettings {
     maxLiveTabs: 4,
     desktopModeDefault: false,
     adBlockEnabled: true,
+    adBlockBlockPopups: true,
     blockAppSchemes: true,
     userAgentPreset: UserAgentPresetId.CHROME_MOBILE,
     customUserAgent: '',
@@ -121,7 +124,8 @@ export function createDefaultSettings(): BrowserSettings {
     smartAdaptiveLayout: true,
     textZoom: 100,
     forceWebDark: true,
-    noImageMode: false
+    noImageMode: false,
+    mediaSnifferEnabled: false
   };
 }
 
@@ -137,6 +141,7 @@ export function cloneSettings(s: BrowserSettings): BrowserSettings {
     maxLiveTabs: s.maxLiveTabs,
     desktopModeDefault: s.desktopModeDefault,
     adBlockEnabled: s.adBlockEnabled,
+    adBlockBlockPopups: s.adBlockBlockPopups,
     blockAppSchemes: s.blockAppSchemes,
     userAgentPreset: s.userAgentPreset,
     customUserAgent: s.customUserAgent,
@@ -144,13 +149,23 @@ export function cloneSettings(s: BrowserSettings): BrowserSettings {
     smartAdaptiveLayout: s.smartAdaptiveLayout,
     textZoom: s.textZoom,
     forceWebDark: s.forceWebDark,
-    noImageMode: s.noImageMode
+    noImageMode: s.noImageMode,
+    mediaSnifferEnabled: s.mediaSnifferEnabled
   };
 }
 
 export interface BookmarkItem { id: string; title: string; url: string; createdAt: number; folder?: string; }
 export interface HistoryItem { id: string; title: string; url: string; visitedAt: number; }
 export interface OfflinePageItem { id: string; title: string; url: string; filePath: string; }
+export interface AdBlockSubscription {
+  id: string;
+  name: string;
+  url: string;
+  enabled: boolean;
+  ruleCount: number;
+  updatedAt: number;
+  lastError: string;
+}
 export interface RecentlyClosedTab { id: string; title: string; url: string; isDesktopMode: boolean; closedAt: number; }
 export interface OmniboxSuggestion { kind: 'url' | 'search' | 'bookmark' | 'history'; title: string; subtitle: string; targetUrl: string; }
 

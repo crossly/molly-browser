@@ -3,8 +3,8 @@ import { AdBlocker } from './AdBlocker';
 export class ResourceAccelerator {
   private static createEmptyBlockedResponse(): WebResourceResponse {
     const response = new WebResourceResponse();
-    response.setResponseCode(204);
-    response.setReasonMessage('No Content');
+    response.setResponseCode(403);
+    response.setReasonMessage('Blocked');
     response.setResponseMimeType('text/plain');
     response.setResponseEncoding('utf-8');
     response.setResponseData('');
@@ -15,7 +15,8 @@ export class ResourceAccelerator {
   public static handleInterceptRequest(
     request: WebResourceRequest,
     tabId: string,
-    pageUrl: string
+    pageUrl: string,
+    isIncognito: boolean = false
   ): WebResourceResponse | null {
     if (!AdBlocker.isEnabled()) { return null; }
     let requestUrl = '';
@@ -25,7 +26,7 @@ export class ResourceAccelerator {
     } catch (_err) {
       return null;
     }
-    if (requestUrl.length >= 8 && AdBlocker.shouldBlockRequest(requestUrl, pageUrl, false)) {
+    if (requestUrl.length >= 8 && AdBlocker.shouldBlockRequest(requestUrl, pageUrl, false, isIncognito)) {
       AdBlocker.recordBlocked(tabId);
       return ResourceAccelerator.createEmptyBlockedResponse();
     }

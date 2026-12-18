@@ -37,7 +37,11 @@ struct DownloadItemCard {
     if (it.state === 'downloading') { return `${size}${it.speedBytesPerSec > 0 ? ` · ${formatSpeed(it.speedBytesPerSec)}` : ''}${it.totalBytes > 0 ? ` · ${it.percent}%` : ''}`; }
     if (it.state === 'paused') { return `已暂停 · ${size}`; }
     if (it.state === 'completed') { return `已完成 · ${formatBytes(it.totalBytes > 0 ? it.totalBytes : it.receivedBytes)} · ${formatShortDateTime(it.createdAt)}`; }
-    return it.state === 'failed' ? (it.receivedBytes > 0 ? `下载失败 · 已接收 ${formatBytes(it.receivedBytes)}` : '下载失败 · 点击重试') : '已取消';
+    if (it.state === 'failed') {
+      if (it.failReason && it.failReason.length > 0) { return it.failReason; }
+      return it.receivedBytes > 0 ? `下载失败 · 已接收 ${formatBytes(it.receivedBytes)}` : '下载失败 · 点击重试';
+    }
+    return '已取消';
   }
   private statusColor(): string {
     return this.item.state === 'completed' ? this.palette.success : (this.item.state === 'failed' ? this.palette.danger : (this.item.state === 'downloading' ? this.palette.accent : this.palette.textSecondary));
@@ -65,7 +69,7 @@ struct DownloadItemCard {
               .animation({ duration: MOTION_STANDARD, curve: Curve.FastOutSlowIn })
           }.width('100%').height(4).borderRadius(2).backgroundColor(this.palette.chipBg).margin({ top: 2, bottom: 2 })
         }
-        Text(this.statusSummary()).fontSize(12).fontColor(this.statusColor()).maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
+        Text(this.statusSummary()).fontSize(12).fontColor(this.statusColor()).maxLines(this.item.state === 'failed' ? 2 : 1).textOverflow({ overflow: TextOverflow.Ellipsis })
       }.alignItems(HorizontalAlign.Start).layoutWeight(1)
 
       Row({ space: 4 }) {

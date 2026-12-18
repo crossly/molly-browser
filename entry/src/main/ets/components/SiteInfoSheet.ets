@@ -52,7 +52,10 @@ export struct SiteInfoSheet {
   @Prop currentUrl: string = '';
   @Prop pageTitle: string = '';
   @Prop blockedCount: number = 0;
+  @Prop adBlockEnabled: boolean = true;
   @Prop isSiteWhitelisted: boolean = false;
+  @Prop isSiteLocked: boolean = false;
+  @Prop lockedSiteName: string = '';
   @Prop isReaderModeActive: boolean = false;
   @Prop isDesktopMode: boolean = false;
   @Prop isMuted: boolean = false;
@@ -65,6 +68,9 @@ export struct SiteInfoSheet {
   onDismiss: () => void = () => {};
   onRegisterBack: (handler: (() => boolean) | undefined) => void = () => {};
   onToggleSiteWhitelist: () => void = () => {};
+  onToggleSiteLock: () => void = () => {};
+  onStartElementPicker: () => void = () => {};
+  onOpenAdBlockRules: () => void = () => {};
   onToggleReaderMode: () => void = () => {};
   onToggleDesktopMode: () => void = () => {};
   onToggleMute: () => void = () => {};
@@ -89,8 +95,9 @@ export struct SiteInfoSheet {
   }
 
   private getShieldSub(): string {
+    if (!this.adBlockEnabled) { return '全局广告拦截已关闭 · 点右侧规则管理可开启'; }
     if (this.isSiteWhitelisted) { return '已将此站点加入白名单 · 暂停防护'; }
-    return this.blockedCount > 0 ? `本页已过滤 ${this.blockedCount} 个追踪脚本请求` : '已开启防护 · 本地过滤追踪脚本';
+    return this.blockedCount > 0 ? `本页已过滤 ${this.blockedCount} 次广告与干扰` : '网页净化防护运行中 · 本地过滤广告与追踪';
   }
 
   @Builder
@@ -155,15 +162,15 @@ export struct SiteInfoSheet {
           Row({ space: 12 }) {
             Stack({ alignContent: Alignment.Center }) {
               Image($r('app.media.ic_shield')).width(18).height(18)
-                .fillColor(this.isSiteWhitelisted ? this.palette.textSecondary : this.palette.accent)
+                .fillColor((!this.adBlockEnabled || this.isSiteWhitelisted) ? this.palette.textSecondary : this.palette.accent)
             }.width(36).height(36).borderRadius(18)
-              .backgroundColor(this.isSiteWhitelisted ? this.palette.chipBg : this.palette.accentSoftBg)
+              .backgroundColor((!this.adBlockEnabled || this.isSiteWhitelisted) ? this.palette.chipBg : this.palette.accentSoftBg)
               .animation({ duration: MOTION_MICRO, curve: Curve.FastOutSlowIn })
 
             Column({ space: 2 }) {
               Row({ space: 6 }) {
-                Text('网页净化与追踪防护').fontSize(14).fontWeight(FontWeight.Medium).fontColor(this.palette.textPrimary)
-                if (!this.isSiteWhitelisted && this.blockedCount > 0) {
+                Text('网页净化与广告拦截').fontSize(14).fontWeight(FontWeight.Medium).fontColor(this.palette.textPrimary)
+                if (this.adBlockEnabled && !this.isSiteWhitelisted && this.blockedCount > 0) {
                   Text(`${this.blockedCount}`).fontSize(11).fontWeight(FontWeight.Bold).fontColor(this.palette.accent)
                     .padding({ left: 6, right: 6, top: 1, bottom: 1 }).borderRadius(9).backgroundColor(this.palette.accentSoftBg)
                 }
@@ -171,9 +178,43 @@ export struct SiteInfoSheet {
               Text(this.getShieldSub()).fontSize(12).fontColor(this.palette.textSecondary).maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
             }.alignItems(HorizontalAlign.Start).layoutWeight(1)
 
-            Toggle({ type: ToggleType.Switch, isOn: !this.isSiteWhitelisted }).selectedColor(this.palette.accent)
-              .onChange((enabled: boolean) => { if (!enabled !== this.isSiteWhitelisted) { this.onToggleSiteWhitelist(); } })
+            if (this.adBlockEnabled) {
+              Toggle({ type: ToggleType.Switch, isOn: !this.isSiteWhitelisted }).selectedColor(this.palette.accent)
+                .onChange((enabled: boolean) => { if (!enabled !== this.isSiteWhitelisted) { this.onToggleSiteWhitelist(); } })
+            } else {
+              Text('规则管理').fontSize(12).fontWeight(FontWeight.Medium).fontColor(this.palette.accent)
+                .padding({ left: 12, right: 12, top: 6, bottom: 6 }).borderRadius(14).backgroundColor(this.palette.accentSoftBg)
+                .onClick(() => { this.onDismiss(); this.onOpenAdBlockRules(); })
+            }
           }.width('100%').padding({ left: 16, right: 14, top: 12, bottom: 12 }).alignItems(VerticalAlign.Center)
+
+          if (this.adBlockEnabled && !this.isSiteWhitelisted) {
+            Row({ space: 8 }) {
+              Button('隐藏页面元素', { type: ButtonType.Capsule, stateEffect: true })
+                .height(30).fontSize(12).fontWeight(FontWeight.Medium).fontColor(this.palette.accent)
+                .backgroundColor(this.palette.accentSoftBg).padding({ left: 12, right: 12 })
+                .onClick(() => { this.onDismiss(); this.onStartElementPicker(); })
+              Button('规则管理', { type: ButtonType.Capsule, stateEffect: true })
+                .height(30).fontSize(12).fontWeight(FontWeight.Medium).fontColor(this.palette.textPrimary)
+                .backgroundColor(this.palette.chipBg).padding({ left: 12, right: 12 })
+                .onClick(() => { this.onDismiss(); this.onOpenAdBlockRules(); })
+            }.width('100%').padding({ left: 64, right: 14, top: 0, bottom: 12 })
+          }
+
+          if (this.adBlockEnabled) {
+            this.RowDivider()
+            SiteTogglePillRow({
+              palette: this.palette,
+              icon: $r('app.media.ic_lock'),
+              title: '锁定当前站点（禁止跳出）',
+              sub: this.isSiteLocked
+                ? `已锁定在 ${this.lockedSiteName || this.getHost()}，拦截一切跨站跳转与弹窗`
+                : '站内选集/翻页完全正常，彻底阻止广告带离当前网站',
+              pill: this.isSiteLocked ? '已锁定' : '开启',
+              active: this.isSiteLocked,
+              onTap: () => this.onToggleSiteLock()
+            })
+          }
 
           this.RowDivider()
           SiteTogglePillRow({
