@@ -149,6 +149,8 @@ export function cloneSettings(s: BrowserSettings): BrowserSettings {
 
 export interface BookmarkItem { id: string; title: string; url: string; createdAt: number; }
 export interface HistoryItem { id: string; title: string; url: string; visitedAt: number; }
+export interface OfflinePageItem { id: string; title: string; url: string; filePath: string; savedAt: number; }
+export interface RecentlyClosedTab { id: string; title: string; url: string; isDesktopMode: boolean; closedAt: number; }
 export interface OmniboxSuggestion { kind: 'url' | 'search' | 'bookmark' | 'history'; title: string; subtitle: string; targetUrl: string; }
 
 export class BrowserTab {

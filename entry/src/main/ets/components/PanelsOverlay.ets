@@ -1,11 +1,11 @@
-import { BookmarkItem, BrowserSettings, createDefaultSettings, HistoryItem } from '../model/BrowserTypes';
+import { BookmarkItem, BrowserSettings, createDefaultSettings, HistoryItem, OfflinePageItem } from '../model/BrowserTypes';
 import { createDefaultLayoutMetrics, LayoutMetrics } from '../model/LayoutMetrics';
 import { BrowserPalette } from '../theme/BrowserTheme';
 import { UrlHelper } from '../engine/UrlHelper';
 import { SettingsPanel } from './SettingsPanel';
 import { GripDetectionSource, GripHand, ScreenFormFactor } from '../services/GripAwarenessService';
 
-export enum ActivePanelType { NONE = 'none', BOOKMARKS = 'bookmarks', HISTORY = 'history', SETTINGS = 'settings' }
+export enum ActivePanelType { NONE = 'none', BOOKMARKS = 'bookmarks', HISTORY = 'history', OFFLINE = 'offline', SETTINGS = 'settings' }
 
 @Component
 export struct PanelsOverlay {
@@ -15,6 +15,7 @@ export struct PanelsOverlay {
   @Prop bottomAvoidHeight: number = 16;
   @Prop bookmarks: BookmarkItem[] = [];
   @Prop history: HistoryItem[] = [];
+  @Prop offlinePages: OfflinePageItem[] = [];
   @Prop settings: BrowserSettings = createDefaultSettings();
   @Prop detectedHand: GripHand = 'right';
   @Prop gripSource: GripDetectionSource = 'default';
@@ -23,12 +24,18 @@ export struct PanelsOverlay {
 
   @State filterText: string = '';
   @State confirmAction: string = '';
+  @State editingBookmarkId: string = '';
+  @State editTitleDraft: string = '';
+  @State editUrlDraft: string = '';
 
   onDismiss: () => void = () => {};
   onOpenUrl: (url: string) => void = () => {};
+  onEditBookmark: (id: string, title: string, url: string) => void = () => {};
   onDeleteBookmark: (id: string) => void = () => {};
   onDeleteHistoryItem: (id: string) => void = () => {};
   onClearHistory: () => void = () => {};
+  onOpenOfflinePage: (item: OfflinePageItem) => void = () => {};
+  onDeleteOfflinePage: (id: string) => void = () => {};
   onClearCacheAndCookies: () => void = () => {};
   onCopyUserAgent: (ua: string) => void = () => {};
   onOpenPerformanceCenter: () => void = () => {};
@@ -36,7 +43,15 @@ export struct PanelsOverlay {
   onUpdateSettings: (next: BrowserSettings) => void = () => {};
 
   private title(): string {
-    return this.panelType === ActivePanelType.BOOKMARKS ? '书签' : (this.panelType === ActivePanelType.HISTORY ? '历史记录' : 'Molly 设置');
+    if (this.panelType === ActivePanelType.BOOKMARKS) { return '书签'; }
+    if (this.panelType === ActivePanelType.HISTORY) { return '历史记录'; }
+    if (this.panelType === ActivePanelType.OFFLINE) { return '离线网页'; }
+    return 'Molly 设置';
+  }
+
+  private filteredOffline(): OfflinePageItem[] {
+    const q = this.filterText.trim().toLowerCase();
+    return q.length === 0 ? this.offlinePages : this.offlinePages.filter((i: OfflinePageItem) => i.title.toLowerCase().includes(q) || i.url.toLowerCase().includes(q));
   }
 
   private filteredBookmarks(): BookmarkItem[] {
@@ -118,8 +133,53 @@ export struct PanelsOverlay {
             else {
               List() {
                 ForEach(this.filteredBookmarks(), (item: BookmarkItem) => {
-                  ListItem() { this.UrlListRow(item.title, item.url, true, () => this.onDeleteBookmark(item.id)) }
-                }, (i: BookmarkItem) => i.id)
+                  ListItem() {
+                    Row({ space: 10 }) {
+                      Stack({ alignContent: Alignment.Center }) {
+                        Text(UrlHelper.getMonogram(item.title, item.url)).fontSize(14).fontWeight(FontWeight.Bold).fontColor('#FFFFFF')
+                      }.width(36).height(36).borderRadius(18).backgroundColor(UrlHelper.getAccentForHost(item.url))
+                      Column({ space: 2 }) {
+                        Text(item.title.length > 0 ? item.title : UrlHelper.formatDisplayHost(item.url))
+                          .fontSize(15).fontColor(this.palette.textPrimary).maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
+                        Text(item.url).fontSize(12).fontColor(this.palette.textSecondary).maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
+                      }.alignItems(HorizontalAlign.Start).layoutWeight(1)
+                      Button('编辑').height(28).fontSize(11.5).fontColor(this.palette.accent)
+                        .backgroundColor(this.palette.accentSoftBg).borderRadius(14).padding({ left: 10, right: 10 })
+                        .onClick(() => { this.editingBookmarkId = item.id; this.editTitleDraft = item.title; this.editUrlDraft = item.url; })
+                      Button({ type: ButtonType.Circle, stateEffect: true }) {
+                        Image($r('app.media.ic_close')).width(16).height(16).fillColor(this.palette.textSecondary)
+                      }.width(32).height(32).backgroundColor(Color.Transparent).onClick(() => this.onDeleteBookmark(item.id))
+                    }.width('100%').padding({ left: 16, right: 10, top: 12, bottom: 12 }).onClick(() => { this.onDismiss(); this.onOpenUrl(item.url); })
+                  }
+                }, (i: BookmarkItem) => `${i.id}_${i.title}_${i.url}`)
+              }.layoutWeight(1).width('100%').padding({ bottom: this.bottomAvoidHeight + 16 })
+                .divider({ strokeWidth: 0.5, color: this.palette.divider, startMargin: 64, endMargin: 16 })
+            }
+          }.layoutWeight(1).width('100%')
+        } else if (this.panelType === ActivePanelType.OFFLINE) {
+          Column() {
+            this.SearchBox('搜索离线网页...')
+            if (this.filteredOffline().length === 0) { this.EmptyBlock($r('app.media.ic_download'), '暂无离线网页（可在菜单中保存当前网页）') }
+            else {
+              List() {
+                ForEach(this.filteredOffline(), (item: OfflinePageItem) => {
+                  ListItem() {
+                    Row({ space: 12 }) {
+                      Stack({ alignContent: Alignment.Center }) {
+                        Image($r('app.media.ic_reader')).width(18).height(18).fillColor(this.palette.accent)
+                      }.width(36).height(36).borderRadius(18).backgroundColor(this.palette.accentSoftBg)
+                      Column({ space: 2 }) {
+                        Text(item.title.length > 0 ? item.title : UrlHelper.formatDisplayHost(item.url))
+                          .fontSize(15).fontColor(this.palette.textPrimary).maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
+                        Text(`离线归档 · ${UrlHelper.formatDisplayHost(item.url) || item.url}`)
+                          .fontSize(12).fontColor(this.palette.textSecondary).maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
+                      }.alignItems(HorizontalAlign.Start).layoutWeight(1)
+                      Button({ type: ButtonType.Circle, stateEffect: true }) {
+                        Image($r('app.media.ic_close')).width(16).height(16).fillColor(this.palette.textSecondary)
+                      }.width(32).height(32).backgroundColor(Color.Transparent).onClick(() => this.onDeleteOfflinePage(item.id))
+                    }.width('100%').padding({ left: 16, right: 12, top: 12, bottom: 12 }).onClick(() => { this.onDismiss(); this.onOpenOfflinePage(item); })
+                  }
+                }, (i: OfflinePageItem) => i.id)
               }.layoutWeight(1).width('100%').padding({ bottom: this.bottomAvoidHeight + 16 })
                 .divider({ strokeWidth: 0.5, color: this.palette.divider, startMargin: 64, endMargin: 16 })
             }
@@ -149,6 +209,38 @@ export struct PanelsOverlay {
           })
         }
       }.width('100%').height('100%')
+
+      if (this.editingBookmarkId.length > 0) {
+        Column() {
+          Column({ space: 12 }) {
+            Text('编辑书签').fontSize(17).fontWeight(FontWeight.Medium).fontColor(this.palette.textPrimary)
+            TextInput({ text: this.editTitleDraft, placeholder: '书签名称' })
+              .fontSize(14).fontColor(this.palette.textPrimary).placeholderColor(this.palette.textSecondary)
+              .backgroundColor(this.palette.omniboxBg).borderRadius(12).height(42).padding({ left: 12, right: 12 })
+              .onChange((v: string) => { this.editTitleDraft = v; })
+            TextInput({ text: this.editUrlDraft, placeholder: '网址' })
+              .fontSize(14).fontColor(this.palette.textPrimary).placeholderColor(this.palette.textSecondary)
+              .backgroundColor(this.palette.omniboxBg).borderRadius(12).height(42).padding({ left: 12, right: 12 })
+              .onChange((v: string) => { this.editUrlDraft = v; })
+            Row({ space: 10 }) {
+              Blank()
+              Button('取消').height(36).fontSize(14).fontColor(this.palette.textSecondary).backgroundColor(Color.Transparent)
+                .onClick(() => { this.editingBookmarkId = ''; })
+              Button('保存').height(36).fontSize(14).fontColor('#FFFFFF').backgroundColor(this.palette.accent).borderRadius(18).padding({ left: 18, right: 18 })
+                .enabled(this.editUrlDraft.trim().length > 0)
+                .onClick(() => {
+                  const id = this.editingBookmarkId;
+                  const t = this.editTitleDraft.trim();
+                  const u = this.editUrlDraft.trim();
+                  this.editingBookmarkId = '';
+                  this.onEditBookmark(id, t.length > 0 ? t : u, u);
+                })
+            }.width('100%')
+          }.width('86%').constraintSize({ maxWidth: 360 }).padding(20).borderRadius(20).backgroundColor(this.palette.surfaceElevated)
+            .shadow({ radius: 24, color: this.palette.shadowColor, offsetX: 0, offsetY: 8 }).onClick(() => {})
+        }.width('100%').height('100%').justifyContent(FlexAlign.Center).alignItems(HorizontalAlign.Center)
+          .backgroundColor(this.palette.scrim).onClick(() => { this.editingBookmarkId = ''; })
+      }
 
       if (this.confirmAction.length > 0) {
         Column() {

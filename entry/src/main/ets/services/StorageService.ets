@@ -6,6 +6,7 @@ import {
   createDefaultSettings,
   FabPositionMode,
   HistoryItem,
+  OfflinePageItem,
   PersistedSession,
   RenderModeSetting,
   SearchEngineId,
@@ -21,6 +22,7 @@ const K_HIS = 'history_v1';
 const K_WL = 'adblock_whitelist_v1';
 const K_PRIVACY = 'privacy_accepted_v1';
 const K_SESSION = 'session_tabs_v1';
+const K_OFFLINE = 'offline_pages_v1';
 
 const VALID_ENGINES: SearchEngineId[] = [
   SearchEngineId.BAIDU, SearchEngineId.BING, SearchEngineId.SOGOU, SearchEngineId.SO360, SearchEngineId.QUARK,
@@ -154,5 +156,14 @@ export class StorageService {
 
   public static saveSession(session: PersistedSession): void {
     StorageService.writeDebounced(K_SESSION, JSON.stringify(session));
+  }
+
+  public static loadOfflinePages(): OfflinePageItem[] {
+    const list = StorageService.readJson<OfflinePageItem[]>(K_OFFLINE);
+    return Array.isArray(list) ? list : [];
+  }
+
+  public static saveOfflinePages(items: OfflinePageItem[]): void {
+    StorageService.writeDebounced(K_OFFLINE, JSON.stringify(items.slice(0, 60)));
   }
 }

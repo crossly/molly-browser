@@ -1,5 +1,5 @@
 import { image } from '@kit.ImageKit';
-import { BrowserTab, FabPositionMode } from '../model/BrowserTypes';
+import { BrowserTab, FabPositionMode, RecentlyClosedTab } from '../model/BrowserTypes';
 import { buildGridColumnsTemplate, createDefaultLayoutMetrics, LayoutMetrics } from '../model/LayoutMetrics';
 import { BrowserPalette } from '../theme/BrowserTheme';
 import { UrlHelper } from '../engine/UrlHelper';
@@ -214,6 +214,7 @@ export struct TabSwitcherOverlay {
   @Prop topAvoidHeight: number = 36;
   @Prop bottomAvoidHeight: number = 16;
   @Prop tabs: BrowserTab[] = [];
+  @Prop recentlyClosedTabs: RecentlyClosedTab[] = [];
   @Prop activeTabId: string = '';
   @Prop showingIncognito: boolean = false;
   @Prop fabPositionMode: FabPositionMode = FabPositionMode.AUTO_GRIP;
@@ -226,6 +227,7 @@ export struct TabSwitcherOverlay {
 
   @State confirmCloseAll: boolean = false;
   @State showSearch: boolean = false;
+  @State showRecentlyClosed: boolean = false;
   @State searchText: string = '';
 
   onSelectTab: (tabId: string) => void = () => {};
@@ -234,6 +236,8 @@ export struct TabSwitcherOverlay {
   onCloseAllInGroup: (incognito: boolean) => void = () => {};
   onSwitchGroup: (incognito: boolean) => void = () => {};
   onChangeFabMode: (mode: FabPositionMode) => void = () => {};
+  onRestoreClosedTab: (item: RecentlyClosedTab) => void = () => {};
+  onClearRecentlyClosed: () => void = () => {};
   onDismiss: () => void = () => {};
 
   private getEffectiveHand(): GripHand {
@@ -330,6 +334,19 @@ export struct TabSwitcherOverlay {
             }.padding({ left: 8, right: 9, top: 3, bottom: 3 }).borderRadius(10).backgroundColor(this.palette.chipBg).onClick(() => this.cycleFabMode())
           }.alignItems(HorizontalAlign.Start).layoutWeight(1)
 
+          if (!this.showingIncognito && this.recentlyClosedTabs.length > 0) {
+            Button({ type: ButtonType.Normal, stateEffect: true }) {
+              Row({ space: 4 }) {
+                Image($r('app.media.ic_history')).width(14).height(14)
+                  .fillColor(this.showRecentlyClosed ? this.palette.accent : this.palette.textSecondary)
+                Text(`最近 ${this.recentlyClosedTabs.length}`).fontSize(12)
+                  .fontColor(this.showRecentlyClosed ? this.palette.accent : this.palette.textSecondary)
+              }.padding({ left: 9, right: 10 })
+            }.height(34).borderRadius(17)
+              .backgroundColor(this.showRecentlyClosed ? this.palette.accentSoftBg : this.palette.chipBg)
+              .onClick(() => { this.showRecentlyClosed = !this.showRecentlyClosed; })
+          }
+
           if (this.getGroupCount(this.showingIncognito) >= 2 && this.getGroupCount(this.showingIncognito) < 4) {
             Button({ type: ButtonType.Circle, stateEffect: true }) {
               Image($r('app.media.ic_search')).width(17).height(17)
@@ -365,6 +382,35 @@ export struct TabSwitcherOverlay {
         }
 
         Divider().strokeWidth(0.5).color(this.palette.divider)
+
+        if (this.showRecentlyClosed && !this.showingIncognito && this.recentlyClosedTabs.length > 0) {
+          Column({ space: 6 }) {
+            Row() {
+              Text('最近关闭的标签页（点击一键恢复）').fontSize(12).fontWeight(FontWeight.Medium).fontColor(this.palette.textSecondary).layoutWeight(1)
+              Text('清空').fontSize(12).fontColor(this.palette.danger)
+                .onClick(() => { this.showRecentlyClosed = false; this.onClearRecentlyClosed(); })
+            }.width('100%').padding({ left: 16, right: 16, top: 8 })
+            Scroll() {
+              Row({ space: 8 }) {
+                ForEach(this.recentlyClosedTabs, (item: RecentlyClosedTab) => {
+                  Row({ space: 6 }) {
+                    Image($r('app.media.ic_history')).width(13).height(13).fillColor(this.palette.accent)
+                    Text(item.title.length > 0 ? item.title : UrlHelper.formatDisplayHost(item.url))
+                      .fontSize(12).fontColor(this.palette.textPrimary).maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
+                      .constraintSize({ maxWidth: 136 })
+                  }
+                  .padding({ left: 10, right: 12, top: 7, bottom: 7 }).borderRadius(16)
+                  .backgroundColor(this.palette.cardBg).border({ width: 0.6, color: this.palette.divider })
+                  .onClick(() => {
+                    if (this.recentlyClosedTabs.length <= 1) { this.showRecentlyClosed = false; }
+                    this.onRestoreClosedTab(item);
+                  })
+                }, (item: RecentlyClosedTab) => `${item.id}_${item.closedAt}`)
+              }.padding({ left: 14, right: 14, bottom: 10 })
+            }.scrollable(ScrollDirection.Horizontal).scrollBar(BarState.Off).width('100%')
+          }.width('100%').backgroundColor(this.palette.surfaceElevated)
+            .border({ width: { bottom: 0.5 }, color: this.palette.divider })
+        }
 
         if (this.getGroupCount(this.showingIncognito) === 0) {
           Column({ space: 14 }) {

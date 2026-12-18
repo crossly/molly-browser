@@ -14,6 +14,8 @@ export struct OverflowMenu {
   @Prop isReaderMode: boolean = false;
   @Prop sleepingTabCount: number = 0;
   @Prop activeDownloadCount: number = 0;
+  @Prop offlineCount: number = 0;
+  @Prop isTranslated: boolean = false;
   @Prop totalBlockedCount: number = 0;
   @Prop anchorLeft: boolean = false;
   @Prop layout: LayoutMetrics = createDefaultLayoutMetrics();
@@ -29,6 +31,9 @@ export struct OverflowMenu {
   onOpenBookmarks: () => void = () => {};
   onOpenHistory: () => void = () => {};
   onOpenDownloads: () => void = () => {};
+  onOpenOfflinePages: () => void = () => {};
+  onSaveOfflinePage: () => void = () => {};
+  onTranslatePage: () => void = () => {};
   onOpenFindInPage: () => void = () => {};
   onCopyUrl: () => void = () => {};
   onSharePage: () => void = () => {};
@@ -96,10 +101,15 @@ export struct OverflowMenu {
           this.MenuRow($r('app.media.ic_download'), '下载内容',
             this.activeDownloadCount > 0 ? `${this.activeDownloadCount} 个任务下载中` : '',
             this.activeDownloadCount > 0, () => this.onOpenDownloads())
+          this.MenuRow($r('app.media.ic_reader'), '离线网页',
+            this.offlineCount > 0 ? `已保存 ${this.offlineCount} 篇可无网阅读` : '',
+            false, () => this.onOpenOfflinePages())
 
           if (!this.isNewTab) {
             Divider().strokeWidth(0.5).color(this.palette.divider)
             this.MenuRow($r('app.media.ic_reader'), this.isReaderMode ? '退出阅读模式' : '进入阅读模式', '提取正文，去除杂乱排版', this.isReaderMode, () => this.onToggleReaderMode())
+            this.MenuRow($r('app.media.ic_globe'), this.isTranslated ? '查看原网页' : '翻译此页', this.isTranslated ? '还原当前网页原文' : '一键整页翻译为简体中文', this.isTranslated, () => this.onTranslatePage())
+            this.MenuRow($r('app.media.ic_download'), '保存离线网页', '归档本页内容，无网也能随时打开', false, () => this.onSaveOfflinePage())
             this.MenuRow($r('app.media.ic_find'), '在页面中查找', '', false, () => this.onOpenFindInPage())
             this.MenuRow($r('app.media.ic_share'), '分享当前网页', '调起鸿蒙系统分享面板', false, () => this.onSharePage())
             this.MenuRow($r('app.media.ic_copy'), '复制当前网址', '', false, () => this.onCopyUrl())

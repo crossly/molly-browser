@@ -3,6 +3,12 @@
 版本编码规范：`versionCode = MAJOR * 1_000_000 + MINOR * 10_000 + PATCH * 100 + BUILD`  
 后续迭代可通过 `node scripts/bump-version.mjs [build|patch|minor|major]` 自动同步更新 `AppScope/app.json5` 与 `AppVersion.ets`。
 
+## v1.3.0 · Build 1 (`versionCode: 1030001`)
+- **最近关闭的标签页（最多 12 条）**：标签页管理头部按需展示「最近 N」恢复栏，支持一键找回任意历史误关的普通标签（无痕绝不记录）。
+- **离线网页保存与无网阅读（ArkWeb `storeWebArchive`）**：菜单一键归档当前完整网页（含图片与排版）至沙盒离线库，并在面板中新增「离线网页」视图支持搜索、无网打开与清理。
+- **一键整页翻译**：浏览外文网页时，菜单一键整页翻译为简体中文或还原原网页；默认 UA 同步升级为 `Molly/1.3.0`。
+- **网页权限透明弹窗（`onPermissionRequest`）+ 书签在线编辑**：网站申请权限时弹出清晰的域名授权确认框（拒绝 / 仅本次允许）；书签页新增编辑弹窗支持随时修改标题与网址。
+
 ## v1.2.0 · Build 1 (`versionCode: 1020001`)
 - **鸿蒙系统原生分享（ShareKit）**：在菜单与地址栏快捷栏支持一键调起系统分享面板，直接将网页标题与链接分享至微信、备忘录等应用；默认 UA 同步升级为 `Molly/1.2.0`。
 - **网页智能深色适配（Force Dark）**：设置页「搜索与外观」新增开关，联动 ArkWeb `forceDarkAccess` 智能优化未适配暗黑主题的网页。

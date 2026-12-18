@@ -20,6 +20,11 @@ export interface TabHistoryEntry {
   step: number;
 }
 
+export interface WebPermissionDialogData {
+  origin: string;
+  resourceDesc: string;
+}
+
 @Component
 struct ContextActionRow {
   @Prop palette: BrowserPalette;
@@ -300,6 +305,51 @@ export struct TabQuickActionSheet {
       .shadow({ radius: 28, color: this.palette.shadowColor, offsetX: 0, offsetY: -6 })
       .transition(TransitionEffect.OPACITY.animation({ duration: 150, curve: Curve.FastOutSlowIn })
         .combine(TransitionEffect.translate({ y: 40 }).animation({ duration: 190, curve: Curve.FastOutSlowIn })))
+    }
+    .width('100%').height('100%')
+    .expandSafeArea([SafeAreaType.SYSTEM], [SafeAreaEdge.TOP, SafeAreaEdge.BOTTOM])
+  }
+}
+
+@Component
+export struct WebPermissionOverlay {
+  @Prop palette: BrowserPalette;
+  @Prop data: WebPermissionDialogData = { origin: '', resourceDesc: '网页权限' };
+
+  onAllow: () => void = () => {};
+  onDeny: () => void = () => {};
+
+  build() {
+    Stack({ alignContent: Alignment.Center }) {
+      Column().width('100%').height('100%').backgroundColor(this.palette.scrim).onClick(() => this.onDeny())
+
+      Column({ space: 14 }) {
+        Row({ space: 10 }) {
+          Stack({ alignContent: Alignment.Center }) {
+            Image($r('app.media.ic_shield')).width(18).height(18).fillColor(this.palette.accent)
+          }.width(36).height(36).borderRadius(18).backgroundColor(this.palette.accentSoftBg)
+          Column({ space: 2 }) {
+            Text('网站权限请求').fontSize(16).fontWeight(FontWeight.Bold).fontColor(this.palette.textPrimary)
+            Text(UrlHelper.formatDisplayHost(this.data.origin) || this.data.origin || '当前网页')
+              .fontSize(12).fontColor(this.palette.textSecondary).maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
+          }.alignItems(HorizontalAlign.Start).layoutWeight(1)
+        }.width('100%')
+
+        Text(`此网站请求使用：${this.data.resourceDesc}。仅在信任该网站时允许。`)
+          .fontSize(14).lineHeight(21).fontColor(this.palette.textSecondary).width('100%')
+
+        Row({ space: 10 }) {
+          Button('拒绝').height(40).layoutWeight(1).fontSize(14).fontColor(this.palette.textSecondary)
+            .backgroundColor(this.palette.chipBg).borderRadius(20).onClick(() => this.onDeny())
+          Button('仅本次允许').height(40).layoutWeight(1).fontSize(14).fontWeight(FontWeight.Medium).fontColor('#FFFFFF')
+            .backgroundColor(this.palette.accent).borderRadius(20).onClick(() => this.onAllow())
+        }.width('100%')
+      }
+      .width('86%').constraintSize({ maxWidth: 380 }).padding(20).borderRadius(22)
+      .backgroundColor(this.palette.surfaceElevated).border({ width: 0.6, color: this.palette.divider })
+      .shadow({ radius: 28, color: this.palette.shadowColor, offsetX: 0, offsetY: 8 })
+      .transition(TransitionEffect.OPACITY.animation({ duration: 150, curve: Curve.FastOutSlowIn })
+        .combine(TransitionEffect.scale({ x: 0.94, y: 0.94 }).animation({ duration: 170, curve: Curve.FastOutSlowIn })))
     }
     .width('100%').height('100%')
     .expandSafeArea([SafeAreaType.SYSTEM], [SafeAreaEdge.TOP, SafeAreaEdge.BOTTOM])

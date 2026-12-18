@@ -7,7 +7,8 @@ import { common } from '@kit.AbilityKit';
 import { picker } from '@kit.CoreFileKit';
 import {
   BookmarkItem, BrowserSettings, BrowserTab, cloneSettings, createDefaultSettings, DEFAULT_SHORTCUTS,
-  FabPositionMode, getSearchEngineOption, HistoryItem, PersistedTabSnapshot, QuickShortcut, ToolbarPosition
+  FabPositionMode, getSearchEngineOption, HistoryItem, OfflinePageItem, PersistedTabSnapshot, QuickShortcut,
+  RecentlyClosedTab, ToolbarPosition
 } from '../model/BrowserTypes';
 import { createDefaultLayoutMetrics, LayoutMetrics, resolveLayoutMetrics } from '../model/LayoutMetrics';
 import { BrowserPalette, resolvePalette } from '../theme/BrowserTheme';
@@ -22,6 +23,7 @@ import { PerformanceMonitor, PerformanceSnapshot } from '../engine/PerformanceMo
 import { StorageService } from '../services/StorageService';
 import { ShortcutService } from '../services/ShortcutService';
 import { ShareService } from '../services/ShareService';
+import { OfflineArchiveService } from '../services/OfflineArchiveService';
 import { DownloadManager, DownloadRecord } from '../services/DownloadManager';
 import { GripAwarenessService, GripDetectionSource, GripHand, GripState, ScreenFormFactor } from '../services/GripAwarenessService';
 import { ChromeToolbar } from '../components/ChromeToolbar';
@@ -38,7 +40,7 @@ import { PullToRefreshIndicator } from '../components/PullToRefreshIndicator';
 import { PrivacyDialog } from '../components/PrivacyDialog';
 import {
   TabHistoryEntry, TabHistorySheet, TabQuickActionSheet, WebContextMenuData, WebContextMenuSheet,
-  WebJsDialogData, WebJsDialogOverlay
+  WebJsDialogData, WebJsDialogOverlay, WebPermissionDialogData, WebPermissionOverlay
 } from '../components/WebContextMenu';
 
 interface ClosedTabUndo {
@@ -103,12 +105,16 @@ struct Index {
   @State tabHistoryTitle: string = '返回历史';
   @State tabHistoryEntries: TabHistoryEntry[] = [];
   @State showTabQuickActions: boolean = false;
+  @State showPermissionDialog: boolean = false;
+  @State permissionDialogData: WebPermissionDialogData = { origin: '', resourceDesc: '' };
   @State undoTabTitle: string = '';
 
   @State findActiveOrdinal: number = 0;
   @State findTotalMatches: number = 0;
   @State bookmarks: BookmarkItem[] = [];
   @State history: HistoryItem[] = [];
+  @State offlinePages: OfflinePageItem[] = [];
+  @State recentlyClosedTabs: RecentlyClosedTab[] = [];
   @State shortcuts: QuickShortcut[] = DEFAULT_SHORTCUTS;
   @State downloads: DownloadRecord[] = [];
   @State activeDownloadCount: number = 0;
@@ -127,6 +133,7 @@ struct Index {
   private fullScreenHandler: FullScreenExitHandler | null = null;
   private contextMenuResult: WebContextMenuResult | null = null;
   private jsDialogResult: JsResult | null = null;
+  private pendingPermReq: PermissionRequest | null = null;
   private lastClosedTab: ClosedTabUndo | null = null;
   private undoTimerId: number = -1;
   private downloadManager: DownloadManager = new DownloadManager();
@@ -158,6 +165,7 @@ struct Index {
     this.clearTimers();
     this.dismissContextMenu();
     this.resolveJsDialog(false, '');
+    this.resolvePermissionRequest(false);
     this.persistSession();
     for (let i = 0; i < this.tabs.length; i++) { this.releaseTabBitmaps(this.tabs[i]); }
     StorageService.flushNow();
@@ -175,6 +183,7 @@ struct Index {
   onBackPress(): boolean {
     if (!this.privacyAccepted) { return true; }
     if (this.showJsDialog) { this.resolveJsDialog(false, ''); return true; }
+    if (this.showPermissionDialog) { this.resolvePermissionRequest(false); return true; }
     if (this.showContextMenu) { this.dismissContextMenu(); return true; }
     if (this.showTabHistorySheet) { this.showTabHistorySheet = false; return true; }
     if (this.showTabQuickActions) { this.showTabQuickActions = false; return true; }
@@ -281,6 +290,83 @@ struct Index {
     this.captureTabPreview(this.activeTab());
     this.tabSwitcherIncognito = this.activeIsIncognito;
     this.showTabSwitcher = true;
+  }
+
+  private openPermissionRequest(req: PermissionRequest | undefined): void {
+    if (!req) { return; }
+    if (this.pendingPermReq !== null) {
+      try { this.pendingPermReq.deny(); } catch (_e) {}
+      this.pendingPermReq = null;
+    }
+    this.pendingPermReq = req;
+    const origin = req.getOrigin ? (req.getOrigin() || this.activeUrl) : this.activeUrl;
+    const res = req.getAccessibleResource ? req.getAccessibleResource() : [];
+    this.permissionDialogData = { origin: origin, resourceDesc: OfflineArchiveService.describeWebResources(res) };
+    this.showPermissionDialog = true;
+  }
+
+  private resolvePermissionRequest(allow: boolean): void {
+    const req = this.pendingPermReq;
+    this.pendingPermReq = null;
+    this.showPermissionDialog = false;
+    if (req === null) { return; }
+    try {
+      if (allow) { req.grant(req.getAccessibleResource()); } else { req.deny(); }
+    } catch (_e) {}
+  }
+
+  private offlineDir(): string {
+    try {
+      const ctx = this.getUIContext().getHostContext() as common.UIAbilityContext | undefined;
+      if (ctx?.filesDir) { return `${ctx.filesDir}/offline`; }
+    } catch (_e) {}
+    return '/data/storage/el2/base/haps/entry/files/offline';
+  }
+
+  private saveCurrentPageOffline(): void {
+    const a = this.activeTab();
+    if (a === null || a.isNewTab || !a.isControllerAttached || !a.url.startsWith('http')) {
+      this.toast('当前页面暂不支持离线归档');
+      return;
+    }
+    this.toast('正在保存离线网页...');
+    OfflineArchiveService.savePage(a.controller, this.offlineDir(), a.title, a.url).then((item: OfflinePageItem | null) => {
+      if (item === null) { this.toast('离线网页保存失败'); return; }
+      this.offlinePages = [item, ...this.offlinePages.filter((x: OfflinePageItem) => x.url !== item.url)].slice(0, 60);
+      StorageService.saveOfflinePages(this.offlinePages);
+      this.toast('已保存到离线网页，无网也能随时阅读');
+    });
+  }
+
+  private translateCurrentPage(): void {
+    if (this.activeIsNewTab || !this.activeUrl.startsWith('http')) { return; }
+    const wasTranslated = OfflineArchiveService.isTranslatedUrl(this.activeUrl);
+    const nextUrl = OfflineArchiveService.buildTranslateToggleUrl(this.activeUrl);
+    if (nextUrl.length > 0) {
+      this.navigate(nextUrl);
+      this.toast(wasTranslated ? '正在返回原网页...' : '正在整页翻译为简体中文...');
+    }
+  }
+
+  private pushRecentlyClosed(t: BrowserTab): void {
+    if (t.isIncognito || t.isNewTab || !t.url.startsWith('http')) { return; }
+    const entry: RecentlyClosedTab = {
+      id: `rc_${Date.now()}_${Math.floor(Math.random() * 999)}`,
+      title: t.title || UrlHelper.formatDisplayHost(t.url),
+      url: t.url,
+      isDesktopMode: t.isDesktopMode,
+      closedAt: Date.now()
+    };
+    this.recentlyClosedTabs = [entry, ...this.recentlyClosedTabs.filter((x: RecentlyClosedTab) => x.url !== entry.url)].slice(0, 12);
+  }
+
+  private restoreRecentlyClosed(item: RecentlyClosedTab): void {
+    this.recentlyClosedTabs = this.recentlyClosedTabs.filter((x: RecentlyClosedTab) => x.id !== item.id);
+    const id = `tab_${Date.now()}_${this.tabSeq++}`;
+    const restored = new BrowserTab(id, item.url, false, item.isDesktopMode);
+    restored.title = item.title;
+    this.tabs = [...this.tabs, restored];
+    this.activateTab(id);
   }
 
   private dismissContextMenu(): void {
@@ -446,6 +532,7 @@ struct Index {
     this.settings = StorageService.loadSettings();
     this.bookmarks = StorageService.loadBookmarks();
     this.history = StorageService.loadHistory();
+    this.offlinePages = StorageService.loadOfflinePages();
     this.shortcuts = ShortcutService.loadShortcuts();
     UserAgentManager.setGlobalPreset(this.settings.userAgentPreset, this.settings.customUserAgent);
     AdBlocker.setEnabled(this.settings.adBlockEnabled);
@@ -632,6 +719,7 @@ struct Index {
     const closed = closedIdx >= 0 ? this.tabs[closedIdx] : undefined;
     if (closed) {
       if (!closed.isIncognito && !closed.isNewTab && closed.url.length > 0) {
+        this.pushRecentlyClosed(closed);
         this.lastClosedTab = {
           url: closed.url,
           title: closed.title || UrlHelper.formatDisplayHost(closed.url),
@@ -657,7 +745,10 @@ struct Index {
   private closeGroup(incognito: boolean): void {
     const keep: BrowserTab[] = [];
     for (let i = 0; i < this.tabs.length; i++) {
-      if (this.tabs[i].isIncognito === incognito) { this.disposeTab(this.tabs[i]); } else { keep.push(this.tabs[i]); }
+      if (this.tabs[i].isIncognito === incognito) {
+        if (!incognito) { this.pushRecentlyClosed(this.tabs[i]); }
+        this.disposeTab(this.tabs[i]);
+      } else { keep.push(this.tabs[i]); }
     }
     if (incognito) { KernelOptimizer.clearIncognitoSession(); }
     this.tabs = keep;
@@ -898,7 +989,7 @@ struct Index {
               .backgroundColor(this.palette.pageBg)
               .expandSafeArea([SafeAreaType.SYSTEM], this.isStaticTopBar() ? [SafeAreaEdge.BOTTOM] : [SafeAreaEdge.TOP, SafeAreaEdge.BOTTOM])
               .visibility(tab.id === this.activeTabId ? Visibility.Visible : Visibility.Hidden)
-            .javaScriptAccess(true).domStorageAccess(true)
+            .javaScriptAccess(true).domStorageAccess(true).fileAccess(true)
             .imageAccess(!this.settings.noImageMode).onlineImageAccess(!this.settings.noImageMode)
             .zoomAccess(true).overviewModeAccess(true).mixedMode(MixedMode.None)
             .textZoomRatio(this.settings.textZoom)
@@ -1017,6 +1108,9 @@ struct Index {
             .onShowFileSelector((e) => {
               if (!e) { return false; }
               return this.openFileSelector(e.fileSelector, e.result);
+            })
+            .onPermissionRequest((e) => {
+              if (e?.request) { this.openPermissionRequest(e.request); }
             })
             .onSslErrorEventReceive((e) => {
               if (e?.handler) { e.handler.handleCancel(); }
@@ -1242,7 +1336,8 @@ struct Index {
           palette: this.palette, toolbarPosition: this.settings.toolbarPosition, topAvoidHeight: this.topAvoidHeight, bottomAvoidHeight: this.bottomAvoidHeight,
           isNewTab: this.activeIsNewTab, isBookmarked: !this.activeIsNewTab && this.bookmarks.some((b: BookmarkItem) => b.url === this.activeUrl),
           isDesktopMode: this.activeIsDesktopMode, isReaderMode: this.activeIsReaderMode, sleepingTabCount: this.sleepingTabCount,
-          activeDownloadCount: this.activeDownloadCount, totalBlockedCount: this.totalBlockedRequests,
+          activeDownloadCount: this.activeDownloadCount, offlineCount: this.offlinePages.length,
+          isTranslated: OfflineArchiveService.isTranslatedUrl(this.activeUrl), totalBlockedCount: this.totalBlockedRequests,
           anchorLeft: this.settings.smartAdaptiveLayout && this.effectiveHand() === 'left', layout: this.layout,
           onDismiss: () => { this.showOverflowMenu = false; },
           onNewTab: () => this.createTab('', false, true),
@@ -1261,6 +1356,9 @@ struct Index {
           onOpenBookmarks: () => { this.activePanel = ActivePanelType.BOOKMARKS; },
           onOpenHistory: () => { this.activePanel = ActivePanelType.HISTORY; },
           onOpenDownloads: () => { this.showDownloads = true; },
+          onOpenOfflinePages: () => { this.activePanel = ActivePanelType.OFFLINE; },
+          onSaveOfflinePage: () => this.saveCurrentPageOffline(),
+          onTranslatePage: () => this.translateCurrentPage(),
           onOpenFindInPage: () => { this.showFindBar = true; },
           onCopyUrl: () => this.copyText(this.activeUrl),
           onSharePage: () => this.sharePage(this.activeTitle, this.activeUrl),
@@ -1286,7 +1384,7 @@ struct Index {
       if (this.showTabSwitcher) {
         TabSwitcherOverlay({
           palette: this.palette, topAvoidHeight: this.topAvoidHeight, bottomAvoidHeight: this.bottomAvoidHeight,
-          tabs: this.tabs, activeTabId: this.activeTabId, showingIncognito: this.tabSwitcherIncognito,
+          tabs: this.tabs, recentlyClosedTabs: this.recentlyClosedTabs, activeTabId: this.activeTabId, showingIncognito: this.tabSwitcherIncognito,
           fabPositionMode: this.settings.fabPositionMode, detectedHand: this.detectedHand, detectionSource: this.gripSource,
           formFactor: this.screenFormFactor, isFoldExpanded: this.isFoldExpanded, layout: this.layout, uiRevision: this.uiRevision,
           onSelectTab: (id: string) => this.activateTab(id),
@@ -1298,6 +1396,8 @@ struct Index {
             const n = cloneSettings(this.settings); n.fabPositionMode = m; this.updateSettings(n);
             this.toast(`新建按钮位置：${m === FabPositionMode.AUTO_GRIP ? '智能握持自适应' : (m === FabPositionMode.LEFT ? '固定左下角' : '固定右下角')}`);
           },
+          onRestoreClosedTab: (item: RecentlyClosedTab) => this.restoreRecentlyClosed(item),
+          onClearRecentlyClosed: () => { this.recentlyClosedTabs = []; this.toast('已清空最近关闭记录'); },
           onDismiss: () => { this.showTabSwitcher = false; }
         })
       }
@@ -1319,13 +1419,32 @@ struct Index {
       if (this.activePanel !== ActivePanelType.NONE) {
         PanelsOverlay({
           palette: this.palette, panelType: this.activePanel, topAvoidHeight: this.topAvoidHeight, bottomAvoidHeight: this.bottomAvoidHeight,
-          bookmarks: this.bookmarks, history: this.history, settings: this.settings,
+          bookmarks: this.bookmarks, history: this.history, offlinePages: this.offlinePages, settings: this.settings,
           detectedHand: this.detectedHand, gripSource: this.gripSource, formFactor: this.screenFormFactor, layout: this.layout,
           onDismiss: () => { this.activePanel = ActivePanelType.NONE; },
           onOpenUrl: (u: string) => this.navigate(u),
+          onEditBookmark: (id: string, title: string, url: string) => {
+            const resolved = UrlHelper.resolveInput(url, this.settings.searchEngine);
+            const nextList: BookmarkItem[] = [];
+            for (let i = 0; i < this.bookmarks.length; i++) {
+              const b = this.bookmarks[i];
+              nextList.push(b.id === id ? { id: b.id, title: title, url: resolved.length > 0 ? resolved : url, createdAt: b.createdAt } : b);
+            }
+            this.bookmarks = nextList;
+            StorageService.saveBookmarks(this.bookmarks);
+            this.toast('书签已更新');
+          },
           onDeleteBookmark: (id: string) => { this.bookmarks = this.bookmarks.filter((b: BookmarkItem) => b.id !== id); StorageService.saveBookmarks(this.bookmarks); },
           onDeleteHistoryItem: (id: string) => { this.history = this.history.filter((h: HistoryItem) => h.id !== id); StorageService.saveHistory(this.history); },
           onClearHistory: () => { this.history = []; StorageService.saveHistory([]); this.toast('已清空历史记录'); },
+          onOpenOfflinePage: (item: OfflinePageItem) => { this.createTab(`file://${item.filePath}`, false, true); },
+          onDeleteOfflinePage: (id: string) => {
+            const target = this.offlinePages.find((o: OfflinePageItem) => o.id === id);
+            if (target) { OfflineArchiveService.deleteArchiveFile(target.filePath); }
+            this.offlinePages = this.offlinePages.filter((o: OfflinePageItem) => o.id !== id);
+            StorageService.saveOfflinePages(this.offlinePages);
+            this.toast('已删除离线网页');
+          },
           onClearCacheAndCookies: () => { KernelOptimizer.clearBrowsingCache(this.tabs, true); this.toast('已清除浏览缓存与 Cookie'); },
           onCopyUserAgent: (ua: string) => this.copyText(ua),
           onOpenPerformanceCenter: () => { this.showPerformanceSheet = true; },
@@ -1416,6 +1535,15 @@ struct Index {
           onNewIncognitoTab: () => this.createTab('', true, true),
           onCloseCurrentTab: () => { if (this.activeTabId.length > 0) { this.closeTab(this.activeTabId); } },
           onDismiss: () => { this.showTabQuickActions = false; }
+        })
+      }
+
+      // 17.5 Web Permission Request Dialog (Transparent Grant / Deny)
+      if (this.showPermissionDialog) {
+        WebPermissionOverlay({
+          palette: this.palette, data: this.permissionDialogData,
+          onAllow: () => this.resolvePermissionRequest(true),
+          onDeny: () => this.resolvePermissionRequest(false)
         })
       }
 
