@@ -736,7 +736,7 @@ struct Index {
   private isStaticTopBar(): boolean { return !this.isFullScreenVideo && this.settings.toolbarPosition === ToolbarPosition.TOP && !this.settings.autoHideToolbar; }
   private webTranslateY(): number {
     return (!this.isFullScreenVideo && !this.activeIsNewTab && this.settings.toolbarPosition === ToolbarPosition.TOP && this.settings.autoHideToolbar && this.isToolbarVisible)
-      ? (this.topAvoidHeight + this.layout.toolbarHeight) : 0;
+      ? this.layout.toolbarHeight : 0;
   }
   private perfSnapshot(): PerformanceSnapshot {
     const _r = this.uiRevision;
@@ -752,7 +752,7 @@ struct Index {
           ForEach(this.mountedWebTabs, (tab: BrowserTab) => {
             Web({ src: tab.url, controller: tab.controller, incognitoMode: tab.isIncognito })
               .id(`molly_web_${tab.id}`).width('100%').height('100%').backgroundColor(this.palette.pageBg)
-              .expandSafeArea([SafeAreaType.SYSTEM], this.isStaticTopBar() ? [SafeAreaEdge.BOTTOM] : [SafeAreaEdge.TOP, SafeAreaEdge.BOTTOM])
+              .expandSafeArea([SafeAreaType.SYSTEM], this.isFullScreenVideo ? [SafeAreaEdge.TOP, SafeAreaEdge.BOTTOM] : [SafeAreaEdge.BOTTOM])
               .visibility(tab.id === this.activeTabId ? Visibility.Visible : Visibility.Hidden)
               .javaScriptAccess(true).domStorageAccess(true).fileAccess(true)
               .imageAccess(!this.settings.noImageMode).onlineImageAccess(!this.settings.noImageMode)
@@ -862,7 +862,7 @@ struct Index {
               })
           }, (tab: BrowserTab) => tab.id)
         }.width('100%').height('100%').backgroundColor(this.palette.pageBg)
-          .expandSafeArea([SafeAreaType.SYSTEM], this.isStaticTopBar() ? [SafeAreaEdge.BOTTOM] : [SafeAreaEdge.TOP, SafeAreaEdge.BOTTOM])
+          .expandSafeArea([SafeAreaType.SYSTEM], this.isFullScreenVideo ? [SafeAreaEdge.TOP, SafeAreaEdge.BOTTOM] : [SafeAreaEdge.BOTTOM])
           .translate({ y: this.webTranslateY() }).animation({ duration: MOTION_SHEET, curve: Curve.FastOutSlowIn })
 
         if (this.activeIsNewTab) {
