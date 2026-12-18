@@ -6,8 +6,10 @@ export interface ToolbarGestureResult { action: ToolbarGestureAction; dragOffset
 
 export const TOOLBAR_MAX_DRAG_OFFSET_VP: number = 72;
 export const HORIZONTAL_TAB_SWITCH_THRESHOLD_VP: number = 56;
-export const VERTICAL_SWITCHER_THRESHOLD_VP: number = 48;
-export const GESTURE_AXIS_LOCK_THRESHOLD_VP: number = 10;
+export const VERTICAL_SWITCHER_THRESHOLD_VP: number = 40;
+export const GESTURE_AXIS_LOCK_THRESHOLD_VP: number = 8;
+const VERTICAL_FLICK_MIN_OFFSET_VP: number = 20;
+const VERTICAL_FLICK_MIN_VELOCITY: number = 420;
 
 const HORIZONTAL_LOCK_BIAS: number = 1.15;
 const RUBBER_BAND_LINEAR_KNEE_RATIO: number = 0.35;
@@ -84,10 +86,20 @@ export class GestureController {
       ? applyRubberBand(this.rawOffsetY, this.isPullingTowardSwitcher(this.rawOffsetY) ? GestureController.MAX_OFFSET_VP : OPPOSITE_VERTICAL_MAX_OFFSET_VP) : 0;
     return { action: 'none', dragOffsetX: this.dragOffsetX, dragOffsetY: this.dragOffsetY };
   }
-  public onPanEnd(offsetX?: number, offsetY?: number, toolbarPosition?: ToolbarPosition): ToolbarGestureResult {
+  public onPanEnd(offsetX?: number, offsetY?: number, toolbarPosition?: ToolbarPosition, velocityY?: number): ToolbarGestureResult {
     if (toolbarPosition !== undefined) { this.toolbarPosition = toolbarPosition; }
     if (offsetX !== undefined && offsetY !== undefined) { this.onPanUpdate(offsetX, offsetY, this.toolbarPosition); }
-    const action = this.evaluateAction(); this.reset();
+    let action = this.evaluateAction();
+    if (action === 'none' && this.axisLock === 'vertical' && velocityY !== undefined && Number.isFinite(velocityY)) {
+      const toward = this.isPullingTowardSwitcher(this.rawOffsetY);
+      const fastToward = this.toolbarPosition === ToolbarPosition.TOP
+        ? velocityY >= VERTICAL_FLICK_MIN_VELOCITY
+        : velocityY <= -VERTICAL_FLICK_MIN_VELOCITY;
+      if (toward && Math.abs(this.rawOffsetY) >= VERTICAL_FLICK_MIN_OFFSET_VP && fastToward) {
+        action = 'open_tab_switcher';
+      }
+    }
+    this.reset();
     return { action: action, dragOffsetX: 0, dragOffsetY: 0 };
   }
   public getTriggerProgress(): number {

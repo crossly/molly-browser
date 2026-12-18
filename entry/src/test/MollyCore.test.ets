@@ -1,5 +1,6 @@
 import { describe, beforeEach, afterEach, it, expect } from '@ohos/hypium';
-import { BrowserTab, RenderModeSetting, SearchEngineId } from '../main/ets/model/BrowserTypes';
+import { BrowserTab, RenderModeSetting, SearchEngineId, ToolbarPosition } from '../main/ets/model/BrowserTypes';
+import { GestureController } from '../main/ets/engine/GestureController';
 import { UrlHelper } from '../main/ets/engine/UrlHelper';
 import { UserAgentManager } from '../main/ets/engine/UserAgentManager';
 import { AppVersion } from '../main/ets/model/AppVersion';
@@ -196,6 +197,48 @@ export default function mollyCoreTest(): void {
       expect(classifyFormFactor(1138, 711, false)).assertEqual('tablet_wide');
       expect(resolveWidthBreakpoint(1107)).assertEqual('lg');
       expect(resolveLayoutMetrics(1107, 776, 'tablet_wide').tabGridColumns).assertEqual(4);
+    });
+  });
+
+  describe('GestureControllerTest', () => {
+    it('opensTabSwitcherOnTopSwipeDownAndBottomSwipeUp', 0, () => {
+      const topCtrl = new GestureController(ToolbarPosition.TOP);
+      topCtrl.onPanStart(ToolbarPosition.TOP);
+      topCtrl.onPanUpdate(2, 18, ToolbarPosition.TOP);
+      expect(topCtrl.getAxisLock()).assertEqual('vertical');
+      expect(topCtrl.onPanEnd(3, 44, ToolbarPosition.TOP).action).assertEqual('open_tab_switcher');
+
+      // Brisk downward flick in TOP mode should also open tab switcher
+      topCtrl.onPanStart(ToolbarPosition.TOP);
+      topCtrl.onPanUpdate(0, 24, ToolbarPosition.TOP);
+      expect(topCtrl.onPanEnd(0, 24, ToolbarPosition.TOP, 520).action).assertEqual('open_tab_switcher');
+
+      // Pulling up in TOP mode should NOT open tab switcher
+      topCtrl.onPanStart(ToolbarPosition.TOP);
+      topCtrl.onPanUpdate(0, -50, ToolbarPosition.TOP);
+      expect(topCtrl.onPanEnd(0, -50, ToolbarPosition.TOP).action).assertEqual('none');
+
+      // Pulling up in BOTTOM mode opens tab switcher
+      const bottomCtrl = new GestureController(ToolbarPosition.BOTTOM);
+      bottomCtrl.onPanStart(ToolbarPosition.BOTTOM);
+      bottomCtrl.onPanUpdate(-2, -20, ToolbarPosition.BOTTOM);
+      expect(bottomCtrl.getAxisLock()).assertEqual('vertical');
+      expect(bottomCtrl.onPanEnd(-2, -44, ToolbarPosition.BOTTOM).action).assertEqual('open_tab_switcher');
+
+      // Brisk upward flick in BOTTOM mode opens tab switcher
+      bottomCtrl.onPanStart(ToolbarPosition.BOTTOM);
+      bottomCtrl.onPanUpdate(0, -24, ToolbarPosition.BOTTOM);
+      expect(bottomCtrl.onPanEnd(0, -24, ToolbarPosition.BOTTOM, -520).action).assertEqual('open_tab_switcher');
+
+      // Pulling down in BOTTOM mode should NOT open tab switcher
+      bottomCtrl.onPanStart(ToolbarPosition.BOTTOM);
+      bottomCtrl.onPanUpdate(0, 50, ToolbarPosition.BOTTOM);
+      expect(bottomCtrl.onPanEnd(0, 50, ToolbarPosition.BOTTOM).action).assertEqual('none');
+
+      // Horizontal swipe switches adjacent tabs
+      bottomCtrl.onPanStart(ToolbarPosition.BOTTOM);
+      bottomCtrl.onPanUpdate(62, 4, ToolbarPosition.BOTTOM);
+      expect(bottomCtrl.onPanEnd(62, 4, ToolbarPosition.BOTTOM).action).assertEqual('switch_prev_tab');
     });
   });
 }

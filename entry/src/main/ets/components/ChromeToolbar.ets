@@ -1,3 +1,4 @@
+import { vibrator } from '@kit.SensorServiceKit';
 import { ToolbarPosition } from '../model/BrowserTypes';
 import { createDefaultLayoutMetrics, LayoutMetrics } from '../model/LayoutMetrics';
 import { BrowserPalette } from '../theme/BrowserTheme';
@@ -29,10 +30,16 @@ export struct ChromeToolbar {
   @Prop smartAdaptiveLayout: boolean = true;
   @Prop isFoldExpanded: boolean = false;
   @Prop layout: LayoutMetrics = createDefaultLayoutMetrics();
+
   @State omniboxDragX: number = 0;
   @State toolbarDragY: number = 0;
   @State isDraggingGesture: boolean = false;
+  @State pullSwitcherProgress: number = 0;
+  @State pullSwitcherReady: boolean = false;
+
   private gestureController: GestureController = new GestureController();
+  private hapticFired: boolean = false;
+
   onBack: () => void = () => {};
   onForward: () => void = () => {};
   onBackLongPress: () => void = () => {};
@@ -61,7 +68,97 @@ export struct ChromeToolbar {
     if (!this.isVisible) {
       return this.toolbarPosition === ToolbarPosition.TOP ? -(this.topAvoidHeight + this.layout.toolbarHeight) : this.bottomAvoidHeight + 92;
     }
-    return this.toolbarDragY * 0.45;
+    return this.toolbarDragY * (this.toolbarPosition === ToolbarPosition.TOP ? 0.35 : 0.55);
+  }
+
+  private fireLightHaptic(): void {
+    try { vibrator.startVibration({ type: 'time', duration: 12 }, { id: 0, usage: 'touch' }).catch(() => {}); } catch (_e) {}
+  }
+
+  private handlePanStart(): void {
+    this.isDraggingGesture = true;
+    this.hapticFired = false;
+    this.pullSwitcherProgress = 0;
+    this.pullSwitcherReady = false;
+    this.gestureController.onPanStart(this.toolbarPosition);
+  }
+
+  private handlePanUpdate(event: GestureEvent): void {
+    if (!event) { return; }
+    const res = this.gestureController.onPanUpdate(event.offsetX, event.offsetY, this.toolbarPosition);
+    this.omniboxDragX = res.dragOffsetX;
+    this.toolbarDragY = res.dragOffsetY;
+    const isVertical = this.gestureController.getAxisLock() === 'vertical';
+    const progress = isVertical ? this.gestureController.getTriggerProgress() : 0;
+    this.pullSwitcherProgress = progress;
+    const ready = isVertical && progress >= 1;
+    this.pullSwitcherReady = ready;
+    if (ready && !this.hapticFired) {
+      this.hapticFired = true;
+      this.fireLightHaptic();
+    } else if (!ready && this.hapticFired && progress < 0.78) {
+      this.hapticFired = false;
+    }
+  }
+
+  private handlePanEnd(event: GestureEvent): void {
+    this.isDraggingGesture = false;
+    const res = this.gestureController.onPanEnd(
+      event ? event.offsetX : 0,
+      event ? event.offsetY : 0,
+      this.toolbarPosition,
+      event ? event.velocityY : undefined
+    );
+    const hadHaptic = this.hapticFired;
+    this.omniboxDragX = 0;
+    this.toolbarDragY = 0;
+    this.pullSwitcherProgress = 0;
+    this.pullSwitcherReady = false;
+    this.hapticFired = false;
+    if (res.action === 'switch_prev_tab') { this.onSwipeSwitchTab(-1); }
+    else if (res.action === 'switch_next_tab') { this.onSwipeSwitchTab(1); }
+    else if (res.action === 'open_tab_switcher') {
+      if (!hadHaptic) { this.fireLightHaptic(); }
+      this.onTabSwitcherTap();
+    }
+  }
+
+  private handlePanCancel(): void {
+    this.isDraggingGesture = false;
+    this.gestureController.onPanCancel();
+    this.omniboxDragX = 0;
+    this.toolbarDragY = 0;
+    this.pullSwitcherProgress = 0;
+    this.pullSwitcherReady = false;
+    this.hapticFired = false;
+  }
+
+  @Builder
+  private PullSwitcherHintPill() {
+    if (this.isDraggingGesture && this.pullSwitcherProgress > 0.12) {
+      Row({ space: 6 }) {
+        Image(this.toolbarPosition === ToolbarPosition.TOP ? $r('app.media.ic_chevron_down') : $r('app.media.ic_chevron_up'))
+          .width(14).height(14)
+          .fillColor(this.pullSwitcherReady ? '#FFFFFF' : this.palette.accent)
+        Text(this.pullSwitcherReady
+          ? `松手展开标签页 (${this.tabCount})`
+          : (this.toolbarPosition === ToolbarPosition.TOP ? '继续下滑展开标签页' : '继续上滑展开标签页'))
+          .fontSize(12).fontWeight(FontWeight.Medium)
+          .fontColor(this.pullSwitcherReady ? '#FFFFFF' : this.palette.textPrimary)
+      }
+      .padding({ left: 13, right: 14, top: 6, bottom: 6 }).borderRadius(16)
+      .backgroundColor(this.pullSwitcherReady ? this.palette.accent : this.palette.floatingBarBg)
+      .backgroundBlurStyle(BlurStyle.Thin)
+      .border({ width: 0.7, color: this.pullSwitcherReady ? this.palette.accent : this.palette.floatingBorder })
+      .shadow({ radius: 14, color: this.palette.shadowColor, offsetX: 0, offsetY: 4 })
+      .opacity(Math.min(1, this.pullSwitcherProgress * 1.35))
+      .scale({ x: this.pullSwitcherReady ? 1.03 : 0.96, y: this.pullSwitcherReady ? 1.03 : 0.96 })
+      .margin({
+        top: this.toolbarPosition === ToolbarPosition.TOP ? 8 : 0,
+        bottom: this.toolbarPosition === ToolbarPosition.BOTTOM ? 8 : 0
+      })
+      .animation({ duration: 120, curve: Curve.FastOutSlowIn })
+    }
   }
 
   @Builder
@@ -142,24 +239,6 @@ export struct ChromeToolbar {
     .height(38).layoutWeight(1).borderRadius(19).backgroundColor(this.palette.omniboxBg)
     .alignItems(VerticalAlign.Center).translate({ x: this.omniboxDragX })
     .animation(this.isDraggingGesture ? { duration: 0 } : { duration: 200, curve: Curve.FastOutSlowIn })
-    .gesture(PanGesture({ direction: PanDirection.All, distance: 8 })
-      .onActionStart(() => { this.isDraggingGesture = true; this.gestureController.onPanStart(this.toolbarPosition); })
-      .onActionUpdate((event: GestureEvent) => {
-        if (!event) { return; }
-        const res = this.gestureController.onPanUpdate(event.offsetX, event.offsetY, this.toolbarPosition);
-        this.omniboxDragX = res.dragOffsetX; this.toolbarDragY = res.dragOffsetY;
-      })
-      .onActionEnd((event: GestureEvent) => {
-        this.isDraggingGesture = false;
-        const res = this.gestureController.onPanEnd(event ? event.offsetX : 0, event ? event.offsetY : 0, this.toolbarPosition);
-        this.omniboxDragX = 0; this.toolbarDragY = 0;
-        if (res.action === 'switch_prev_tab') { this.onSwipeSwitchTab(-1); }
-        else if (res.action === 'switch_next_tab') { this.onSwipeSwitchTab(1); }
-        else if (res.action === 'open_tab_switcher') { this.onTabSwitcherTap(); }
-      })
-      .onActionCancel(() => {
-        this.isDraggingGesture = false; this.gestureController.onPanCancel(); this.omniboxDragX = 0; this.toolbarDragY = 0;
-      }))
   }
 
   @Builder
@@ -194,18 +273,32 @@ export struct ChromeToolbar {
   build() {
     if (this.toolbarPosition === ToolbarPosition.TOP) {
       Column() {
-        Stack({ alignContent: Alignment.BottomStart }) {
-          this.ToolbarInnerRow()
-          Divider().strokeWidth(0.5).color(this.palette.divider)
-          this.ProgressBarLine()
-        }.width('100%')
+        Column() {
+          Stack({ alignContent: Alignment.BottomStart }) {
+            this.ToolbarInnerRow()
+            Divider().strokeWidth(0.5).color(this.palette.divider)
+            this.ProgressBarLine()
+          }.width('100%')
+        }
+        .width('100%').backgroundColor(this.palette.toolbarBg).expandSafeArea([SafeAreaType.SYSTEM], [SafeAreaEdge.TOP])
+        .parallelGesture(
+          PanGesture({ direction: PanDirection.All, distance: 6 })
+            .onActionStart(() => this.handlePanStart())
+            .onActionUpdate((e: GestureEvent) => this.handlePanUpdate(e))
+            .onActionEnd((e: GestureEvent) => this.handlePanEnd(e))
+            .onActionCancel(() => this.handlePanCancel())
+        )
+
+        this.PullSwitcherHintPill()
       }
-      .width('100%').backgroundColor(this.palette.toolbarBg).expandSafeArea([SafeAreaType.SYSTEM], [SafeAreaEdge.TOP])
+      .width('100%').alignItems(HorizontalAlign.Center)
       .translate({ y: this.getTranslateY() })
       .hitTestBehavior(this.isVisible ? HitTestMode.Default : HitTestMode.None)
       .animation(this.isDraggingGesture ? { duration: 0 } : { duration: 220, curve: Curve.FastOutSlowIn })
     } else {
       Column() {
+        this.PullSwitcherHintPill()
+
         Stack({ alignContent: Alignment.TopStart }) {
           this.ToolbarInnerRow()
           this.ProgressBarLine()
@@ -213,6 +306,14 @@ export struct ChromeToolbar {
         .width('100%').constraintSize({ maxWidth: this.layout.floatingBarMaxWidth }).height(this.layout.toolbarHeight + 2)
         .borderRadius((this.layout.toolbarHeight + 2) / 2).clip(true).backgroundColor(this.palette.floatingBarBg).backgroundBlurStyle(BlurStyle.Thin)
         .border({ width: 0.8, color: this.palette.floatingBorder }).shadow({ radius: 22, color: this.palette.shadowColor, offsetX: 0, offsetY: 6 })
+        .scale({ x: this.pullSwitcherReady ? 1.02 : 1, y: this.pullSwitcherReady ? 1.02 : 1 })
+        .parallelGesture(
+          PanGesture({ direction: PanDirection.All, distance: 6 })
+            .onActionStart(() => this.handlePanStart())
+            .onActionUpdate((e: GestureEvent) => this.handlePanUpdate(e))
+            .onActionEnd((e: GestureEvent) => this.handlePanEnd(e))
+            .onActionCancel(() => this.handlePanCancel())
+        )
       }
       .width('100%')
       .alignItems((this.layout.floatingBarSideAnchor || this.isFoldExpanded) && this.smartAdaptiveLayout
