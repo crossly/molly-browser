@@ -206,8 +206,9 @@ export struct SiteInfoSheet {
             }.alignItems(HorizontalAlign.Start).layoutWeight(1)
 
             Row({ space: 4 }) {
-              Button('−').width(34).height(34).fontSize(16).fontColor(this.palette.textPrimary)
-                .backgroundColor(this.palette.chipBg).borderRadius(17).enabled(this.textZoom > 75)
+              Button({ type: ButtonType.Circle, stateEffect: true }) {
+                Text('−').fontSize(17).fontWeight(FontWeight.Medium).fontColor(this.palette.textPrimary)
+              }.width(34).height(34).padding(0).backgroundColor(this.palette.chipBg).enabled(this.textZoom > 75)
                 .onClick(() => this.onChangeTextZoom(Math.max(75, this.textZoom - 5)))
               Text(`${this.textZoom}%`).fontSize(12).fontWeight(FontWeight.Medium)
                 .fontColor(this.textZoom !== 100 ? this.palette.accent : this.palette.textPrimary)
@@ -215,8 +216,9 @@ export struct SiteInfoSheet {
                 .backgroundColor(this.textZoom !== 100 ? this.palette.accentSoftBg : Color.Transparent)
                 .animation({ duration: MOTION_MICRO, curve: Curve.FastOutSlowIn })
                 .onClick(() => { if (this.textZoom !== 100) { this.onChangeTextZoom(100); } })
-              Button('+').width(34).height(34).fontSize(16).fontColor(this.palette.textPrimary)
-                .backgroundColor(this.palette.chipBg).borderRadius(17).enabled(this.textZoom < 150)
+              Button({ type: ButtonType.Circle, stateEffect: true }) {
+                Text('+').fontSize(17).fontWeight(FontWeight.Medium).fontColor(this.palette.textPrimary)
+              }.width(34).height(34).padding(0).backgroundColor(this.palette.chipBg).enabled(this.textZoom < 150)
                 .onClick(() => this.onChangeTextZoom(Math.min(150, this.textZoom + 5)))
             }.alignItems(VerticalAlign.Center)
           }.width('100%').padding({ left: 16, right: 14, top: 11, bottom: 11 }).alignItems(VerticalAlign.Center)

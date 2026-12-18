@@ -78,7 +78,7 @@ export struct PerformanceSheet {
   build() {
     BottomSheetShell({
       palette: this.palette, bottomAvoidHeight: this.bottomAvoidHeight, maxWidth: this.layout.sheetMaxWidth,
-      title: 'Chromium 内核性能与省电中心', subtitle: 'ArkWeb 实时内存回收、缓存与网络加速状态',
+      title: '内核性能与省电中心', subtitle: 'ArkWeb 实时内存回收、缓存与网络加速状态',
       showCloseButton: true, onDismiss: () => this.onDismiss()
     }) {
       Column({ space: 14 }) {

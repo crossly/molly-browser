@@ -3,6 +3,11 @@
 版本编码规范：`versionCode = MAJOR * 1_000_000 + MINOR * 10_000 + PATCH * 100 + BUILD`  
 后续迭代可通过 `node scripts/bump-version.mjs [build|patch|minor|major]` 自动同步更新 `AppScope/app.json5` 与 `AppVersion.ets`。
 
+## v1.4.1 · Build 8 (`versionCode: 1040108`)
+- **三机型（常规直板 / 阔直板 / 折叠屏）全功能 E2E 回归验收与细节修复**：
+  - 修复 `SiteInfoSheet.ets` 中「网页文字缩放」`−` / `+` 圆形按钮因默认内边距导致符号被截断成圆点的问题（改为零内边距 `Circle` 容器内嵌 `Text`）。
+  - 顺手将 `SettingsPanel.ets` 与 `PerformanceSheet.ets` 中的残留引擎品牌词统一替换为「内核渲染进程」「内核性能与省电中心」。
+
 ## v1.4.1 · Build 7 (`versionCode: 1040107`)
 - **按设备形态精细区分沉浸模式**：网页顶部状态栏安全区避让仅对常规非折叠直板机（`compact_phone && !isFoldable`）生效；阔直板（`wide_phone`）、折叠屏（含外屏/展开/阔折叠/三折叠）与平板保持原有的顶部+底部完全沉浸式体验。
 

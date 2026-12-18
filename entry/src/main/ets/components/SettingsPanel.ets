@@ -288,7 +288,7 @@ export struct SettingsPanel {
             }.width('100%').padding({ left: 60, right: 14, top: 0, bottom: 12 }).alignItems(VerticalAlign.Center).transition(fullPageTransition())
           }
           this.CardDivider()
-          SettingsSwitchRow({ palette: this.palette, icon: $r('app.media.ic_desktop'), title: '轻载单渲染进程优化（推荐）', sub: '多标签共享 Chromium 渲染进程降低内存（重启生效）', isOn: this.settings.renderMode === RenderModeSetting.BALANCED_SINGLE, onToggle: (v: boolean) => this.patch((d: BrowserSettings) => { d.renderMode = v ? RenderModeSetting.BALANCED_SINGLE : RenderModeSetting.ISOLATED_MULTI; }) })
+          SettingsSwitchRow({ palette: this.palette, icon: $r('app.media.ic_desktop'), title: '轻载单渲染进程优化（推荐）', sub: '多标签共享内核渲染进程降低内存（重启生效）', isOn: this.settings.renderMode === RenderModeSetting.BALANCED_SINGLE, onToggle: (v: boolean) => this.patch((d: BrowserSettings) => { d.renderMode = v ? RenderModeSetting.BALANCED_SINGLE : RenderModeSetting.ISOLATED_MULTI; }) })
         }
 
         this.GroupTitle('隐私与关于', '')
