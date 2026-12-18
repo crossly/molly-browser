@@ -3,6 +3,11 @@
 版本编码规范：`versionCode = MAJOR * 1_000_000 + MINOR * 10_000 + PATCH * 100 + BUILD`  
 后续迭代可通过 `node scripts/bump-version.mjs [build|patch|minor|major]` 自动同步更新 `AppScope/app.json5` 与 `AppVersion.ets`。
 
+## v1.4.1 · Build 2 (`versionCode: 1040102`)
+- **主页快捷方式支持从收藏夹一键选择添加**：
+  - 新增统一底部抽屉 `AddShortcutSheet.ets`（挂载于工具栏上层、支持返回键与遮罩关闭）：提供「从收藏夹选择」与「手动输入」双模式切换，有收藏时默认直达收藏夹列表（超 5 条自动展示实时搜索框，支持按标题/网址/文件夹检索）。
+  - 自动按规范化 URL 识别已在主页的站点并标记绿色「已添加」，点选任意收藏可即时添加或再次点按收回移除（12ms 轻触觉反馈、零 Favicon 闪烁），支持连续批量勾选多个常用书签上屏。
+
 ## v1.4.1 · Build 1 (`versionCode: 1040101`)
 - **书签一键导入与导出（全面兼容 Chrome 通用格式）**：
   - 新增 `BookmarkPortabilityService.ets`，严格遵循 Chrome / Edge / Firefox / Safari 通用 **Netscape Bookmark HTML 1.0（`<!DOCTYPE NETSCAPE-Bookmark-file-1>`）** 标准：一键导出自动生成 `bookmarks_YYYY_MM_DD.html` 并保留文件夹层级与添加时间；一键导入采用线性 O(N) 解析器（免疫 Chrome 大 Base64 `ICON` 属性回溯），同时兼容 Chromium `Bookmarks` JSON 格式，自动过滤非 HTTP(S) 不安全协议并按规范化 URL 智能去重。

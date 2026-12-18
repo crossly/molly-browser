@@ -64,7 +64,7 @@ export class ShortcutService {
     const t = raw.trim();
     return t.length === 0 ? '' : ((t.startsWith('https://') || t.startsWith('http://')) ? t : (UrlHelper.looksLikeUrl(t) ? UrlHelper.resolveInput(t, SearchEngineId.BING) : `https://${t}`));
   }
-  private static canonicalKey(url: string): string { let k = url.trim().toLowerCase(); while (k.endsWith('/')) k = k.substring(0, k.length - 1); return k; }
+  public static canonicalKey(url: string): string { let k = url.trim().toLowerCase(); while (k.endsWith('/')) k = k.substring(0, k.length - 1); return k; }
   private static nextId(): string { return `sc_custom_${Date.now()}_${++ShortcutService.idCounter}`; }
   private static clone(i: QuickShortcut): QuickShortcut { return { id: i.id, title: i.title, url: i.url, monogram: i.monogram, accentColor: i.accentColor }; }
   private static cloneList(list: QuickShortcut[]): QuickShortcut[] { return list.map((it: QuickShortcut): QuickShortcut => ShortcutService.clone(it)); }

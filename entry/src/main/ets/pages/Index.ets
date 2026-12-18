@@ -40,6 +40,7 @@ import { ActivePanelType, HistoryClearRange, PanelsOverlay } from '../components
 import { DownloadsOverlay } from '../components/DownloadsOverlay';
 import { SiteInfoSheet } from '../components/SiteInfoSheet';
 import { PerformanceSheet } from '../components/PerformanceSheet';
+import { AddShortcutSheet } from '../components/AddShortcutSheet';
 import { PullToRefreshIndicator } from '../components/PullToRefreshIndicator';
 import { PrivacyDialog } from '../components/PrivacyDialog';
 import {
@@ -86,6 +87,7 @@ struct Index {
   @State isToolbarVisible: boolean = true; @State showOmnibox: boolean = false; @State showTabSwitcher: boolean = false;
   @State tabSwitcherIncognito: boolean = false; @State showOverflowMenu: boolean = false; @State showFindBar: boolean = false;
   @State showSiteInfo: boolean = false; @State showDownloads: boolean = false; @State showPerformanceSheet: boolean = false;
+  @State showAddShortcutSheet: boolean = false;
   @State showPrivacySheet: boolean = false; @State privacyAccepted: boolean = false; @State activePanel: ActivePanelType = ActivePanelType.NONE;
   @State showContextMenu: boolean = false; @State contextMenuData: WebContextMenuData = { linkUrl: '', imageUrl: '', linkText: '' };
   @State showJsDialog: boolean = false; @State jsDialogData: WebJsDialogData = { kind: 'alert', url: '', message: '', defaultValue: '' };
@@ -158,6 +160,7 @@ struct Index {
     if (this.showContextMenu) { this.dismissContextMenu(); return true; }
     if (this.showTabQuickActions) { this.showTabQuickActions = false; return true; }
     if (this.showTabHistorySheet) { this.showTabHistorySheet = false; return true; }
+    if (this.showAddShortcutSheet) { this.showAddShortcutSheet = false; return true; }
     if (this.showPerformanceSheet) { this.showPerformanceSheet = false; return true; }
     if (this.activePanel !== ActivePanelType.NONE) { if (this.runBack('panels')) { return true; } this.activePanel = ActivePanelType.NONE; return true; }
     if (this.showDownloads) { if (this.runBack('downloads')) { return true; } this.showDownloads = false; return true; }
@@ -179,7 +182,7 @@ struct Index {
   private hasBlockingOverlay(): boolean {
     return this.showOmnibox || this.showFindBar || this.showOverflowMenu || this.showSiteInfo ||
       this.showTabSwitcher || this.showDownloads || this.activePanel !== ActivePanelType.NONE ||
-      this.showPerformanceSheet || this.showContextMenu || this.showJsDialog || this.showTabHistorySheet ||
+      this.showPerformanceSheet || this.showAddShortcutSheet || this.showContextMenu || this.showJsDialog || this.showTabHistorySheet ||
       this.showTabQuickActions || this.showPermissionDialog || this.showPrivacySheet || !this.privacyAccepted;
   }
   private hostContext(): common.UIAbilityContext | undefined {
@@ -864,7 +867,7 @@ struct Index {
               estimatedMemorySavedMb: PerformanceMonitor.estimateMemorySavedMb(this.sleepingTabCount, this.totalBlockedRequests), layout: this.layout,
               onSearchBarTap: () => this.openOmnibox(), onOpenUrl: (u: string) => this.navigate(u),
               onToggleToolbarPosition: () => this.toggleToolbarPos(), onOpenPerformanceCenter: () => this.openPerformanceCenter(),
-              onAddShortcut: (t: string, u: string) => { this.shortcuts = ShortcutService.addShortcut(this.shortcuts, t, u); this.toast('已添加到主页快捷方式'); },
+              onRequestAddShortcut: () => { this.ensureSecondaryHydrated(); this.showAddShortcutSheet = true; },
               onRemoveShortcut: (id: string) => this.removeShortcutWithUndo(id),
               onRegisterBack: (h: (() => boolean) | undefined) => this.registerBack('ntp', h)
             })
@@ -1101,6 +1104,27 @@ struct Index {
             KernelOptimizer.preconnectUrl(getSearchEngineOption(this.settings.searchEngine).origin);
             this.toast(`已预热 ${lim + 1} 个常用站点连接`);
           }
+        })
+      }
+
+      // 12.5 Add Homepage Shortcut Sheet (Bookmark Picker + Manual)
+      if (this.showAddShortcutSheet) {
+        AddShortcutSheet({
+          palette: this.palette, bottomAvoidHeight: this.bottomAvoidHeight, layout: this.layout,
+          bookmarks: this.bookmarks, shortcuts: this.shortcuts,
+          onAddShortcut: (t: string, u: string) => {
+            this.shortcuts = ShortcutService.addShortcut(this.shortcuts, t, u);
+            this.toast(`已添加「${t}」到主页快捷方式`);
+          },
+          onRemoveShortcutByUrl: (u: string) => {
+            const key = ShortcutService.canonicalKey(u);
+            const target = this.shortcuts.find((s: QuickShortcut) => ShortcutService.canonicalKey(s.url) === key);
+            if (target) {
+              this.shortcuts = ShortcutService.removeShortcut(this.shortcuts, target.id);
+              this.toast(`已从主页移除「${target.title}」`);
+            }
+          },
+          onDismiss: () => { this.showAddShortcutSheet = false; }
         })
       }
 

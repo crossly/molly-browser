@@ -1,7 +1,7 @@
 import { DEFAULT_SHORTCUTS, getSearchEngineOption, QuickShortcut, SearchEngineId, ToolbarPosition } from '../model/BrowserTypes';
 import { buildGridColumnsTemplate, createDefaultLayoutMetrics, LayoutMetrics } from '../model/LayoutMetrics';
 import { BrowserPalette, fireHaptic, HAPTIC_LONG_PRESS, MOTION_MICRO } from '../theme/BrowserTheme';
-import { SiteFavicon, TwoFieldDialog } from './OverlayPrimitives';
+import { SiteFavicon } from './OverlayPrimitives';
 
 @Component
 struct ShortcutGridTile {
@@ -56,7 +56,6 @@ export struct NewTabPage {
   @Prop estimatedMemorySavedMb: number = 0;
   @Prop @Watch('syncProvides') layout: LayoutMetrics = createDefaultLayoutMetrics();
   @State @Watch('syncProvides') isEditingShortcuts: boolean = false;
-  @State showAddDialog: boolean = false;
   @Provide('ntpPalette') ntpPalette: BrowserPalette = this.palette;
   @Provide('ntpEditing') ntpEditing: boolean = false;
   @Provide('ntpIconSize') ntpIconSize: number = 48;
@@ -64,7 +63,7 @@ export struct NewTabPage {
   onOpenUrl: (url: string) => void = () => {};
   onToggleToolbarPosition: () => void = () => {};
   onOpenPerformanceCenter: () => void = () => {};
-  onAddShortcut: (title: string, url: string) => void = () => {};
+  onRequestAddShortcut: () => void = () => {};
   onRemoveShortcut: (id: string) => void = () => {};
   onRegisterBack: (handler: (() => boolean) | undefined) => void = () => {};
 
@@ -77,10 +76,6 @@ export struct NewTabPage {
   aboutToAppear(): void {
     this.syncProvides();
     this.onRegisterBack((): boolean => {
-      if (this.showAddDialog) {
-        this.showAddDialog = false;
-        return true;
-      }
       if (this.isEditingShortcuts) {
         this.isEditingShortcuts = false;
         return true;
@@ -124,23 +119,6 @@ export struct NewTabPage {
       .width('100%').height('100%').align(Alignment.Top).scrollBar(BarState.Off)
       .backgroundColor(this.palette.pageBg)
       .expandSafeArea([SafeAreaType.SYSTEM], [SafeAreaEdge.TOP, SafeAreaEdge.BOTTOM])
-
-      if (this.showAddDialog) {
-        TwoFieldDialog({
-          palette: this.palette,
-          title: '添加主页快捷方式',
-          firstPlaceholder: '名称（如：豆瓣）',
-          secondPlaceholder: '网址（如：https://m.douban.com）',
-          confirmLabel: '添加',
-          onCancel: () => { this.showAddDialog = false; },
-          onSubmit: (title: string, url: string) => {
-            const targetUrl = url.trim();
-            if (targetUrl.length === 0) { return; }
-            this.showAddDialog = false;
-            this.onAddShortcut(title.trim().length > 0 ? title.trim() : targetUrl, targetUrl);
-          }
-        })
-      }
     }.width('100%').height('100%')
   }
 
@@ -205,7 +183,7 @@ export struct NewTabPage {
             Text('添加').fontSize(12).fontColor(this.palette.textSecondary)
           }
           .width('100%').padding({ top: 6, bottom: 6 }).alignItems(HorizontalAlign.Center)
-          .onClick(() => { this.showAddDialog = true; })
+          .onClick(() => { this.onRequestAddShortcut(); })
         }
       }.columnsTemplate(buildGridColumnsTemplate(this.layout.ntpColumns)).columnsGap(10).rowsGap(10).width('100%').height(this.getGridHeight())
 
