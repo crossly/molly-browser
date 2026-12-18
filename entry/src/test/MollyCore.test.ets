@@ -1,5 +1,5 @@
 import { describe, beforeEach, afterEach, it, expect } from '@ohos/hypium';
-import { BookmarkItem, BrowserTab, RenderModeSetting, SearchEngineId, ToolbarPosition } from '../main/ets/model/BrowserTypes';
+import { BookmarkItem, BrowserTab, RenderModeSetting, SearchEngineId, ToolbarPosition, UserAgentPresetId } from '../main/ets/model/BrowserTypes';
 import { GestureController } from '../main/ets/engine/GestureController';
 import { UrlHelper } from '../main/ets/engine/UrlHelper';
 import { UserAgentManager } from '../main/ets/engine/UserAgentManager';
@@ -103,6 +103,14 @@ export default function mollyCoreTest(): void {
       expect(desktopUa).assertContain(AppVersion.UA_TOKEN);
       expect(desktopUa).assertContain('X11; Linux x86_64');
       expect(desktopUa.indexOf('Mobile') >= 0).assertFalse();
+
+      const harmonyUa = UserAgentManager.resolveUserAgent(UserAgentPresetId.HARMONY_NATIVE, '', false);
+      expect(harmonyUa).assertContain('OpenHarmony 6.0');
+      expect(harmonyUa).assertContain('Android 14');
+      expect(harmonyUa).assertContain('ArkWeb/');
+      expect(harmonyUa).assertContain('Chrome/134.');
+      expect(harmonyUa).assertContain('Mobile Safari/537.36');
+      expect(harmonyUa).assertContain(AppVersion.UA_TOKEN);
     });
   });
 

@@ -3,6 +3,9 @@
 版本编码规范：`versionCode = MAJOR * 1_000_000 + MINOR * 10_000 + PATCH * 100 + BUILD`  
 后续迭代可通过 `node scripts/bump-version.mjs [build|patch|minor|major]` 自动同步更新 `AppScope/app.json5` 与 `AppVersion.ets`。
 
+## v1.4.1 · Build 5 (`versionCode: 1040105`)
+- **修复「鸿蒙原生模式」UA 在 Google 搜索等站点提示「浏览器不再受支持」的问题**：遵循 HarmonyOS 6 兼容规范将 `HARMONY_NATIVE_UA` 升级为 `(Phone; OpenHarmony 6.0; Android 14) ... Chrome/134.0.6998.135 Mobile Safari/537.36 ArkWeb/6.0.0.130 Molly/...`，保留鸿蒙原生 `OpenHarmony` / `ArkWeb` 标识的同时彻底兼容严格 OS 白名单校验站点。
+
 ## v1.4.1 · Build 4 (`versionCode: 1040104`)
 - **商店合规文案清理**：移除书签页、快捷方式选择器及导入错误提示中的第三方浏览器品牌词，统一改为「支持通用 HTML」「标准 HTML 或 JSON 书签文件」等中立表述。
 

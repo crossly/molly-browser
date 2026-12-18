@@ -26,7 +26,7 @@ export class UserAgentManager {
   private static readonly WECHAT_MOBILE_UA: string =
     'Mozilla/5.0 (Linux; Android 14; K) AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/134.0.6998.135 Mobile Safari/537.36 MicroMessenger/8.0.56.2800 NetType/WIFI Language/zh_CN';
   private static readonly HARMONY_NATIVE_UA: string =
-    'Mozilla/5.0 (Phone; OpenHarmony 5.0) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/132.0.0.0 Safari/537.36 ArkWeb/5.0.0.1 Mobile';
+    `Mozilla/5.0 (Phone; OpenHarmony 6.0; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/134.0.6998.135 Mobile Safari/537.36 ArkWeb/6.0.0.130 ${AppVersion.UA_TOKEN}`;
 
   // Neutral store-compliant display names with authentic UA strings underneath
   public static readonly PRESETS: UserAgentPreset[] = [
