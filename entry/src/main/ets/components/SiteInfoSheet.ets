@@ -47,6 +47,7 @@ export struct SiteInfoSheet {
   @Prop isSiteWhitelisted: boolean = false;
   @Prop isReaderModeActive: boolean = false;
   @Prop isDesktopMode: boolean = false;
+  @Prop isMuted: boolean = false;
   @Prop textZoom: number = 100;
   @Prop layout: LayoutMetrics = createDefaultLayoutMetrics();
 
@@ -58,6 +59,7 @@ export struct SiteInfoSheet {
   onToggleSiteWhitelist: () => void = () => {};
   onToggleReaderMode: () => void = () => {};
   onToggleDesktopMode: () => void = () => {};
+  onToggleMute: () => void = () => {};
   onChangeTextZoom: (nextZoom: number) => void = () => {};
   onClearSiteData: () => void = () => {};
   onCopyUrl: () => void = () => {};
@@ -155,6 +157,15 @@ export struct SiteInfoSheet {
           sub: `当前：${UserAgentManager.getActiveDisplayName(this.isDesktopMode)}`,
           pill: this.isDesktopMode ? '切回移动版' : '切至桌面版', active: this.isDesktopMode,
           onTap: () => this.onToggleDesktopMode()
+        })
+
+        Divider().strokeWidth(0.5).color(this.palette.divider).margin({ left: 64, right: 16 })
+
+        SiteTogglePillRow({
+          palette: this.palette, icon: $r('app.media.ic_volume_off'), title: '标签页静音',
+          sub: this.isMuted ? '已静音此标签页的所有音频与视频声音' : '点击可屏蔽此页面自动播放的声音',
+          pill: this.isMuted ? '已静音' : '静音', active: this.isMuted,
+          onTap: () => this.onToggleMute()
         })
 
         Divider().strokeWidth(0.5).color(this.palette.divider).margin({ left: 64, right: 16 })

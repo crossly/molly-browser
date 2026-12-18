@@ -3,6 +3,12 @@
 版本编码规范：`versionCode = MAJOR * 1_000_000 + MINOR * 10_000 + PATCH * 100 + BUILD`  
 后续迭代可通过 `node scripts/bump-version.mjs [build|patch|minor|major]` 自动同步更新 `AppScope/app.json5` 与 `AppVersion.ets`。
 
+## v1.2.0 · Build 1 (`versionCode: 1020001`)
+- **鸿蒙系统原生分享（ShareKit）**：在菜单与地址栏快捷栏支持一键调起系统分享面板，直接将网页标题与链接分享至微信、备忘录等应用；默认 UA 同步升级为 `Molly/1.2.0`。
+- **网页智能深色适配（Force Dark）**：设置页「搜索与外观」新增开关，联动 ArkWeb `forceDarkAccess` 智能优化未适配暗黑主题的网页。
+- **握持自适应「一键回顶部」微钮**：深滑长网页（>680vp）且轻拉回滚时在握持拇指侧轻柔浮现，点按丝滑返回顶部。
+- **单标签页静音 + 无图极速省流模式**：站点信息卡支持单标签静音并在工具栏与标签卡片展示静音标识；设置页新增无图省流模式大幅降低弱网流量消耗。
+
 ## v1.1.0 · Build 4 (`versionCode: 1010004`)
 - **标签页管理真实页面预览与 Favicon**：通过 ArkUI `getComponentSnapshot`（0.30x 缩放轻内存抓拍）与 ArkWeb `onFaviconReceived` 渲染真实网页首屏缩略图与网站图标，顶部对齐完整展示网页头部内容；无痕页面自动隐藏预览保护隐私；支持标签页实时搜索筛选与最多 16 张缩略图自动内存回收。
 

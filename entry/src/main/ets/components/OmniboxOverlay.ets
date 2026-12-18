@@ -25,6 +25,7 @@ export struct OmniboxOverlay {
   @State inputText: string = '';
   onSubmit: (rawInput: string) => void = () => {};
   onCopyUrl: (url: string) => void = () => {};
+  onShareUrl: (title: string, url: string) => void = () => {};
   onDismiss: () => void = () => {};
 
   aboutToAppear(): void { this.inputText = this.initialUrl; }
@@ -101,6 +102,9 @@ export struct OmniboxOverlay {
             .fontSize(13).fontWeight(FontWeight.Medium).fontColor(this.palette.textPrimary).maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
           Text(this.initialUrl).fontSize(11).fontColor(this.palette.textSecondary).maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
         }.alignItems(HorizontalAlign.Start).layoutWeight(1)
+        Button({ type: ButtonType.Circle, stateEffect: true }) {
+          Image($r('app.media.ic_share')).width(17).height(17).fillColor(this.palette.iconPrimary)
+        }.width(34).height(34).backgroundColor(this.palette.chipBg).onClick(() => { this.onDismiss(); this.onShareUrl(this.currentTitle, this.initialUrl); })
         Button({ type: ButtonType.Circle, stateEffect: true }) {
           Image($r('app.media.ic_copy')).width(18).height(18).fillColor(this.palette.iconPrimary)
         }.width(34).height(34).backgroundColor(this.palette.chipBg).onClick(() => this.onCopyUrl(this.initialUrl))

@@ -84,6 +84,8 @@ export interface BrowserSettings {
   fabPositionMode: FabPositionMode;
   smartAdaptiveLayout: boolean;
   textZoom: number;
+  forceWebDark: boolean;
+  noImageMode: boolean;
 }
 
 export interface PersistedTabSnapshot {
@@ -115,7 +117,9 @@ export function createDefaultSettings(): BrowserSettings {
     customUserAgent: '',
     fabPositionMode: FabPositionMode.AUTO_GRIP,
     smartAdaptiveLayout: true,
-    textZoom: 100
+    textZoom: 100,
+    forceWebDark: true,
+    noImageMode: false
   };
 }
 
@@ -137,7 +141,9 @@ export function cloneSettings(s: BrowserSettings): BrowserSettings {
     customUserAgent: s.customUserAgent,
     fabPositionMode: s.fabPositionMode,
     smartAdaptiveLayout: s.smartAdaptiveLayout,
-    textZoom: s.textZoom
+    textZoom: s.textZoom,
+    forceWebDark: s.forceWebDark,
+    noImageMode: s.noImageMode
   };
 }
 
@@ -162,6 +168,7 @@ export class BrowserTab {
   lastScrollY: number = 0;
   loadError: string = '';
   isReaderMode: boolean = false;
+  isMuted: boolean = false;
   blockedCount: number = 0;
   previewSnapshot: image.PixelMap | null = null;
   favicon: image.PixelMap | null = null;

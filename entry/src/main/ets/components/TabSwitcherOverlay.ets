@@ -15,6 +15,7 @@ struct SwipeableTabCard {
   @Prop isIncognito: boolean = false;
   @Prop isSleeping: boolean = false;
   @Prop isDesktopMode: boolean = false;
+  @Prop isMuted: boolean = false;
   @Prop isActive: boolean = false;
   @Prop cardHeight: number = 220;
   @Prop previewRevision: number = 0;
@@ -99,6 +100,9 @@ struct SwipeableTabCard {
             if (this.isDesktopMode) {
               Text('桌面').fontSize(9.5).fontColor('#D2E3FC')
                 .padding({ left: 6, right: 6, top: 2, bottom: 2 }).borderRadius(8).backgroundColor('#991E2A3A')
+            }
+            if (this.isMuted) {
+              Image($r('app.media.ic_volume_off')).width(13).height(13).fillColor('#F1F3F4')
             }
           }
           .width('100%').padding({ left: 8, right: 8, bottom: 7 }).alignItems(VerticalAlign.Center)
@@ -386,6 +390,7 @@ export struct TabSwitcherOverlay {
                   isIncognito: tab.isIncognito,
                   isSleeping: tab.isSleeping,
                   isDesktopMode: tab.isDesktopMode,
+                  isMuted: tab.isMuted,
                   isActive: tab.id === this.activeTabId,
                   cardHeight: this.layout.tabCardHeight,
                   previewRevision: tab.previewRevision,
@@ -395,7 +400,7 @@ export struct TabSwitcherOverlay {
                   onClose: () => this.onCloseTab(tab.id)
                 })
               }
-            }, (tab: BrowserTab) => `${tab.id}_${tab.title}_${tab.isSleeping}_${tab.isDesktopMode}_${tab.id === this.activeTabId}_${tab.previewRevision}_${this.layout.tabCardHeight}_${this.uiRevision}`)
+            }, (tab: BrowserTab) => `${tab.id}_${tab.title}_${tab.isSleeping}_${tab.isDesktopMode}_${tab.isMuted}_${tab.id === this.activeTabId}_${tab.previewRevision}_${this.layout.tabCardHeight}_${this.uiRevision}`)
           }.columnsTemplate(buildGridColumnsTemplate(this.layout.tabGridColumns))
             .columnsGap(12).rowsGap(12)
             .padding({ left: this.layout.horizontalPadding, right: this.layout.horizontalPadding, top: 12, bottom: 112 })

@@ -106,7 +106,9 @@ export class StorageService {
       customUserAgent: typeof p.customUserAgent === 'string' ? p.customUserAgent : '',
       fabPositionMode: VALID_FABS.includes(p.fabPositionMode) ? p.fabPositionMode : d.fabPositionMode,
       smartAdaptiveLayout: typeof p.smartAdaptiveLayout === 'boolean' ? p.smartAdaptiveLayout : d.smartAdaptiveLayout,
-      textZoom: typeof p.textZoom === 'number' ? Math.max(75, Math.min(150, Math.round(p.textZoom))) : d.textZoom
+      textZoom: typeof p.textZoom === 'number' ? Math.max(75, Math.min(150, Math.round(p.textZoom))) : d.textZoom,
+      forceWebDark: typeof p.forceWebDark === 'boolean' ? p.forceWebDark : d.forceWebDark,
+      noImageMode: typeof p.noImageMode === 'boolean' ? p.noImageMode : d.noImageMode
     };
   }
 

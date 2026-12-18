@@ -31,6 +31,7 @@ export struct OverflowMenu {
   onOpenDownloads: () => void = () => {};
   onOpenFindInPage: () => void = () => {};
   onCopyUrl: () => void = () => {};
+  onSharePage: () => void = () => {};
   onOpenPerformanceCenter: () => void = () => {};
   onOpenSettings: () => void = () => {};
 
@@ -100,6 +101,7 @@ export struct OverflowMenu {
             Divider().strokeWidth(0.5).color(this.palette.divider)
             this.MenuRow($r('app.media.ic_reader'), this.isReaderMode ? '退出阅读模式' : '进入阅读模式', '提取正文，去除杂乱排版', this.isReaderMode, () => this.onToggleReaderMode())
             this.MenuRow($r('app.media.ic_find'), '在页面中查找', '', false, () => this.onOpenFindInPage())
+            this.MenuRow($r('app.media.ic_share'), '分享当前网页', '调起鸿蒙系统分享面板', false, () => this.onSharePage())
             this.MenuRow($r('app.media.ic_copy'), '复制当前网址', '', false, () => this.onCopyUrl())
             this.MenuRow($r('app.media.ic_home'), '添加到主页快捷方式', '', false, () => this.onAddToSpeedDial())
             this.MenuRow($r('app.media.ic_desktop'), this.isDesktopMode ? '切回移动版网页' : '请求桌面版网站',

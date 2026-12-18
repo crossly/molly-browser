@@ -399,6 +399,14 @@ export struct SettingsPanel {
               Column() { SettingsSegPill({ palette: this.palette, label: '130%', active: this.settings.textZoom === 130, onTap: () => this.patch((d: BrowserSettings) => { d.textZoom = 130; }) }) }.layoutWeight(1)
             }.width('100%').padding(3).borderRadius(20).backgroundColor(this.palette.pageBg)
           }.width('100%').padding({ left: 14, right: 14, top: 12, bottom: 13 })
+
+          this.CardDivider()
+          SettingsSwitchRow({
+            palette: this.palette, icon: $r('app.media.ic_settings'),
+            title: '网页智能深色适配', sub: '深色模式下自动优化未适配暗黑主题的网页，夜间浏览不刺眼',
+            isOn: this.settings.forceWebDark,
+            onToggle: (v: boolean) => this.patch((d: BrowserSettings) => { d.forceWebDark = v; })
+          })
         }.width('100%').borderRadius(20).backgroundColor(this.palette.cardBg).border({ width: 0.6, color: this.palette.divider }).clip(true)
 
         // 4. ArkWeb Kernel Performance & Privacy Protection
@@ -429,6 +437,14 @@ export struct SettingsPanel {
             title: '阻止网页强制唤起第三方 App', sub: '拦截非 HTTP/HTTPS 私有跳转协议',
             isOn: this.settings.blockAppSchemes,
             onToggle: (v: boolean) => this.patch((d: BrowserSettings) => { d.blockAppSchemes = v; })
+          })
+
+          this.CardDivider()
+          SettingsSwitchRow({
+            palette: this.palette, icon: $r('app.media.ic_speed'),
+            title: '无图极速省流模式', sub: '暂停加载网页图片，弱网或漫游时显著节省流量与加载时间',
+            isOn: this.settings.noImageMode,
+            onToggle: (v: boolean) => this.patch((d: BrowserSettings) => { d.noImageMode = v; })
           })
 
           this.CardDivider()

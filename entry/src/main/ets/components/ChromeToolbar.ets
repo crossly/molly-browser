@@ -22,6 +22,7 @@ export struct ChromeToolbar {
   @Prop isIncognito: boolean = false;
   @Prop isDesktopMode: boolean = false;
   @Prop isReaderMode: boolean = false;
+  @Prop isMuted: boolean = false;
   @Prop blockedCount: number = 0;
   @Prop activeDownloadCount: number = 0;
   @Prop effectiveHand: GripHand = 'right';
@@ -123,6 +124,9 @@ export struct ChromeToolbar {
         Image($r('app.media.ic_reader')).width(14).height(14).fillColor(this.palette.accent).onClick(() => this.onSiteInfoTap())
       } else if (this.blockedCount > 0 && !this.isNewTab) {
         Image($r('app.media.ic_shield')).width(13).height(13).fillColor(this.palette.success).onClick(() => this.onSiteInfoTap())
+      }
+      if (this.isMuted && !this.isNewTab) {
+        Image($r('app.media.ic_volume_off')).width(14).height(14).fillColor(this.palette.textSecondary).onClick(() => this.onSiteInfoTap())
       }
       if (this.isDesktopMode && !this.isNewTab) {
         Image($r('app.media.ic_desktop')).width(14).height(14).fillColor(this.palette.accent)
