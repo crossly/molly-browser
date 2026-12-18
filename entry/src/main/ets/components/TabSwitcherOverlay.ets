@@ -148,10 +148,10 @@ export struct TabSwitcherOverlay {
   @Prop smartAdaptiveLayout: boolean = true; @Prop detectionSource: GripDetectionSource = 'default';
   @Prop @Watch('syncProvides') layout: LayoutMetrics = createDefaultLayoutMetrics(); @Prop @Watch('onRevisionChange') uiRevision: number = 0;
 
-  @Provide('tsPalette') providedPalette: BrowserPalette = this.palette;
-  @Provide('tsUiRevision') providedUiRevision: number = 0;
-  @Provide('tsActiveTabId') providedActiveTabId: string = '';
-  @Provide('tsCardHeight') providedCardHeight: number = 220;
+  @Provide('tsPalette') tsPalette: BrowserPalette = this.palette;
+  @Provide('tsUiRevision') tsUiRevision: number = 0;
+  @Provide('tsActiveTabId') tsActiveTabId: string = '';
+  @Provide('tsCardHeight') tsCardHeight: number = 220;
   @State normalCount: number = 0; @State incognitoCount: number = 0; @State filteredTabs: BrowserTab[] = [];
   @State confirmCloseAll: boolean = false; @State confirmClearRecent: boolean = false;
   @State showSearch: boolean = false; @State showRecentlyClosed: boolean = false;
@@ -166,10 +166,10 @@ export struct TabSwitcherOverlay {
   aboutToAppear(): void { this.syncProvides(); this.syncTabs(); this.onRegisterBack(() => this.handleInternalBack()); }
   aboutToDisappear(): void { this.onRegisterBack(undefined); }
   private syncProvides(): void {
-    this.providedPalette = this.palette; this.providedUiRevision = this.uiRevision;
-    this.providedActiveTabId = this.activeTabId; this.providedCardHeight = this.layout.tabCardHeight;
+    this.tsPalette = this.palette; this.tsUiRevision = this.uiRevision;
+    this.tsActiveTabId = this.activeTabId; this.tsCardHeight = this.layout.tabCardHeight;
   }
-  private onRevisionChange(): void { this.providedUiRevision = this.uiRevision; this.syncTabs(); }
+  private onRevisionChange(): void { this.tsUiRevision = this.uiRevision; this.syncTabs(); }
 
   private syncTabs(): void {
     const q = this.searchText.trim().toLowerCase();

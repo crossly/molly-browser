@@ -72,7 +72,7 @@ export struct PanelsOverlay {
   @Prop settings: BrowserSettings = createDefaultSettings(); @Prop detectedHand: GripHand = 'right';
   @Prop gripSource: GripDetectionSource = 'default'; @Prop layout: LayoutMetrics = createDefaultLayoutMetrics();
 
-  @Provide('panelPalette') providedPalette: BrowserPalette = this.palette;
+  @Provide('panelPalette') panelPalette: BrowserPalette = this.palette;
 
   @State @Watch('rebuildLists') searchQuery: string = ''; @State filteredCount: number = 0;
   @State historyGroups: HistoryDateGroup[] = [];
@@ -97,7 +97,7 @@ export struct PanelsOverlay {
 
   aboutToAppear(): void { this.syncPalette(); this.rebuildLists(); this.onRegisterBack(() => this.handleInternalBack()); }
   aboutToDisappear(): void { this.onRegisterBack(undefined); }
-  private syncPalette(): void { this.providedPalette = this.palette; }
+  private syncPalette(): void { this.panelPalette = this.palette; }
   private onPanelTypeChange(): void { if (this.searchQuery.length > 0) { this.searchQuery = ''; } else { this.rebuildLists(); } }
   private clearPendingOfflineDelete(): void { this.pendingDeleteOfflineId = ''; this.pendingDeleteOfflineTitle = ''; }
   private handleInternalBack(): boolean {

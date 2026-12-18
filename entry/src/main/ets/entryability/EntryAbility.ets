@@ -1,5 +1,5 @@
 import { AbilityConstant, Configuration, ConfigurationConstant, UIAbility, Want } from '@kit.AbilityKit';
-import { display, window } from '@kit.ArkUI';
+import { display, KeyboardAvoidMode, window } from '@kit.ArkUI';
 import { KernelOptimizer } from '../engine/KernelOptimizer';
 import { AdBlocker } from '../engine/AdBlocker';
 import { UserAgentManager } from '../engine/UserAgentManager';
@@ -65,6 +65,7 @@ export default class EntryAbility extends UIAbility {
     const isDark = this.context.config.colorMode === ConfigurationConstant.ColorMode.COLOR_MODE_DARK;
     try {
       win.setWindowLayoutFullScreen(true).then(() => {
+        try { win.getUIContext().setKeyboardAvoidMode(KeyboardAvoidMode.RESIZE); } catch (_ke) {}
         applySystemBarStyle(win, isDark);
         this.updateAvoid(win);
       }).catch(() => this.updateAvoid(win));

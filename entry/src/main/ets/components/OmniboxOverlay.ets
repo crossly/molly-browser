@@ -55,8 +55,8 @@ export struct OmniboxOverlay {
   @Prop isIncognito: boolean = false; @Prop @Watch('onEngineChange') searchEngine: SearchEngineId = SearchEngineId.BAIDU;
   @Link @Watch('rebuildSuggestions') bookmarks: BookmarkItem[];
   @Link @Watch('rebuildSuggestions') history: HistoryItem[];
-  @Provide('obPalette') providedPalette: BrowserPalette = this.palette;
-  @Provide('obEngine') providedEngine: SearchEngineId = SearchEngineId.BAIDU;
+  @Provide('obPalette') obPalette: BrowserPalette = this.palette;
+  @Provide('obEngine') obEngine: SearchEngineId = SearchEngineId.BAIDU;
   @State @Watch('rebuildSuggestions') inputText: string = '';
   @State suggestions: OmniboxSuggestion[] = [];
   @State inputLooksLikeUrl: boolean = false;
@@ -65,8 +65,8 @@ export struct OmniboxOverlay {
   onShareUrl: (title: string, url: string) => void = () => {}; onDismiss: () => void = () => {};
 
   aboutToAppear(): void { this.syncProvides(); this.inputText = this.initialUrl; this.rebuildSuggestions(); }
-  private syncProvides(): void { this.providedPalette = this.palette; this.providedEngine = this.searchEngine; }
-  private onEngineChange(): void { this.providedEngine = this.searchEngine; this.rebuildSuggestions(); }
+  private syncProvides(): void { this.obPalette = this.palette; this.obEngine = this.searchEngine; }
+  private onEngineChange(): void { this.obEngine = this.searchEngine; this.rebuildSuggestions(); }
 
   private rebuildSuggestions(): void {
     const query = this.inputText.trim(); const isUrl = UrlHelper.looksLikeUrl(query);

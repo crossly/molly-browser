@@ -1,6 +1,6 @@
 import { webview } from '@kit.ArkWeb';
 import { pasteboard } from '@kit.BasicServicesKit';
-import { window } from '@kit.ArkUI';
+import { KeyboardAvoidMode, window } from '@kit.ArkUI';
 import { common } from '@kit.AbilityKit';
 import { picker } from '@kit.CoreFileKit';
 import {
@@ -119,6 +119,7 @@ struct Index {
   private tabSeq: number = 1; private loaded: boolean = false; private secondaryHydrated: boolean = false;
 
   aboutToAppear(): void {
+    try { this.getUIContext().setKeyboardAvoidMode(KeyboardAvoidMode.RESIZE); } catch (_ke) {}
     this.loadData();
     if (this.tabs.length === 0) { this.createTab('', false, true); }
     this.consumeIncoming();

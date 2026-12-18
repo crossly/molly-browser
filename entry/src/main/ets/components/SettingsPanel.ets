@@ -148,15 +148,15 @@ struct SettingsBarCard {
 export struct SettingsPanel {
   @Prop @Watch('syncProvides') palette: BrowserPalette; @Prop @Watch('syncProvides') settings: BrowserSettings = createDefaultSettings(); @Prop bottomAvoidHeight: number = 16;
   @Prop detectedHand: GripHand = 'right'; @Prop gripSource: GripDetectionSource = 'default'; @Prop @Watch('syncProvides') layout: LayoutMetrics = createDefaultLayoutMetrics();
-  @Provide('spPalette') providedPalette: BrowserPalette = this.palette;
-  @Provide('spSettings') providedSettings: BrowserSettings = createDefaultSettings();
-  @Provide('spUaWidth') providedUaWidth: string = '48.6%';
+  @Provide('spPalette') spPalette: BrowserPalette = this.palette;
+  @Provide('spSettings') spSettings: BrowserSettings = createDefaultSettings();
+  @Provide('spUaWidth') spUaWidth: string = '48.6%';
   @State customUaDraft: string = '';
   onUpdateSettings: (next: BrowserSettings) => void = () => {}; onOpenPerformanceCenter: () => void = () => {};
   onOpenPrivacyPolicy: () => void = () => {}; onCopyUserAgent: (ua: string) => void = () => {}; onRequestClearCache: () => void = () => {};
 
   aboutToAppear(): void { this.syncProvides(); this.customUaDraft = this.settings.customUserAgent; }
-  private syncProvides(): void { this.providedPalette = this.palette; this.providedSettings = this.settings; this.providedUaWidth = this.layout.uaCardWidthPct; }
+  private syncProvides(): void { this.spPalette = this.palette; this.spSettings = this.settings; this.spUaWidth = this.layout.uaCardWidthPct; }
   private patch(fn: (d: BrowserSettings) => void): void { const d = cloneSettings(this.settings); fn(d); this.onUpdateSettings(d); }
   private uaText(): string { return UserAgentManager.resolveUserAgent(this.settings.userAgentPreset, this.settings.customUserAgent, false); }
   private setEngine(id: SearchEngineId): void { if (this.settings.searchEngine !== id) { this.patch((d: BrowserSettings) => { d.searchEngine = id; }); } }

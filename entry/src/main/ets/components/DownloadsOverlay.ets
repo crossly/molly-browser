@@ -99,8 +99,8 @@ export struct DownloadsOverlay {
   @Prop usingSystemDownloadDir: boolean = false; @Prop downloadDirLabel: string = '系统「下载」目录';
   @Prop layout: LayoutMetrics = createDefaultLayoutMetrics();
 
-  @Provide('dlPalette') providedPalette: BrowserPalette = this.palette;
-  @Provide('dlOpeningGuid') openingGuid: string = '';
+  @Provide('dlPalette') dlPalette: BrowserPalette = this.palette;
+  @Provide('dlOpeningGuid') dlOpeningGuid: string = '';
   @State @Watch('syncView') searchQuery: string = '';
   @State @Watch('syncView') filterTab: DownloadFilterTab = 'all';
   @State activeCount: number = 0; @State completedCount: number = 0; @State hasClearable: boolean = false; @State filteredCount: number = 0;
@@ -117,7 +117,7 @@ export struct DownloadsOverlay {
 
   aboutToAppear(): void { this.syncPalette(); this.syncView(); this.onRegisterBack(() => this.handleInternalBack()); }
   aboutToDisappear(): void { this.onRegisterBack(undefined); }
-  private syncPalette(): void { this.providedPalette = this.palette; }
+  private syncPalette(): void { this.dlPalette = this.palette; }
 
   private syncView(): void {
     const q = this.searchQuery.trim().toLowerCase();
@@ -152,9 +152,9 @@ export struct DownloadsOverlay {
     else { this.onCancel(item.guid); }
   }
   private triggerOpenFile(item: DownloadRecord): void {
-    if (item.state !== 'completed' || this.openingGuid === item.guid) { return; }
-    fireHaptic(HAPTIC_TICK); const guid = item.guid; this.openingGuid = guid;
-    const clear = (): void => { if (this.openingGuid === guid) { this.openingGuid = ''; } };
+    if (item.state !== 'completed' || this.dlOpeningGuid === item.guid) { return; }
+    fireHaptic(HAPTIC_TICK); const guid = item.guid; this.dlOpeningGuid = guid;
+    const clear = (): void => { if (this.dlOpeningGuid === guid) { this.dlOpeningGuid = ''; } };
     setTimeout(clear, 900); this.onOpenFile(item, clear);
   }
   private emptyTitle(): string {

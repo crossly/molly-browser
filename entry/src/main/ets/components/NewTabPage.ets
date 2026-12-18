@@ -57,9 +57,9 @@ export struct NewTabPage {
   @Prop @Watch('syncProvides') layout: LayoutMetrics = createDefaultLayoutMetrics();
   @State @Watch('syncProvides') isEditingShortcuts: boolean = false;
   @State showAddDialog: boolean = false;
-  @Provide('ntpPalette') providedPalette: BrowserPalette = this.palette;
-  @Provide('ntpEditing') providedEditing: boolean = false;
-  @Provide('ntpIconSize') providedIconSize: number = 48;
+  @Provide('ntpPalette') ntpPalette: BrowserPalette = this.palette;
+  @Provide('ntpEditing') ntpEditing: boolean = false;
+  @Provide('ntpIconSize') ntpIconSize: number = 48;
   onSearchBarTap: () => void = () => {};
   onOpenUrl: (url: string) => void = () => {};
   onToggleToolbarPosition: () => void = () => {};
@@ -69,9 +69,9 @@ export struct NewTabPage {
   onRegisterBack: (handler: (() => boolean) | undefined) => void = () => {};
 
   private syncProvides(): void {
-    this.providedPalette = this.palette;
-    this.providedEditing = this.isEditingShortcuts;
-    this.providedIconSize = this.layout.ntpIconSize;
+    this.ntpPalette = this.palette;
+    this.ntpEditing = this.isEditingShortcuts;
+    this.ntpIconSize = this.layout.ntpIconSize;
   }
 
   aboutToAppear(): void {

@@ -3,6 +3,11 @@
 版本编码规范：`versionCode = MAJOR * 1_000_000 + MINOR * 10_000 + PATCH * 100 + BUILD`  
 后续迭代可通过 `node scripts/bump-version.mjs [build|patch|minor|major]` 自动同步更新 `AppScope/app.json5` 与 `AppVersion.ets`。
 
+## v1.4.0 · Build 4 (`versionCode: 1040004`)
+- **修复打开「设置」直接闪退的致命问题**：根除 ArkUI V1 父子组件（`PanelsOverlay` 与 `SettingsPanel`）因同时声明同名 `@Provide` 属性 `providedPalette` 触发的 `Duplicate @Provide property` 运行时异常，将全项目 6 处组件（设置、面板、首页、地址栏、多标签页、下载管理）的 `@Provide` 变量名全部改为全局唯一。
+- **修复底部工具栏地址栏弹出键盘时联想列表被顶出屏幕问题**：在 `EntryAbility.ets` 启用 `KeyboardAvoidMode.RESIZE`，确保弹出系统键盘时地址栏搜索建议与引擎快切条完整展示在可视区域内。
+- **DevEco HarmonyOS 7.0.0（Mate 90 Pro）模拟器全量端到端实测通过**：完整覆盖首页快捷方式长按编辑、设置页全控件与深浅色主题、地址栏实时联想与引擎快切、底部上滑/顶部下滑展开多标签页、新建/无痕/关闭撤销、历史/书签/离线/下载管理、内核性能中心、ArkWeb 网页加载与页内查找，全程零闪退、零 `JsCrash`。
+
 ## v1.4.0 · Build 3 (`versionCode: 1040003`)
 - **全量巡检并根治 7 处 ArkUI V1 静默响应失效隐患（保留 v1.4.0 全部虚拟化与零重建性能优势）**：
   - **设置页静态分段控件与 UA 预设卡 (`SettingsPanel.ets`)**：通过 `@Provide`/`@Consume` 响应驱动 `SettingsSegPill` 与 `UaPresetCard`，解决纯静态 Key `ForEach` 下点击搜索引擎、主题外观、文字缩放、新建按钮位置、UA 预设与活跃标签上限时高亮态卡住不更新的问题。
