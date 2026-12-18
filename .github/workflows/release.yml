@@ -1,0 +1,156 @@
+name: Release Unsigned HAP
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Release tag name (leave blank to use v<versionName> from AppScope/app.json5)'
+        required: false
+        default: ''
+        type: string
+      prerelease:
+        description: 'Mark release as pre-release'
+        required: false
+        default: false
+        type: boolean
+
+permissions:
+  contents: write
+
+jobs:
+  build-and-release:
+    name: Build & Publish Release Unsigned HAP
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install Linux dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libgl1-mesa-dev
+
+      - name: Setup JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '17'
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Setup HarmonyOS CLI tools
+        uses: ErBWs/setup-ohos@v2
+        with:
+          version: '26.0.1.450'
+          cache: true
+
+      - name: Install OHPM dependencies
+        run: ohpm install --all
+
+      - name: Build Release Unsigned HAP
+        env:
+          DEVECO_SDK_HOME: ${{ env.HOS_SDK_HOME }}
+        run: |
+          hvigorw assembleHap --mode module -p module=entry@default -p product=default -p buildMode=release --no-daemon
+
+      - name: Package release assets & checksums
+        id: meta
+        run: |
+          VERSION=$(sed -n 's/.*"versionName"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' AppScope/app.json5 | head -n 1)
+          VCODE=$(sed -n 's/.*"versionCode"[[:space:]]*:[[:space:]]*\([0-9]*\).*/\1/p' AppScope/app.json5 | head -n 1)
+          BUILD=$((VCODE % 100))
+
+          if [ "${{ github.event_name }}" = "push" ]; then
+            TAG="${GITHUB_REF_NAME}"
+          elif [ -n "${{ inputs.tag }}" ]; then
+            TAG="${{ inputs.tag }}"
+          else
+            TAG="v${VERSION}"
+          fi
+
+          HAP=$(find entry/build/default/outputs -name 'entry-default-unsigned.hap' | head -n 1)
+          if [ -z "$HAP" ]; then
+            echo "ERROR: entry-default-unsigned.hap not found!"
+            find entry/build -maxdepth 5 2>/dev/null || true
+            exit 1
+          fi
+
+          mkdir -p dist
+          ASSET_NAME="Molly-v${VERSION}-b${BUILD}-release-unsigned.hap"
+          cp "$HAP" "dist/${ASSET_NAME}"
+          (cd dist && sha256sum "${ASSET_NAME}" > SHA256SUMS.txt)
+
+          echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
+          echo "vcode=${VCODE}" >> "$GITHUB_OUTPUT"
+          echo "build=${BUILD}" >> "$GITHUB_OUTPUT"
+          echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
+          echo "asset=${ASSET_NAME}" >> "$GITHUB_OUTPUT"
+
+          ls -lh dist/
+          cat dist/SHA256SUMS.txt
+
+      - name: Upload workflow artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Molly-${{ steps.meta.outputs.tag }}-release-unsigned
+          path: dist/
+
+      - name: Prepare release notes
+        run: |
+          VERSION="${{ steps.meta.outputs.version }}"
+          VCODE="${{ steps.meta.outputs.vcode }}"
+          BUILD="${{ steps.meta.outputs.build }}"
+          ASSET="${{ steps.meta.outputs.asset }}"
+          SHA=$(awk '{print $1}' dist/SHA256SUMS.txt)
+
+          {
+            echo "## 茉莉浏览器 · Molly ${VERSION} (Build ${BUILD} / \`${VCODE}\`)"
+            echo ""
+            echo "### 产物说明"
+            echo "- 文件：\`${ASSET}\`（**Release 未签名包 / Unsigned HAP**，已开启混淆优化，不含私钥签名）"
+            echo "- SHA-256：\`${SHA}\`"
+            echo "- 安装方式：请使用您自己的 HarmonyOS 开发者证书 / Profile 签名后，通过 \`hdc install -r <signed.hap>\` 安装。"
+            echo ""
+            echo "### 更新内容"
+          } > release-notes.md
+
+          python3 - "$VERSION" >> release-notes.md <<'PY'
+          import re, sys
+          ver = sys.argv[1]
+          txt = open('CHANGELOG.md', encoding='utf-8').read()
+          blocks = re.split(r'(?m)^(?=## )', txt)
+          matched = [b.strip() for b in blocks if b.startswith(f'## v{ver}')]
+          if matched:
+              print('\n\n'.join(matched))
+          else:
+              print('详见仓库 [CHANGELOG.md](CHANGELOG.md)。')
+          PY
+
+      - name: Publish GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ steps.meta.outputs.tag }}
+          VERSION: ${{ steps.meta.outputs.version }}
+          BUILD: ${{ steps.meta.outputs.build }}
+          ASSET: ${{ steps.meta.outputs.asset }}
+        run: |
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" "dist/${ASSET}" "dist/SHA256SUMS.txt" --clobber
+            gh release edit "$TAG" --notes-file release-notes.md
+          else
+            EXTRA_FLAGS=""
+            if [ "${{ inputs.prerelease }}" = "true" ]; then
+              EXTRA_FLAGS="--prerelease"
+            fi
+            gh release create "$TAG" "dist/${ASSET}" "dist/SHA256SUMS.txt" \
+              --title "Molly ${TAG} (Build ${BUILD})" \
+              --notes-file release-notes.md \
+              $EXTRA_FLAGS
+          fi
