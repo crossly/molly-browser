@@ -1,4 +1,5 @@
 import { webview } from '@kit.ArkWeb';
+import { image } from '@kit.ImageKit';
 import { pasteboard } from '@kit.BasicServicesKit';
 import { vibrator } from '@kit.SensorServiceKit';
 import { window } from '@kit.ArkUI';
@@ -131,6 +132,8 @@ struct Index {
   private pullHapticFired: boolean = false;
   private pullTimerId: number = -1;
   private blockedTimerId: number = -1;
+  private previewTimerId: number = -1;
+  private capturingTabId: string = '';
   private vpW: number = 400;
   private vpH: number = 700;
   private lastScrollY: number = 0;
@@ -153,6 +156,7 @@ struct Index {
     this.dismissContextMenu();
     this.resolveJsDialog(false, '');
     this.persistSession();
+    for (let i = 0; i < this.tabs.length; i++) { this.releaseTabBitmaps(this.tabs[i]); }
     StorageService.flushNow();
   }
 
@@ -196,6 +200,84 @@ struct Index {
     if (this.pullTimerId !== -1) { clearTimeout(this.pullTimerId); this.pullTimerId = -1; }
     if (this.blockedTimerId !== -1) { clearTimeout(this.blockedTimerId); this.blockedTimerId = -1; }
     if (this.undoTimerId !== -1) { clearTimeout(this.undoTimerId); this.undoTimerId = -1; }
+    if (this.previewTimerId !== -1) { clearTimeout(this.previewTimerId); this.previewTimerId = -1; }
+  }
+
+  private releaseTabBitmaps(t: BrowserTab): void {
+    if (t.previewSnapshot !== null) {
+      const pm = t.previewSnapshot;
+      t.previewSnapshot = null;
+      try { pm.release().catch(() => {}); } catch (_e) {}
+    }
+    if (t.favicon !== null) {
+      const fv = t.favicon;
+      t.favicon = null;
+      try { fv.release().catch(() => {}); } catch (_e) {}
+    }
+  }
+
+  private prunePreviewSnapshots(): void {
+    const withSnap: BrowserTab[] = [];
+    for (let i = 0; i < this.tabs.length; i++) {
+      if (this.tabs[i].previewSnapshot !== null) { withSnap.push(this.tabs[i]); }
+    }
+    if (withSnap.length <= 16) { return; }
+    withSnap.sort((a: BrowserTab, b: BrowserTab) => a.lastActiveTime - b.lastActiveTime);
+    let excess = withSnap.length - 16;
+    for (let i = 0; i < withSnap.length && excess > 0; i++) {
+      const c = withSnap[i];
+      if (c.id === this.activeTabId || c.previewSnapshot === null) { continue; }
+      const old = c.previewSnapshot;
+      c.previewSnapshot = null;
+      c.previewRevision++;
+      try { old.release().catch(() => {}); } catch (_e) {}
+      excess--;
+    }
+  }
+
+  private captureTabPreview(target: BrowserTab | null): void {
+    if (target === null || target.isNewTab || target.isIncognito || target.isSleeping || !target.isControllerAttached) { return; }
+    if (target.id !== this.activeTabId || this.capturingTabId === target.id) { return; }
+    const tabId = target.id;
+    this.capturingTabId = tabId;
+    try {
+      this.getUIContext().getComponentSnapshot().get(`molly_web_${tabId}`, { scale: 0.30, waitUntilRenderFinished: false })
+        .then((pm: image.PixelMap) => {
+          if (this.capturingTabId === tabId) { this.capturingTabId = ''; }
+          const liveTab = this.tabs.find((x: BrowserTab) => x.id === tabId);
+          if (!liveTab || liveTab.isNewTab || liveTab.isIncognito) {
+            try { pm.release().catch(() => {}); } catch (_e) {}
+            return;
+          }
+          const prev = liveTab.previewSnapshot;
+          liveTab.previewSnapshot = pm;
+          liveTab.previewRevision++;
+          if (prev !== null && prev !== pm) {
+            try { prev.release().catch(() => {}); } catch (_e) {}
+          }
+          this.prunePreviewSnapshots();
+          this.uiRevision++;
+        })
+        .catch(() => {
+          if (this.capturingTabId === tabId) { this.capturingTabId = ''; }
+        });
+    } catch (_e) {
+      if (this.capturingTabId === tabId) { this.capturingTabId = ''; }
+    }
+  }
+
+  private scheduleActivePreviewCapture(delayMs: number): void {
+    if (this.previewTimerId !== -1) { clearTimeout(this.previewTimerId); }
+    this.previewTimerId = setTimeout(() => {
+      this.previewTimerId = -1;
+      this.captureTabPreview(this.activeTab());
+    }, delayMs);
+  }
+
+  private openTabSwitcher(): void {
+    this.captureTabPreview(this.activeTab());
+    this.tabSwitcherIncognito = this.activeIsIncognito;
+    this.showTabSwitcher = true;
   }
 
   private dismissContextMenu(): void {
@@ -505,6 +587,9 @@ struct Index {
   private activateTab(id: string): void {
     const target = this.tabs.find((t: BrowserTab) => t.id === id);
     if (!target) { return; }
+    if (this.activeTabId.length > 0 && this.activeTabId !== id) {
+      this.captureTabPreview(this.activeTab());
+    }
     KernelOptimizer.wakeTab(target);
     this.activeTabId = id;
     this.tabSwitcherIncognito = target.isIncognito;
@@ -532,6 +617,7 @@ struct Index {
 
   private disposeTab(t: BrowserTab): void {
     if (t.isControllerAttached) { try { t.controller.onInactive(); t.controller.stopAllMedia(); } catch (_e) {} }
+    this.releaseTabBitmaps(t);
     AdBlocker.removeTab(t.id);
     PerformanceMonitor.clearTabTiming(t.id);
   }
@@ -775,6 +861,7 @@ struct Index {
         Stack() {
           ForEach(this.mountedWebTabs, (tab: BrowserTab) => {
             Web({ src: tab.url, controller: tab.controller, incognitoMode: tab.isIncognito })
+              .id(`molly_web_${tab.id}`)
               .width('100%').height('100%')
               .backgroundColor(this.palette.pageBg)
               .expandSafeArea([SafeAreaType.SYSTEM], this.isStaticTopBar() ? [SafeAreaEdge.BOTTOM] : [SafeAreaEdge.TOP, SafeAreaEdge.BOTTOM])
@@ -837,6 +924,17 @@ struct Index {
             .onTitleReceive((e) => {
               if (e?.title) { tab.title = e.title; if (tab.id === this.activeTabId) { this.activeTitle = tab.title; } }
             })
+            .onFaviconReceived((e) => {
+              if (e?.favicon) {
+                const oldFav = tab.favicon;
+                tab.favicon = e.favicon;
+                tab.previewRevision++;
+                if (oldFav !== null && oldFav !== e.favicon) {
+                  try { oldFav.release().catch(() => {}); } catch (_e) {}
+                }
+                this.uiRevision++;
+              }
+            })
             .onPageEnd((e) => {
               if (e?.url) { tab.url = e.url; }
               tab.isLoading = false; tab.progress = 100;
@@ -852,6 +950,7 @@ struct Index {
               this.recordHistory(tab);
               this.syncState();
               this.persistSession();
+              if (tab.id === this.activeTabId) { this.scheduleActivePreviewCapture(320); }
             })
             .onRefreshAccessedHistory(() => {
               try {
@@ -1037,7 +1136,7 @@ struct Index {
             onReloadOrStop: () => this.reloadOrStop(),
             onOmniboxTap: () => { this.showOmnibox = true; },
             onSiteInfoTap: () => { this.showSiteInfo = true; },
-            onTabSwitcherTap: () => { this.tabSwitcherIncognito = this.activeIsIncognito; this.showTabSwitcher = true; },
+            onTabSwitcherTap: () => this.openTabSwitcher(),
             onTabCounterLongPress: () => { this.showTabQuickActions = true; },
             onSwipeSwitchTab: (d: number) => this.swipeTab(d),
             onMenuTap: () => { this.showOverflowMenu = true; }

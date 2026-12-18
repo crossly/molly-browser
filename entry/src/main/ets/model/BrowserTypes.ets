@@ -1,4 +1,5 @@
 import { webview } from '@kit.ArkWeb';
+import { image } from '@kit.ImageKit';
 
 export enum ToolbarPosition { TOP = 'top', BOTTOM = 'bottom' }
 export enum ThemeMode { SYSTEM = 'system', LIGHT = 'light', DARK = 'dark' }
@@ -162,6 +163,9 @@ export class BrowserTab {
   loadError: string = '';
   isReaderMode: boolean = false;
   blockedCount: number = 0;
+  previewSnapshot: image.PixelMap | null = null;
+  favicon: image.PixelMap | null = null;
+  previewRevision: number = 0;
   controller: webview.WebviewController = new webview.WebviewController();
 
   constructor(id: string, url: string, isIncognito: boolean, isDesktopMode: boolean) {

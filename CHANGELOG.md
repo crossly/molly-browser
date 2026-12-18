@@ -3,6 +3,9 @@
 版本编码规范：`versionCode = MAJOR * 1_000_000 + MINOR * 10_000 + PATCH * 100 + BUILD`  
 后续迭代可通过 `node scripts/bump-version.mjs [build|patch|minor|major]` 自动同步更新 `AppScope/app.json5` 与 `AppVersion.ets`。
 
+## v1.1.0 · Build 4 (`versionCode: 1010004`)
+- **标签页管理真实页面预览与 Favicon**：通过 ArkUI `getComponentSnapshot`（0.30x 缩放轻内存抓拍）与 ArkWeb `onFaviconReceived` 渲染真实网页首屏缩略图与网站图标，顶部对齐完整展示网页头部内容；无痕页面自动隐藏预览保护隐私；支持标签页实时搜索筛选与最多 16 张缩略图自动内存回收。
+
 ## v1.1.0 · Build 3 (`versionCode: 1010003`)
 - **DevEco 全形态机型响应式尺寸适配**：读取 DevEco Studio 官方机型库（API 12–26.0.1），构建统一断点与形态适配引擎 `LayoutMetrics.ets`，联动 `GripAwarenessService` 完整适配方屏外屏（327×327）、直板/窄外屏（346–388vp）、16:9.5/16:10 阔屏（440vp）、手机横屏（744–809×376–440vp）、大折叠/三折双屏（712vp `md`）、折叠悬停与三折全展/平板（1024–1138vp `lg`），自动调节工具栏尺寸与侧边停靠、新标签页 3–6 列快捷网格、标签页管理 1–4 列卡片布局、设置页 1–3 列 UA 卡片及弹窗宽度。
 

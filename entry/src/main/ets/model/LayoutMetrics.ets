@@ -102,7 +102,7 @@ export function resolveLayoutMetrics(wVp: number, hVp: number, formFactor: Scree
       isWideCanvas: false, isCompactHeight: true,
       toolbarHeight: 46, toolbarBtnSize: 30, floatingBarMaxWidth: 320, floatingBarSideAnchor: false,
       ntpColumns: 3, ntpMaxWidth: 320, ntpTopSpacer: 8, ntpIconSize: 40, ntpLogoSize: 36,
-      tabGridColumns: 1, tabCardHeight: 132, settingsMaxWidth: 340, uaCardWidthPct: '100%',
+      tabGridColumns: 1, tabCardHeight: 150, settingsMaxWidth: 340, uaCardWidthPct: '100%',
       sheetMaxWidth: 306, overflowMenuWidth: 252, horizontalPadding: 10
     };
   }
@@ -112,7 +112,7 @@ export function resolveLayoutMetrics(wVp: number, hVp: number, formFactor: Scree
       isWideCanvas: true, isCompactHeight: true,
       toolbarHeight: 46, toolbarBtnSize: 32, floatingBarMaxWidth: 520, floatingBarSideAnchor: true,
       ntpColumns: 6, ntpMaxWidth: 680, ntpTopSpacer: 10, ntpIconSize: 42, ntpLogoSize: 38,
-      tabGridColumns: 3, tabCardHeight: 146, settingsMaxWidth: 680, uaCardWidthPct: '32%',
+      tabGridColumns: 3, tabCardHeight: 162, settingsMaxWidth: 680, uaCardWidthPct: '32%',
       sheetMaxWidth: 440, overflowMenuWidth: 288, horizontalPadding: 18
     };
   }
@@ -122,7 +122,7 @@ export function resolveLayoutMetrics(wVp: number, hVp: number, formFactor: Scree
       isWideCanvas: true, isCompactHeight: false,
       toolbarHeight: 54, toolbarBtnSize: 36, floatingBarMaxWidth: 660, floatingBarSideAnchor: true,
       ntpColumns: 5, ntpMaxWidth: 760, ntpTopSpacer: 36, ntpIconSize: 54, ntpLogoSize: 54,
-      tabGridColumns: 4, tabCardHeight: 204, settingsMaxWidth: 820, uaCardWidthPct: '32%',
+      tabGridColumns: 4, tabCardHeight: 240, settingsMaxWidth: 820, uaCardWidthPct: '32%',
       sheetMaxWidth: 520, overflowMenuWidth: 312, horizontalPadding: 24
     };
   }
@@ -132,7 +132,7 @@ export function resolveLayoutMetrics(wVp: number, hVp: number, formFactor: Scree
       isWideCanvas: true, isCompactHeight: false,
       toolbarHeight: 52, toolbarBtnSize: 34, floatingBarMaxWidth: 540, floatingBarSideAnchor: true,
       ntpColumns: 5, ntpMaxWidth: 660, ntpTopSpacer: 30, ntpIconSize: 52, ntpLogoSize: 50,
-      tabGridColumns: 3, tabCardHeight: 194, settingsMaxWidth: 720, uaCardWidthPct: '32%',
+      tabGridColumns: 3, tabCardHeight: 228, settingsMaxWidth: 720, uaCardWidthPct: '32%',
       sheetMaxWidth: 460, overflowMenuWidth: 300, horizontalPadding: 20
     };
   }
@@ -142,7 +142,7 @@ export function resolveLayoutMetrics(wVp: number, hVp: number, formFactor: Scree
       isWideCanvas: false, isCompactHeight: false,
       toolbarHeight: 52, toolbarBtnSize: 34, floatingBarMaxWidth: 720, floatingBarSideAnchor: false,
       ntpColumns: 4, ntpMaxWidth: 560, ntpTopSpacer: 32, ntpIconSize: 50, ntpLogoSize: 50,
-      tabGridColumns: 2, tabCardHeight: 188, settingsMaxWidth: 640, uaCardWidthPct: '48.6%',
+      tabGridColumns: 2, tabCardHeight: 220, settingsMaxWidth: 640, uaCardWidthPct: '48.6%',
       sheetMaxWidth: 410, overflowMenuWidth: 286, horizontalPadding: 16
     };
   }
@@ -152,7 +152,7 @@ export function resolveLayoutMetrics(wVp: number, hVp: number, formFactor: Scree
     isWideCanvas: false, isCompactHeight: false,
     toolbarHeight: 52, toolbarBtnSize: 34, floatingBarMaxWidth: 720, floatingBarSideAnchor: false,
     ntpColumns: 4, ntpMaxWidth: 540, ntpTopSpacer: 28, ntpIconSize: 46, ntpLogoSize: 46,
-    tabGridColumns: 2, tabCardHeight: 182, settingsMaxWidth: 600, uaCardWidthPct: '48.6%',
+    tabGridColumns: 2, tabCardHeight: 210, settingsMaxWidth: 600, uaCardWidthPct: '48.6%',
     sheetMaxWidth: 380, overflowMenuWidth: 274, horizontalPadding: 14
   };
 }
