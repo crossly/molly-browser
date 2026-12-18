@@ -3,10 +3,12 @@ import { common, wantAgent, WantAgent } from '@kit.AbilityKit';
 import { DownloadRecord, formatBytes, formatSpeed } from './DownloadManager';
 
 // Single reusable notification for Molly downloads (progress -> completion in-place on ID 10086).
+// Uses a monotonic sequence number + immutable snapshots + anti-1600009 spacing/retry
+// so fast downloads never let a stale progress frame overwrite completion or get rate-limited.
 export class DownloadNotificationService {
   private static readonly NOTIFICATION_ID: number = 10086;
-  private static readonly UPDATE_INTERVAL_MS: number = 650;
-  private static readonly MIN_PERCENT_STEP: number = 4;
+  private static readonly PROGRESS_INTERVAL_MS: number = 700;
+  private static readonly TERMINAL_MIN_GAP_MS: number = 320;
 
   private static hostContext: common.UIAbilityContext | undefined = undefined;
   private static permissionAsked: boolean = false;
@@ -18,6 +20,7 @@ export class DownloadNotificationService {
   private static lastPublishAt: number = 0;
   private static lastPercent: number = -1;
   private static lastGuid: string = '';
+  private static seq: number = 0;
 
   public static init(ctx: common.UIAbilityContext | undefined): void {
     if (!ctx) { return; }
@@ -28,117 +31,160 @@ export class DownloadNotificationService {
   }
 
   public static onDownloadStarted(rec: DownloadRecord, activeCount: number): void {
-    DownloadNotificationService.lastPublishAt = 0;
+    const mySeq = ++DownloadNotificationService.seq;
+    const fileName = rec.fileName;
+    const guid = rec.guid;
+    const pct = Math.max(0, Math.min(99, rec.percent));
+    const total = rec.totalBytes;
+    const recv = rec.receivedBytes;
+    const speed = rec.speedBytesPerSec;
     DownloadNotificationService.lastPercent = -1;
-    DownloadNotificationService.ensurePermissionAndPublish(() => {
-      DownloadNotificationService.publishProgress(rec, activeCount, true);
+    DownloadNotificationService.ensurePermissionAndReady(true, () => {
+      if (mySeq !== DownloadNotificationService.seq) { return; }
+      DownloadNotificationService.publishProgress(mySeq, guid, fileName, pct, recv, total, speed, activeCount, true);
     });
   }
 
   public static onDownloadProgress(rec: DownloadRecord, activeCount: number): void {
-    if (!DownloadNotificationService.enabled) { return; }
+    if (!DownloadNotificationService.enabled || rec.state !== 'downloading' || rec.percent >= 100) { return; }
     const now = Date.now();
     const sameTask = DownloadNotificationService.lastGuid === rec.guid;
-    const pctDelta = Math.abs(rec.percent - DownloadNotificationService.lastPercent);
-    if (sameTask && now - DownloadNotificationService.lastPublishAt < DownloadNotificationService.UPDATE_INTERVAL_MS && pctDelta < DownloadNotificationService.MIN_PERCENT_STEP) {
+    if (sameTask && now - DownloadNotificationService.lastPublishAt < DownloadNotificationService.PROGRESS_INTERVAL_MS) {
       return;
     }
-    DownloadNotificationService.publishProgress(rec, activeCount, false);
+    const mySeq = ++DownloadNotificationService.seq;
+    const pct = Math.max(0, Math.min(98, rec.percent));
+    DownloadNotificationService.publishProgress(
+      mySeq, rec.guid, rec.fileName, pct, rec.receivedBytes, rec.totalBytes, rec.speedBytesPerSec, activeCount, false
+    );
   }
 
   public static onDownloadCompleted(rec: DownloadRecord, remainingActive: DownloadRecord | null, remainingCount: number): void {
-    if (!DownloadNotificationService.enabled) { return; }
+    const mySeq = ++DownloadNotificationService.seq;
     if (remainingActive !== null && remainingCount > 0) {
-      DownloadNotificationService.publishProgress(remainingActive, remainingCount, true);
+      const remGuid = remainingActive.guid;
+      const remName = remainingActive.fileName;
+      const remPct = Math.max(0, Math.min(98, remainingActive.percent));
+      const remRecv = remainingActive.receivedBytes;
+      const remTotal = remainingActive.totalBytes;
+      const remSpeed = remainingActive.speedBytesPerSec;
+      DownloadNotificationService.ensurePermissionAndReady(false, () => {
+        if (mySeq !== DownloadNotificationService.seq) { return; }
+        DownloadNotificationService.publishProgress(mySeq, remGuid, remName, remPct, remRecv, remTotal, remSpeed, remainingCount, false);
+      });
       return;
     }
+
+    const fileName = rec.fileName;
+    const guid = rec.guid;
     const sizeText = formatBytes(rec.totalBytes > 0 ? rec.totalBytes : rec.receivedBytes);
-    DownloadNotificationService.publishSingle({
-      id: DownloadNotificationService.NOTIFICATION_ID,
-      notificationSlotType: notificationManager.SlotType.SERVICE_INFORMATION,
-      isOngoing: false,
-      isAlertOnce: false,
-      tapDismissed: true,
-      content: {
-        notificationContentType: notificationManager.ContentType.NOTIFICATION_CONTENT_BASIC_TEXT,
-        normal: {
-          title: '下载完成',
-          text: `${rec.fileName}（${sizeText}）`,
-          additionalText: '点击查看或打开'
+    DownloadNotificationService.ensurePermissionAndReady(false, () => {
+      if (mySeq !== DownloadNotificationService.seq) { return; }
+      const req: notificationManager.NotificationRequest = {
+        id: DownloadNotificationService.NOTIFICATION_ID,
+        notificationSlotType: notificationManager.SlotType.SERVICE_INFORMATION,
+        isOngoing: false,
+        isAlertOnce: false,
+        tapDismissed: true,
+        content: {
+          notificationContentType: notificationManager.ContentType.NOTIFICATION_CONTENT_BASIC_TEXT,
+          normal: {
+            title: '下载完成',
+            text: `${fileName}（${sizeText}）`,
+            additionalText: '点击查看或打开'
+          }
         }
+      };
+      if (DownloadNotificationService.templateSupported) {
+        req.template = {
+          name: 'downloadTemplate',
+          data: { title: '下载完成', fileName: `${fileName}（${sizeText}）`, progressValue: 100 }
+        };
       }
+      DownloadNotificationService.lastPercent = 100;
+      DownloadNotificationService.lastGuid = guid;
+      DownloadNotificationService.publishTerminal(mySeq, req, 0);
     });
-    DownloadNotificationService.lastPercent = 100;
-    DownloadNotificationService.lastGuid = rec.guid;
   }
 
   public static onDownloadPaused(rec: DownloadRecord, remainingActive: DownloadRecord | null, remainingCount: number): void {
-    if (!DownloadNotificationService.enabled) { return; }
+    const mySeq = ++DownloadNotificationService.seq;
     if (remainingActive !== null && remainingCount > 0) {
-      DownloadNotificationService.publishProgress(remainingActive, remainingCount, true);
+      const rem = remainingActive;
+      DownloadNotificationService.ensurePermissionAndReady(false, () => {
+        if (mySeq !== DownloadNotificationService.seq) { return; }
+        DownloadNotificationService.publishProgress(mySeq, rem.guid, rem.fileName, Math.min(98, rem.percent), rem.receivedBytes, rem.totalBytes, rem.speedBytesPerSec, remainingCount, false);
+      });
       return;
     }
-    DownloadNotificationService.publishSingle({
-      id: DownloadNotificationService.NOTIFICATION_ID,
-      notificationSlotType: notificationManager.SlotType.SERVICE_INFORMATION,
-      isOngoing: false,
-      isAlertOnce: true,
-      tapDismissed: true,
-      content: {
-        notificationContentType: notificationManager.ContentType.NOTIFICATION_CONTENT_BASIC_TEXT,
-        normal: {
-          title: '下载已暂停',
-          text: rec.fileName,
-          additionalText: rec.totalBytes > 0 ? `已下载 ${rec.percent}%` : formatBytes(rec.receivedBytes)
+    const fileName = rec.fileName;
+    const extra = rec.totalBytes > 0 ? `已下载 ${rec.percent}%` : formatBytes(rec.receivedBytes);
+    DownloadNotificationService.ensurePermissionAndReady(false, () => {
+      if (mySeq !== DownloadNotificationService.seq) { return; }
+      DownloadNotificationService.publishTerminal(mySeq, {
+        id: DownloadNotificationService.NOTIFICATION_ID,
+        notificationSlotType: notificationManager.SlotType.SERVICE_INFORMATION,
+        isOngoing: false,
+        isAlertOnce: true,
+        tapDismissed: true,
+        content: {
+          notificationContentType: notificationManager.ContentType.NOTIFICATION_CONTENT_BASIC_TEXT,
+          normal: { title: '下载已暂停', text: fileName, additionalText: extra }
         }
-      }
+      }, 0);
     });
   }
 
   public static onDownloadFailed(rec: DownloadRecord, remainingActive: DownloadRecord | null, remainingCount: number): void {
-    if (!DownloadNotificationService.enabled) { return; }
+    const mySeq = ++DownloadNotificationService.seq;
     if (remainingActive !== null && remainingCount > 0) {
-      DownloadNotificationService.publishProgress(remainingActive, remainingCount, true);
+      const rem = remainingActive;
+      DownloadNotificationService.ensurePermissionAndReady(false, () => {
+        if (mySeq !== DownloadNotificationService.seq) { return; }
+        DownloadNotificationService.publishProgress(mySeq, rem.guid, rem.fileName, Math.min(98, rem.percent), rem.receivedBytes, rem.totalBytes, rem.speedBytesPerSec, remainingCount, false);
+      });
       return;
     }
-    DownloadNotificationService.publishSingle({
-      id: DownloadNotificationService.NOTIFICATION_ID,
-      notificationSlotType: notificationManager.SlotType.SERVICE_INFORMATION,
-      isOngoing: false,
-      isAlertOnce: false,
-      tapDismissed: true,
-      content: {
-        notificationContentType: notificationManager.ContentType.NOTIFICATION_CONTENT_BASIC_TEXT,
-        normal: {
-          title: '下载失败',
-          text: rec.fileName,
-          additionalText: '点击查看或重试'
+    const fileName = rec.fileName;
+    DownloadNotificationService.ensurePermissionAndReady(false, () => {
+      if (mySeq !== DownloadNotificationService.seq) { return; }
+      DownloadNotificationService.publishTerminal(mySeq, {
+        id: DownloadNotificationService.NOTIFICATION_ID,
+        notificationSlotType: notificationManager.SlotType.SERVICE_INFORMATION,
+        isOngoing: false,
+        isAlertOnce: false,
+        tapDismissed: true,
+        content: {
+          notificationContentType: notificationManager.ContentType.NOTIFICATION_CONTENT_BASIC_TEXT,
+          normal: { title: '下载失败', text: fileName, additionalText: '点击查看或重试' }
         }
-      }
+      }, 0);
     });
   }
 
   public static onDownloadCanceled(remainingActive: DownloadRecord | null, remainingCount: number): void {
+    const mySeq = ++DownloadNotificationService.seq;
     if (remainingActive !== null && remainingCount > 0) {
-      if (DownloadNotificationService.enabled) {
-        DownloadNotificationService.publishProgress(remainingActive, remainingCount, true);
-      }
+      const rem = remainingActive;
+      DownloadNotificationService.ensurePermissionAndReady(false, () => {
+        if (mySeq !== DownloadNotificationService.seq) { return; }
+        DownloadNotificationService.publishProgress(mySeq, rem.guid, rem.fileName, Math.min(98, rem.percent), rem.receivedBytes, rem.totalBytes, rem.speedBytesPerSec, remainingCount, false);
+      });
       return;
     }
     try { notificationManager.cancel(DownloadNotificationService.NOTIFICATION_ID).catch(() => {}); } catch (_e) {}
   }
 
-  private static ensurePermissionAndPublish(onReady: () => void): void {
+  private static ensurePermissionAndReady(canPrompt: boolean, onReady: () => void): void {
     try {
-      const currentlyEnabled = notificationManager.isNotificationEnabledSync();
-      if (currentlyEnabled) {
+      if (notificationManager.isNotificationEnabledSync()) {
         DownloadNotificationService.enabled = true;
         DownloadNotificationService.prepareMetaAndRun(onReady);
         return;
       }
     } catch (_e) {}
 
-    if (DownloadNotificationService.permissionAsked || !DownloadNotificationService.hostContext) { return; }
+    if (!canPrompt || DownloadNotificationService.permissionAsked || !DownloadNotificationService.hostContext) { return; }
     DownloadNotificationService.permissionAsked = true;
     try {
       notificationManager.requestEnableNotification(DownloadNotificationService.hostContext).then(() => {
@@ -183,11 +229,15 @@ export class DownloadNotificationService {
     }
   }
 
-  private static publishProgress(rec: DownloadRecord, activeCount: number, isInitial: boolean): void {
-    const pct = Math.max(0, Math.min(99, rec.percent));
+  private static publishProgress(
+    mySeq: number, guid: string, fileName: string, pct: number,
+    receivedBytes: number, totalBytes: number, speedBytesPerSec: number,
+    activeCount: number, isInitial: boolean
+  ): void {
+    if (mySeq !== DownloadNotificationService.seq) { return; }
     const title = activeCount > 1 ? `正在下载 ${activeCount} 个文件` : '正在下载';
-    const speed = rec.speedBytesPerSec > 0 ? ` · ${formatSpeed(rec.speedBytesPerSec)}` : '';
-    const extra = rec.totalBytes > 0 ? `${pct}%${speed}` : `${formatBytes(rec.receivedBytes)}${speed}`;
+    const speed = speedBytesPerSec > 0 ? ` · ${formatSpeed(speedBytesPerSec)}` : '';
+    const extra = totalBytes > 0 ? `${pct}%${speed}` : `${formatBytes(receivedBytes)}${speed}`;
 
     const req: notificationManager.NotificationRequest = {
       id: DownloadNotificationService.NOTIFICATION_ID,
@@ -197,26 +247,49 @@ export class DownloadNotificationService {
       tapDismissed: false,
       content: {
         notificationContentType: notificationManager.ContentType.NOTIFICATION_CONTENT_BASIC_TEXT,
-        normal: { title: title, text: rec.fileName, additionalText: extra }
+        normal: { title: title, text: fileName, additionalText: extra }
       }
     };
     if (DownloadNotificationService.templateSupported) {
       req.template = {
         name: 'downloadTemplate',
-        data: { title: title, fileName: `${rec.fileName} (${extra})`, progressValue: pct }
+        data: { title: title, fileName: `${fileName} (${extra})`, progressValue: pct }
       };
     }
 
-    DownloadNotificationService.lastPublishAt = Date.now();
     DownloadNotificationService.lastPercent = pct;
-    DownloadNotificationService.lastGuid = rec.guid;
-    DownloadNotificationService.publishSingle(req);
+    DownloadNotificationService.lastGuid = guid;
+    DownloadNotificationService.publishWithAgent(mySeq, req, false, 0);
   }
 
-  private static publishSingle(req: notificationManager.NotificationRequest): void {
+  private static publishTerminal(mySeq: number, req: notificationManager.NotificationRequest, attempt: number): void {
+    if (mySeq !== DownloadNotificationService.seq) { return; }
+    const elapsed = Date.now() - DownloadNotificationService.lastPublishAt;
+    const waitMs = attempt === 0 && elapsed < DownloadNotificationService.TERMINAL_MIN_GAP_MS
+      ? (DownloadNotificationService.TERMINAL_MIN_GAP_MS - elapsed)
+      : 0;
+    if (waitMs > 0) {
+      setTimeout(() => DownloadNotificationService.publishWithAgent(mySeq, req, true, attempt), waitMs);
+    } else {
+      DownloadNotificationService.publishWithAgent(mySeq, req, true, attempt);
+    }
+  }
+
+  private static publishWithAgent(
+    mySeq: number, req: notificationManager.NotificationRequest, retryOnFail: boolean, attempt: number
+  ): void {
     const doPublish = (agent: WantAgent | null): void => {
+      if (mySeq !== DownloadNotificationService.seq) { return; }
       if (agent !== null) { req.wantAgent = agent; }
-      try { notificationManager.publish(req).catch(() => {}); } catch (_e) {}
+      DownloadNotificationService.lastPublishAt = Date.now();
+      try {
+        notificationManager.publish(req).catch(() => {
+          if (retryOnFail && attempt < 3 && mySeq === DownloadNotificationService.seq) {
+            const backoff = (attempt + 1) * 450;
+            setTimeout(() => DownloadNotificationService.publishWithAgent(mySeq, req, true, attempt + 1), backoff);
+          }
+        });
+      } catch (_e) {}
     };
 
     if (DownloadNotificationService.cachedAgent !== null) {

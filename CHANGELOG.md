@@ -3,6 +3,9 @@
 版本编码规范：`versionCode = MAJOR * 1_000_000 + MINOR * 10_000 + PATCH * 100 + BUILD`  
 后续迭代可通过 `node scripts/bump-version.mjs [build|patch|minor|major]` 自动同步更新 `AppScope/app.json5` 与 `AppVersion.ets`。
 
+## v1.3.0 · Build 8 (`versionCode: 1030008`)
+- **修复下载通知卡在「正在下载 99%」问题**：在 `DownloadNotificationService` 中引入单调序列号 `seq` 与不可变快照，彻底杜绝快速下载时旧进度回调乱序覆盖「下载完成」；完成态采用鸿蒙官方 `downloadTemplate` `progressValue: 100` 原位刷新为「下载完成」并自动隐藏进度条，同时增加防系统频控（`1600009`）最小间隔与最多 3 次自动退避重试，保证完成提醒必达。
+
 ## v1.3.0 · Build 7 (`versionCode: 1030007`)
 - **恢复并提速「选择打开方式」候选应用列表**：移除直接跳转单一默认应用或预览窗的行为，在 `startAbility(viewData)` 中显式携带 `showDefaultPicker: true` 保证稳定弹出候选应用列表（修复 `.hap` 误跳 WPS 移动版问题）；取消点击前多余的同步文件 IO / UTD 阻塞，对常见文档/图片/压缩包使用 O(1) 精确 MIME 缩小系统扫描范围，并保留即时触觉与加载态反馈。
 
