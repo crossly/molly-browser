@@ -3,6 +3,9 @@
 版本编码规范：`versionCode = MAJOR * 1_000_000 + MINOR * 10_000 + PATCH * 100 + BUILD`  
 后续迭代可通过 `node scripts/bump-version.mjs [build|patch|minor|major]` 自动同步更新 `AppScope/app.json5` 与 `AppVersion.ets`。
 
+## v1.4.1 · Build 7 (`versionCode: 1040107`)
+- **按设备形态精细区分沉浸模式**：网页顶部状态栏安全区避让仅对常规非折叠直板机（`compact_phone && !isFoldable`）生效；阔直板（`wide_phone`）、折叠屏（含外屏/展开/阔折叠/三折叠）与平板保持原有的顶部+底部完全沉浸式体验。
+
 ## v1.4.1 · Build 6 (`versionCode: 1040106`)
 - **修复沉浸模式下网页顶部内容与系统状态栏重叠问题**：`Index.ets` 中 `Web` 视口仅在全屏视频时向上侵入 `SafeAreaEdge.TOP`，常规浏览保持底部完全沉浸 + 顶部状态栏同色无缝融合，网页正文安全避让状态栏不再与时间/图标重叠；同步修正顶部自动隐藏工具栏展开时的位移，避免双倍留白。
 

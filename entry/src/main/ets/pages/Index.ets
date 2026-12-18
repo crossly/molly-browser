@@ -1,6 +1,6 @@
 import { webview } from '@kit.ArkWeb';
 import { pasteboard } from '@kit.BasicServicesKit';
-import { KeyboardAvoidMode, window } from '@kit.ArkUI';
+import { display, KeyboardAvoidMode, window } from '@kit.ArkUI';
 import { common } from '@kit.AbilityKit';
 import { picker } from '@kit.CoreFileKit';
 import {
@@ -8,7 +8,7 @@ import {
   FabPositionMode, getSearchEngineOption, HistoryItem, OfflinePageItem, PersistedTabSnapshot, QuickShortcut,
   RecentlyClosedTab, ToolbarPosition
 } from '../model/BrowserTypes';
-import { createDefaultLayoutMetrics, LayoutMetrics, layoutMetricsEqual, resolveLayoutMetrics } from '../model/LayoutMetrics';
+import { createDefaultLayoutMetrics, LayoutMetrics, layoutMetricsEqual, resolveLayoutMetrics, shouldAvoidTopStatusBarForWeb } from '../model/LayoutMetrics';
 import {
   applySystemBarStyle, BrowserPalette, fireHaptic, fullPageTransition, getTodayStartMs,
   HAPTIC_LONG_PRESS, HAPTIC_THRESHOLD, HAPTIC_TICK, MOTION_MICRO, MOTION_SHEET, resolvePalette, snackbarTransition
@@ -104,6 +104,7 @@ struct Index {
   @State totalBlockedRequests: number = 0; @State isFullScreenVideo: boolean = false;
   @State detectedHand: GripHand = 'right'; @State gripSource: GripDetectionSource = 'default';
   @State layout: LayoutMetrics = createDefaultLayoutMetrics();
+  @State isFoldableDevice: boolean = false;
   @State pullDistanceVp: number = 0; @State isPullRefreshing: boolean = false; @State showScrollTopFab: boolean = false;
 
   private fullScreenHandler: FullScreenExitHandler | null = null;
@@ -124,6 +125,7 @@ struct Index {
 
   aboutToAppear(): void {
     try { this.getUIContext().setKeyboardAvoidMode(KeyboardAvoidMode.RESIZE); } catch (_ke) {}
+    try { this.isFoldableDevice = display.isFoldable(); } catch (_fe) { this.isFoldableDevice = false; }
     this.loadData();
     if (this.tabs.length === 0) { this.createTab('', false, true); }
     this.consumeIncoming();
@@ -734,9 +736,16 @@ struct Index {
     this.withCtrl((c: webview.WebviewController) => c.clearMatches());
   }
   private isStaticTopBar(): boolean { return !this.isFullScreenVideo && this.settings.toolbarPosition === ToolbarPosition.TOP && !this.settings.autoHideToolbar; }
+  private shouldExpandWebTop(): boolean {
+    if (this.isFullScreenVideo) { return true; }
+    if (this.isStaticTopBar()) { return false; }
+    return !shouldAvoidTopStatusBarForWeb(this.layout.formFactor, this.isFoldableDevice);
+  }
   private webTranslateY(): number {
-    return (!this.isFullScreenVideo && !this.activeIsNewTab && this.settings.toolbarPosition === ToolbarPosition.TOP && this.settings.autoHideToolbar && this.isToolbarVisible)
-      ? this.layout.toolbarHeight : 0;
+    if (!this.isFullScreenVideo && !this.activeIsNewTab && this.settings.toolbarPosition === ToolbarPosition.TOP && this.settings.autoHideToolbar && this.isToolbarVisible) {
+      return this.shouldExpandWebTop() ? (this.topAvoidHeight + this.layout.toolbarHeight) : this.layout.toolbarHeight;
+    }
+    return 0;
   }
   private perfSnapshot(): PerformanceSnapshot {
     const _r = this.uiRevision;
@@ -752,7 +761,7 @@ struct Index {
           ForEach(this.mountedWebTabs, (tab: BrowserTab) => {
             Web({ src: tab.url, controller: tab.controller, incognitoMode: tab.isIncognito })
               .id(`molly_web_${tab.id}`).width('100%').height('100%').backgroundColor(this.palette.pageBg)
-              .expandSafeArea([SafeAreaType.SYSTEM], this.isFullScreenVideo ? [SafeAreaEdge.TOP, SafeAreaEdge.BOTTOM] : [SafeAreaEdge.BOTTOM])
+              .expandSafeArea([SafeAreaType.SYSTEM], this.shouldExpandWebTop() ? [SafeAreaEdge.TOP, SafeAreaEdge.BOTTOM] : [SafeAreaEdge.BOTTOM])
               .visibility(tab.id === this.activeTabId ? Visibility.Visible : Visibility.Hidden)
               .javaScriptAccess(true).domStorageAccess(true).fileAccess(true)
               .imageAccess(!this.settings.noImageMode).onlineImageAccess(!this.settings.noImageMode)
@@ -862,7 +871,7 @@ struct Index {
               })
           }, (tab: BrowserTab) => tab.id)
         }.width('100%').height('100%').backgroundColor(this.palette.pageBg)
-          .expandSafeArea([SafeAreaType.SYSTEM], this.isFullScreenVideo ? [SafeAreaEdge.TOP, SafeAreaEdge.BOTTOM] : [SafeAreaEdge.BOTTOM])
+          .expandSafeArea([SafeAreaType.SYSTEM], this.shouldExpandWebTop() ? [SafeAreaEdge.TOP, SafeAreaEdge.BOTTOM] : [SafeAreaEdge.BOTTOM])
           .translate({ y: this.webTranslateY() }).animation({ duration: MOTION_SHEET, curve: Curve.FastOutSlowIn })
 
         if (this.activeIsNewTab) {

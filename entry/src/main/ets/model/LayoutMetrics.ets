@@ -63,6 +63,10 @@ export function layoutMetricsEqual(a: LayoutMetrics, b: LayoutMetrics): boolean 
 
 export function createDefaultLayoutMetrics(): LayoutMetrics { return resolveLayoutMetrics(440, 744, 'wide_phone'); }
 
+export function shouldAvoidTopStatusBarForWeb(formFactor: ScreenFormFactor, isFoldableDevice: boolean): boolean {
+  return !isFoldableDevice && formFactor === 'compact_phone';
+}
+
 export function buildGridColumnsTemplate(cols: number): string {
   const n = Math.max(1, Math.min(6, Math.round(cols)));
   const parts: string[] = [];

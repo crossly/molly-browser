@@ -4,7 +4,7 @@ import { GestureController } from '../main/ets/engine/GestureController';
 import { UrlHelper } from '../main/ets/engine/UrlHelper';
 import { UserAgentManager } from '../main/ets/engine/UserAgentManager';
 import { AppVersion } from '../main/ets/model/AppVersion';
-import { classifyFormFactor, layoutMetricsEqual, resolveLayoutMetrics, resolveWidthBreakpoint } from '../main/ets/model/LayoutMetrics';
+import { classifyFormFactor, layoutMetricsEqual, resolveLayoutMetrics, resolveWidthBreakpoint, shouldAvoidTopStatusBarForWeb } from '../main/ets/model/LayoutMetrics';
 import { AdBlocker } from '../main/ets/engine/AdBlocker';
 import { PerformanceMonitor } from '../main/ets/engine/PerformanceMonitor';
 import { FaviconService } from '../main/ets/services/FaviconService';
@@ -218,6 +218,14 @@ export default function mollyCoreTest(): void {
       const m3 = resolveLayoutMetrics(712, 799, 'fold_expanded');
       expect(layoutMetricsEqual(m1, m2)).assertTrue();
       expect(layoutMetricsEqual(m1, m3)).assertFalse();
+
+      // Top status-bar avoidance applies ONLY to regular non-foldable candybar phones
+      expect(shouldAvoidTopStatusBarForWeb('compact_phone', false)).assertTrue();
+      expect(shouldAvoidTopStatusBarForWeb('wide_phone', false)).assertFalse();
+      expect(shouldAvoidTopStatusBarForWeb('compact_phone', true)).assertFalse();
+      expect(shouldAvoidTopStatusBarForWeb('fold_expanded', true)).assertFalse();
+      expect(shouldAvoidTopStatusBarForWeb('cover_square', true)).assertFalse();
+      expect(shouldAvoidTopStatusBarForWeb('tablet_wide', false)).assertFalse();
     });
   });
 
