@@ -3,6 +3,10 @@
 版本编码规范：`versionCode = MAJOR * 1_000_000 + MINOR * 10_000 + PATCH * 100 + BUILD`  
 后续迭代可通过 `node scripts/bump-version.mjs [build|patch|minor|major]` 自动同步更新 `AppScope/app.json5` 与 `AppVersion.ets`。
 
+## v1.3.0 · Build 5 (`versionCode: 1030005`)
+- **全场景真实网页 Favicon 显示与本地持久化缓存**：新增 `FaviconService` 三级图标引擎（实时 ArkWeb `onFaviconReceived` 抓拍 → 本地磁盘 PNG 原子持久化缓存离线可用 → 源站 `/favicon.ico` 及 `m.`→`www.` 智能回退与失败负缓存）与通用 `SiteFavicon` 无闪烁渐变组件。
+- **全面覆盖所有站点入口**：首页快捷网址、浏览历史、书签、离线网页、地址栏当前页与联想建议（含书签角标）、多标签页卡片（含休眠/恢复标签与最近关闭恢复条）、长按返回/前进历史栈与站点信息卡（含 HTTPS 安全角标）全部呈现真实网站图标；隐私同意前与无痕模式下严禁额外发起外网请求，加载失败优雅回退至高对比度字母徽标。
+
 ## v1.3.0 · Build 4 (`versionCode: 1030004`)
 - **全量代码审查、死代码清理与架构精简**：全面排查 35 个 ArkTS 源文件与资源目录，移除未引用图标（`ic_pause.svg`、`ic_play.svg`）、失效方法/字段/死 `@Prop` 绑定与重复逻辑，抽离共用组件库 `OverlayPrimitives.ets`、统一主题/动效/触觉令牌 `BrowserTheme.ets` 与网页缩略图抓拍服务 `TabPreviewCache.captureFromWeb`，在 100% 保持全部功能的前提下精简冗余代码并消除全部硬编码对比度隐患。
 - **全端视觉与交互语言全面统一**：

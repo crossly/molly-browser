@@ -1,7 +1,7 @@
 import { createDefaultLayoutMetrics, LayoutMetrics } from '../model/LayoutMetrics';
 import { BrowserPalette } from '../theme/BrowserTheme';
 import { UrlHelper } from '../engine/UrlHelper';
-import { BottomSheetShell, ModalDialogShell } from './OverlayPrimitives';
+import { BottomSheetShell, ModalDialogShell, SiteFavicon } from './OverlayPrimitives';
 
 export interface WebContextMenuData { linkUrl: string; imageUrl: string; linkText: string; }
 export interface WebJsDialogData { kind: 'alert' | 'confirm' | 'prompt'; url: string; message: string; defaultValue: string; }
@@ -156,6 +156,7 @@ export struct TabHistorySheet {
   @Prop palette: BrowserPalette;
   @Prop title: string = '返回历史';
   @Prop entries: TabHistoryEntry[] = [];
+  @Prop isIncognito: boolean = false;
   @Prop bottomAvoidHeight: number = 16;
   @Prop layout: LayoutMetrics = createDefaultLayoutMetrics();
 
@@ -171,10 +172,10 @@ export struct TabHistorySheet {
         ForEach(this.entries, (entry: TabHistoryEntry, idx: number) => {
           Column() {
             Row({ space: 12 }) {
-              Stack({ alignContent: Alignment.Center }) {
-                Image(entry.step < 0 ? $r('app.media.ic_back') : $r('app.media.ic_forward'))
-                  .width(15).height(15).fillColor(this.palette.accent)
-              }.width(30).height(30).borderRadius(15).backgroundColor(this.palette.accentSoftBg)
+              SiteFavicon({
+                palette: this.palette, url: entry.url, title: entry.title,
+                isIncognito: this.isIncognito, boxSize: 32, iconSize: 19, radius: 9
+              })
               Column({ space: 2 }) {
                 Text(UrlHelper.displayTitle(entry.title, entry.url, '网页'))
                   .fontSize(14).fontWeight(FontWeight.Medium).fontColor(this.palette.textPrimary)

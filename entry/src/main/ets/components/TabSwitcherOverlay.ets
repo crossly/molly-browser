@@ -2,12 +2,12 @@ import { BrowserTab, FabPositionMode, RecentlyClosedTab } from '../model/Browser
 import { buildGridColumnsTemplate, createDefaultLayoutMetrics, LayoutMetrics } from '../model/LayoutMetrics';
 import {
   BrowserPalette, fireHaptic, fullPageTransition, HAPTIC_TICK,
-  MOTION_EMPHASIS, MOTION_MICRO, MOTION_STANDARD, RADIUS_CARD, resolveHostBadgeColor
+  MOTION_EMPHASIS, MOTION_MICRO, MOTION_STANDARD, RADIUS_CARD
 } from '../theme/BrowserTheme';
 import { UrlHelper } from '../engine/UrlHelper';
 import { GripAwarenessService, GripDetectionSource, GripHand } from '../services/GripAwarenessService';
 import { TabPreviewCache } from '../services/TabPreviewCache';
-import { CircleIconBtn, ConfirmDialog, EmptyStateView, SearchFilterBar } from './OverlayPrimitives';
+import { CircleIconBtn, ConfirmDialog, EmptyStateView, SearchFilterBar, SiteFavicon } from './OverlayPrimitives';
 
 @Component
 struct SwipeableTabCard {
@@ -36,11 +36,6 @@ struct SwipeableTabCard {
     return _r >= 0 && !this.isNewTab && !this.isIncognito && TabPreviewCache.hasPreview(this.tabId);
   }
 
-  private hasFavicon(): boolean {
-    const _r = this.previewRevision;
-    return _r >= 0 && !this.isIncognito && TabPreviewCache.getFavicon(this.tabId) !== null;
-  }
-
   @Builder
   private StatusBadge(label: string, fg: string, bg: string) {
     Text(label).fontSize(9.5).fontWeight(FontWeight.Medium).fontColor(fg)
@@ -59,19 +54,19 @@ struct SwipeableTabCard {
     Column() {
       // Compact tab header with live Favicon + title + close button
       Row({ space: 7 }) {
-        Stack({ alignContent: Alignment.Center }) {
-          if (this.isIncognito) {
+        if (this.isIncognito) {
+          Stack({ alignContent: Alignment.Center }) {
             Image($r('app.media.ic_incognito')).width(13).height(13).fillColor(this.palette.accent)
-          } else if (this.isNewTab) {
-            Image($r('app.media.ic_molly_logo')).width(18).height(18).borderRadius(5).objectFit(ImageFit.Cover)
-          } else if (this.hasFavicon()) {
-            Image(TabPreviewCache.getFavicon(this.tabId)!).width(16).height(16).borderRadius(4).objectFit(ImageFit.Contain)
-          } else {
-            Text(UrlHelper.getMonogram(this.title, this.url)).fontSize(11).fontWeight(FontWeight.Bold).fontColor(this.palette.onAccent)
-          }
-        }.width(22).height(22).borderRadius(6)
-          .backgroundColor(this.isIncognito ? this.palette.accentSoftBg
-            : (this.isNewTab || this.hasFavicon() ? Color.Transparent : resolveHostBadgeColor(this.url, this.palette.isDark)))
+          }.width(22).height(22).borderRadius(6).backgroundColor(this.palette.accentSoftBg)
+        } else if (this.isNewTab) {
+          Image($r('app.media.ic_molly_logo')).width(20).height(20).borderRadius(5).objectFit(ImageFit.Cover)
+        } else {
+          SiteFavicon({
+            palette: this.palette, url: this.url, title: this.title,
+            tabId: this.tabId, previewRevision: this.previewRevision,
+            boxSize: 22, iconSize: 16, radius: 6, solidMonogramBg: true
+          })
+        }
 
         Text(this.title.length > 0 ? this.title : '新标签页')
           .fontSize(12.5).fontWeight(FontWeight.Medium).fontColor(this.palette.textPrimary)
@@ -128,14 +123,11 @@ struct SwipeableTabCard {
             .padding({ left: 10, right: 10, bottom: 8 }).backgroundColor(this.palette.pageBg)
         } else {
           Column({ space: 8 }) {
-            Stack({ alignContent: Alignment.Center }) {
-              if (this.hasFavicon()) {
-                Image(TabPreviewCache.getFavicon(this.tabId)!).width(26).height(26).borderRadius(6).objectFit(ImageFit.Contain)
-              } else {
-                Text(UrlHelper.getMonogram(this.title, this.url)).fontSize(24).fontWeight(FontWeight.Bold)
-                  .fontColor(resolveHostBadgeColor(this.url, this.palette.isDark))
-              }
-            }.width(48).height(48).borderRadius(24).backgroundColor(this.palette.chipBg)
+            SiteFavicon({
+              palette: this.palette, url: this.url, title: this.title,
+              tabId: this.tabId, previewRevision: this.previewRevision,
+              boxSize: 48, iconSize: 28, radius: 14
+            })
             Text(UrlHelper.formatDisplayHost(this.url)).fontSize(11.5).fontColor(this.palette.textSecondary)
               .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
             Row({ space: 5 }) {
@@ -363,7 +355,10 @@ export struct TabSwitcherOverlay {
                 Row({ space: 8 }) {
                   ForEach(this.recentlyClosedTabs, (item: RecentlyClosedTab) => {
                     Row({ space: 6 }) {
-                      Image($r('app.media.ic_history')).width(13).height(13).fillColor(this.palette.accent)
+                      SiteFavicon({
+                        palette: this.palette, url: item.url, title: item.title,
+                        boxSize: 18, iconSize: 13, radius: 5
+                      })
                       Text(UrlHelper.displayTitle(item.title, item.url, item.url)).fontSize(12).fontColor(this.palette.textPrimary)
                         .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis }).constraintSize({ maxWidth: 136 })
                     }.padding({ left: 10, right: 12, top: 7, bottom: 7 }).borderRadius(16)

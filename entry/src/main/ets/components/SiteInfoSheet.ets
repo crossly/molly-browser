@@ -5,7 +5,7 @@ import {
 } from '../theme/BrowserTheme';
 import { UrlHelper } from '../engine/UrlHelper';
 import { UserAgentManager } from '../engine/UserAgentManager';
-import { CircleIconBtn } from './OverlayPrimitives';
+import { CircleIconBtn, SiteFavicon } from './OverlayPrimitives';
 
 @Component
 struct SiteTogglePillRow {
@@ -52,6 +52,7 @@ export struct SiteInfoSheet {
   @Prop isReaderModeActive: boolean = false;
   @Prop isDesktopMode: boolean = false;
   @Prop isMuted: boolean = false;
+  @Prop isIncognito: boolean = false;
   @Prop textZoom: number = 100;
   @Prop layout: LayoutMetrics = createDefaultLayoutMetrics();
 
@@ -101,11 +102,18 @@ export struct SiteInfoSheet {
       Scroll() {
         Column() {
           Row({ space: 12 }) {
-            Stack({ alignContent: Alignment.Center }) {
-              Image(this.isSecure() ? $r('app.media.ic_lock') : $r('app.media.ic_globe'))
-                .width(20).height(20).fillColor(this.isSecure() ? this.palette.success : this.palette.danger)
-            }.width(40).height(40).borderRadius(20)
-              .backgroundColor(this.isSecure() ? this.palette.successSoftBg : this.palette.dangerSoftBg)
+            Stack({ alignContent: Alignment.BottomEnd }) {
+              SiteFavicon({
+                palette: this.palette, url: this.currentUrl, title: this.pageTitle,
+                isIncognito: this.isIncognito, boxSize: 40, iconSize: 24, radius: 12
+              })
+              Stack({ alignContent: Alignment.Center }) {
+                Image(this.isSecure() ? $r('app.media.ic_lock') : $r('app.media.ic_globe'))
+                  .width(10).height(10).fillColor(this.isSecure() ? this.palette.success : this.palette.danger)
+              }.width(16).height(16).borderRadius(8)
+                .backgroundColor(this.palette.surfaceElevated)
+                .border({ width: 0.8, color: this.isSecure() ? this.palette.success : this.palette.danger })
+            }
 
             Column({ space: 3 }) {
               Row({ space: 6 }) {

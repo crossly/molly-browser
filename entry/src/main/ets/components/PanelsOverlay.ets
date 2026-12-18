@@ -1,10 +1,10 @@
 import { BookmarkItem, BrowserSettings, createDefaultSettings, HistoryItem, OfflinePageItem } from '../model/BrowserTypes';
 import { createDefaultLayoutMetrics, LayoutMetrics } from '../model/LayoutMetrics';
-import { BrowserPalette, formatShortDateTime, fullPageTransition, getTodayStartMs, resolveHostBadgeColor } from '../theme/BrowserTheme';
+import { BrowserPalette, formatShortDateTime, fullPageTransition, getTodayStartMs } from '../theme/BrowserTheme';
 import { UrlHelper } from '../engine/UrlHelper';
 import { SettingsPanel } from './SettingsPanel';
 import { GripDetectionSource, GripHand } from '../services/GripAwarenessService';
-import { CircleIconBtn, ConfirmDialog, EmptyStateView, ModalDialogShell, OverlayHeader, SearchFilterBar, TwoFieldDialog } from './OverlayPrimitives';
+import { CircleIconBtn, ConfirmDialog, EmptyStateView, ModalDialogShell, OverlayHeader, SearchFilterBar, SiteFavicon, TwoFieldDialog } from './OverlayPrimitives';
 
 export enum ActivePanelType { NONE = 'none', BOOKMARKS = 'bookmarks', HISTORY = 'history', OFFLINE = 'offline', SETTINGS = 'settings' }
 export type HistoryClearRange = 'hour' | 'today' | 'all';
@@ -138,9 +138,10 @@ export struct PanelsOverlay {
                 ForEach(this.filterItems(this.bookmarks, (i: BookmarkItem) => i.title, (i: BookmarkItem) => i.url), (item: BookmarkItem) => {
                   ListItem() {
                     Row({ space: 10 }) {
-                      Stack({ alignContent: Alignment.Center }) {
-                        Text(UrlHelper.getMonogram(item.title, item.url)).fontSize(14).fontWeight(FontWeight.Bold).fontColor(this.palette.onAccent)
-                      }.width(36).height(36).borderRadius(18).backgroundColor(resolveHostBadgeColor(item.url, this.palette.isDark))
+                      SiteFavicon({
+                        palette: this.palette, url: item.url, title: item.title,
+                        boxSize: 36, iconSize: 22, radius: 18, solidMonogramBg: true
+                      })
                       Column({ space: 2 }) {
                         Text(UrlHelper.displayTitle(item.title, item.url, item.url)).fontSize(15).fontColor(this.palette.textPrimary).maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
                         Text(item.url).fontSize(12).fontColor(this.palette.textSecondary).maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
@@ -171,9 +172,10 @@ export struct PanelsOverlay {
                 ForEach(this.filterItems(this.offlinePages, (i: OfflinePageItem) => i.title, (i: OfflinePageItem) => i.url), (item: OfflinePageItem) => {
                   ListItem() {
                     Row({ space: 12 }) {
-                      Stack({ alignContent: Alignment.Center }) {
-                        Image($r('app.media.ic_reader')).width(18).height(18).fillColor(this.palette.accent)
-                      }.width(36).height(36).borderRadius(18).backgroundColor(this.palette.accentSoftBg)
+                      SiteFavicon({
+                        palette: this.palette, url: item.url, title: item.title,
+                        boxSize: 36, iconSize: 22, radius: 11
+                      })
                       Column({ space: 2 }) {
                         Text(UrlHelper.displayTitle(item.title, item.url, item.url)).fontSize(15).fontColor(this.palette.textPrimary).maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
                         Text(`离线归档 · ${UrlHelper.formatDisplayHost(item.url) || item.url}`)
@@ -211,9 +213,10 @@ export struct PanelsOverlay {
                     ForEach(group.items, (item: HistoryItem) => {
                       ListItem() {
                         Row({ space: 8 }) {
-                          Stack({ alignContent: Alignment.Center }) {
-                            Text(UrlHelper.getMonogram(item.title, item.url)).fontSize(13).fontWeight(FontWeight.Bold).fontColor(this.palette.onAccent)
-                          }.width(34).height(34).borderRadius(10).backgroundColor(resolveHostBadgeColor(item.url, this.palette.isDark))
+                          SiteFavicon({
+                            palette: this.palette, url: item.url, title: item.title,
+                            boxSize: 36, iconSize: 22, radius: 11, solidMonogramBg: true
+                          })
                           Column({ space: 2 }) {
                             Text(UrlHelper.displayTitle(item.title, item.url, item.url)).fontSize(14.5).fontWeight(FontWeight.Medium)
                               .fontColor(this.palette.textPrimary).maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })

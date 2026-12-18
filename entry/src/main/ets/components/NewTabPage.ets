@@ -1,7 +1,7 @@
 import { DEFAULT_SHORTCUTS, getSearchEngineOption, QuickShortcut, SearchEngineId, ToolbarPosition } from '../model/BrowserTypes';
 import { buildGridColumnsTemplate, createDefaultLayoutMetrics, LayoutMetrics } from '../model/LayoutMetrics';
-import { BrowserPalette, fireHaptic, HAPTIC_LONG_PRESS, MOTION_MICRO, resolveHostBadgeColor } from '../theme/BrowserTheme';
-import { TwoFieldDialog } from './OverlayPrimitives';
+import { BrowserPalette, fireHaptic, HAPTIC_LONG_PRESS, MOTION_MICRO } from '../theme/BrowserTheme';
+import { SiteFavicon, TwoFieldDialog } from './OverlayPrimitives';
 
 @Component
 export struct NewTabPage {
@@ -138,10 +138,12 @@ export struct NewTabPage {
           GridItem() {
             Stack({ alignContent: Alignment.TopEnd }) {
               Column({ space: 7 }) {
-                Stack({ alignContent: Alignment.Center }) {
-                  Text(shortcut.monogram).fontSize(shortcut.monogram.length > 1 ? 14 : 18)
-                    .fontWeight(FontWeight.Bold).fontColor(resolveHostBadgeColor(shortcut.url, this.palette.isDark, shortcut.accentColor))
-                }.width(this.layout.ntpIconSize).height(this.layout.ntpIconSize).borderRadius(this.layout.ntpIconSize / 2).backgroundColor(this.palette.chipBg)
+                SiteFavicon({
+                  palette: this.palette, url: shortcut.url, title: shortcut.title,
+                  monogram: shortcut.monogram, accentColor: shortcut.accentColor,
+                  boxSize: this.layout.ntpIconSize, iconSize: Math.round(this.layout.ntpIconSize * 0.56),
+                  radius: Math.round(this.layout.ntpIconSize / 2)
+                })
                 Text(shortcut.title).fontSize(12).fontColor(this.palette.textPrimary)
                   .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
               }

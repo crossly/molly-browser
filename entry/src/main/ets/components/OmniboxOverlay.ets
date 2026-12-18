@@ -11,7 +11,7 @@ import {
 import { createDefaultLayoutMetrics, LayoutMetrics } from '../model/LayoutMetrics';
 import { BrowserPalette, fullPageTransition, MOTION_MICRO } from '../theme/BrowserTheme';
 import { UrlHelper } from '../engine/UrlHelper';
-import { CircleIconBtn, EmptyStateView } from './OverlayPrimitives';
+import { CircleIconBtn, EmptyStateView, SiteFavicon } from './OverlayPrimitives';
 
 @Component
 export struct OmniboxOverlay {
@@ -20,6 +20,7 @@ export struct OmniboxOverlay {
   @Prop layout: LayoutMetrics = createDefaultLayoutMetrics();
   @Prop initialUrl: string = '';
   @Prop currentTitle: string = '';
+  @Prop isIncognito: boolean = false;
   @Prop searchEngine: SearchEngineId = SearchEngineId.BAIDU;
   @Prop bookmarks: BookmarkItem[] = [];
   @Prop history: HistoryItem[] = [];
@@ -94,6 +95,10 @@ export struct OmniboxOverlay {
   private CurrentPageQuickBar() {
     if (this.initialUrl.length > 0) {
       Row({ space: 10 }) {
+        SiteFavicon({
+          palette: this.palette, url: this.initialUrl, title: this.currentTitle,
+          isIncognito: this.isIncognito, boxSize: 34, iconSize: 20, radius: 10
+        })
         Column({ space: 2 }) {
           Text(UrlHelper.displayTitle(this.currentTitle, this.initialUrl))
             .fontSize(13).fontWeight(FontWeight.Medium).fontColor(this.palette.textPrimary).maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
@@ -155,10 +160,24 @@ export struct OmniboxOverlay {
         ForEach(this.buildSuggestions(), (item: OmniboxSuggestion, idx: number) => {
           ListItem() {
             Row({ space: 12 }) {
-              Stack({ alignContent: Alignment.Center }) {
-                Image(this.getSuggestionIcon(item.kind)).width(17).height(17)
-                  .fillColor(item.kind === 'bookmark' ? this.palette.accent : this.palette.textSecondary)
-              }.width(34).height(34).borderRadius(17).backgroundColor(this.palette.chipBg)
+              if (item.kind === 'bookmark' || item.kind === 'history') {
+                Stack({ alignContent: Alignment.BottomEnd }) {
+                  SiteFavicon({
+                    palette: this.palette, url: item.targetUrl, title: item.title,
+                    boxSize: 34, iconSize: 20, radius: 10
+                  })
+                  if (item.kind === 'bookmark') {
+                    Stack({ alignContent: Alignment.Center }) {
+                      Image($r('app.media.ic_star_filled')).width(9).height(9).fillColor(this.palette.accent)
+                    }.width(14).height(14).borderRadius(7).backgroundColor(this.palette.surfaceElevated)
+                      .border({ width: 0.6, color: this.palette.divider })
+                  }
+                }
+              } else {
+                Stack({ alignContent: Alignment.Center }) {
+                  Image(this.getSuggestionIcon(item.kind)).width(17).height(17).fillColor(this.palette.textSecondary)
+                }.width(34).height(34).borderRadius(17).backgroundColor(this.palette.chipBg)
+              }
               Column({ space: 2 }) {
                 Text(item.title).fontSize(14).fontColor(this.palette.textPrimary).maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
                 Text(item.subtitle).fontSize(12).fontColor(this.palette.textSecondary).maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })

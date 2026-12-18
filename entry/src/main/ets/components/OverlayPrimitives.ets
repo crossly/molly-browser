@@ -1,6 +1,153 @@
 import {
-  BrowserPalette, bottomSheetTransition, centerDialogTransition, RADIUS_DIALOG, RADIUS_SHEET_TOP, scrimTransition
+  BrowserPalette, bottomSheetTransition, centerDialogTransition, MOTION_MICRO,
+  RADIUS_DIALOG, RADIUS_SHEET_TOP, resolveHostBadgeColor, scrimTransition
 } from '../theme/BrowserTheme';
+import { UrlHelper } from '../engine/UrlHelper';
+import { FaviconService } from '../services/FaviconService';
+import { TabPreviewCache } from '../services/TabPreviewCache';
+
+@Component
+export struct SiteFavicon {
+  @StorageProp('faviconRevision') @Watch('syncSource') faviconRevision: number = 0;
+  @StorageProp('privacyAccepted') @Watch('syncSource') privacyAccepted: boolean = false;
+
+  @Prop palette: BrowserPalette;
+  @Prop @Watch('syncSource') url: string = '';
+  @Prop title: string = '';
+  @Prop monogram: string = '';
+  @Prop accentColor: string = '';
+  @Prop boxSize: number = 36;
+  @Prop iconSize: number = 22;
+  @Prop radius: number = 10;
+  @Prop isIncognito: boolean = false;
+  @Prop solidMonogramBg: boolean = false;
+  @Prop tabId: string = '';
+  @Prop @Watch('syncSource') previewRevision: number = 0;
+
+  @State activeUri: string = '';
+  @State imgLoaded: boolean = false;
+  private remoteQueue: string[] = [];
+  private remoteIdx: number = 0;
+  private isDiskSource: boolean = false;
+
+  aboutToAppear(): void { this.syncSource(); }
+
+  private hasLiveTabFavicon(): boolean {
+    const _r = this.previewRevision;
+    return _r >= 0 && !this.isIncognito && this.tabId.length > 0 && TabPreviewCache.getFavicon(this.tabId) !== null;
+  }
+
+  private syncSource(): void {
+    const _rev = this.faviconRevision;
+    const _priv = this.privacyAccepted;
+    if (this.hasLiveTabFavicon()) {
+      this.activeUri = '';
+      this.imgLoaded = true;
+      return;
+    }
+    if (this.isIncognito || !this.url || this.url.length === 0) {
+      this.activeUri = '';
+      this.imgLoaded = false;
+      this.remoteQueue = [];
+      return;
+    }
+    const disk = FaviconService.getDiskUri(this.url);
+    if (disk.length > 0 && _rev >= 0) {
+      if (this.activeUri !== disk) {
+        this.isDiskSource = true;
+        this.imgLoaded = false;
+        this.activeUri = disk;
+      }
+      return;
+    }
+    if (_priv) {
+      const candidates = FaviconService.getRemoteCandidateUrls(this.url);
+      this.isDiskSource = false;
+      this.remoteQueue = candidates;
+      this.remoteIdx = 0;
+      const next = candidates.length > 0 ? candidates[0] : '';
+      if (this.activeUri !== next) {
+        this.imgLoaded = false;
+        this.activeUri = next;
+      }
+    } else {
+      this.activeUri = '';
+      this.imgLoaded = false;
+    }
+  }
+
+  private handleError(): void {
+    if (!this.isDiskSource && this.activeUri.length > 0) {
+      FaviconService.markRemoteFailed(this.activeUri);
+      this.remoteIdx++;
+      if (this.remoteIdx < this.remoteQueue.length) {
+        this.imgLoaded = false;
+        this.activeUri = this.remoteQueue[this.remoteIdx];
+        return;
+      }
+    }
+    this.imgLoaded = false;
+    this.activeUri = '';
+  }
+
+  private letter(): string {
+    return this.monogram.length > 0 ? this.monogram : UrlHelper.getMonogram(this.title, this.url);
+  }
+
+  private isIconVisible(): boolean {
+    return this.imgLoaded || this.hasLiveTabFavicon();
+  }
+
+  private containerBg(): string {
+    if (this.isIconVisible()) {
+      return this.palette.isDark ? '#3A3C42' : this.palette.chipBg;
+    }
+    return this.solidMonogramBg
+      ? resolveHostBadgeColor(this.url, this.palette.isDark, this.accentColor)
+      : this.palette.chipBg;
+  }
+
+  private monogramColor(): string {
+    return this.solidMonogramBg
+      ? this.palette.onAccent
+      : resolveHostBadgeColor(this.url, this.palette.isDark, this.accentColor);
+  }
+
+  build() {
+    Stack({ alignContent: Alignment.Center }) {
+      Text(this.letter())
+        .fontSize(this.letter().length > 1 ? Math.max(10, Math.round(this.boxSize * 0.28)) : Math.max(11, Math.round(this.boxSize * 0.42)))
+        .fontWeight(FontWeight.Bold)
+        .fontColor(this.monogramColor())
+        .opacity(this.isIconVisible() ? 0 : 1)
+        .animation({ duration: MOTION_MICRO, curve: Curve.FastOutSlowIn })
+
+      if (this.hasLiveTabFavicon()) {
+        Image(TabPreviewCache.getFavicon(this.tabId)!)
+          .width(this.iconSize).height(this.iconSize)
+          .borderRadius(Math.max(4, Math.round(this.iconSize * 0.22)))
+          .objectFit(ImageFit.Contain)
+          .interpolation(ImageInterpolation.Medium)
+      } else if (this.activeUri.length > 0) {
+        Image(this.activeUri)
+          .width(this.iconSize).height(this.iconSize)
+          .borderRadius(Math.max(4, Math.round(this.iconSize * 0.22)))
+          .objectFit(ImageFit.Contain)
+          .interpolation(ImageInterpolation.Medium)
+          .opacity(this.imgLoaded ? 1 : 0)
+          .animation({ duration: MOTION_MICRO, curve: Curve.FastOutSlowIn })
+          .onComplete((e) => {
+            if (e && e.width > 0 && e.height > 0) { this.imgLoaded = true; }
+          })
+          .onError(() => this.handleError())
+      }
+    }
+    .width(this.boxSize).height(this.boxSize)
+    .borderRadius(this.radius)
+    .backgroundColor(this.containerBg())
+    .animation({ duration: MOTION_MICRO, curve: Curve.FastOutSlowIn })
+  }
+}
 
 @Component
 export struct CircleIconBtn {

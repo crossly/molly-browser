@@ -26,6 +26,7 @@ import { ShortcutService } from '../services/ShortcutService';
 import { ShareService } from '../services/ShareService';
 import { OfflineArchiveService } from '../services/OfflineArchiveService';
 import { TabPreviewCache } from '../services/TabPreviewCache';
+import { FaviconService } from '../services/FaviconService';
 import { DownloadManager, DownloadRecord } from '../services/DownloadManager';
 import { GripAwarenessService, GripDetectionSource, GripHand, GripState } from '../services/GripAwarenessService';
 import { ChromeToolbar } from '../components/ChromeToolbar';
@@ -505,6 +506,8 @@ struct Index {
     if (this.loaded || !this.storageReady) { return; }
     this.loaded = true;
     this.privacyAccepted = StorageService.isPrivacyAccepted();
+    AppStorage.setOrCreate<boolean>('privacyAccepted', this.privacyAccepted);
+    FaviconService.init(this.hostContext()?.filesDir || '/data/storage/el2/base/haps/entry/files');
     this.settings = StorageService.loadSettings();
     this.bookmarks = StorageService.loadBookmarks();
     this.history = StorageService.loadHistory();
@@ -530,6 +533,7 @@ struct Index {
 
   private acceptPrivacyPolicy(): void {
     this.privacyAccepted = true;
+    AppStorage.setOrCreate<boolean>('privacyAccepted', true);
     StorageService.setPrivacyAccepted(true);
     KernelOptimizer.preconnectDefaultOrigins();
     KernelOptimizer.preconnectUrl(getSearchEngineOption(this.settings.searchEngine).origin);
@@ -1067,7 +1071,11 @@ struct Index {
                 if (e?.title) { tab.title = e.title; if (tab.id === this.activeTabId) { this.activeTitle = tab.title; } }
               })
               .onFaviconReceived((e) => {
-                if (e?.favicon) { TabPreviewCache.setFavicon(tab.id, e.favicon); this.uiRevision++; }
+                if (e?.favicon) {
+                  TabPreviewCache.setFavicon(tab.id, e.favicon);
+                  if (!tab.isIncognito) { FaviconService.saveFromPixelMap(tab.url, e.favicon); }
+                  this.uiRevision++;
+                }
               })
               .onPageEnd((e) => {
                 if (e?.url) { tab.url = e.url; }
@@ -1311,7 +1319,8 @@ struct Index {
           palette: this.palette, toolbarPosition: this.settings.toolbarPosition,
           currentUrl: this.activeUrl, pageTitle: this.activeTitle, blockedCount: this.activeBlockedCount,
           isSiteWhitelisted: AdBlocker.isWhitelisted(this.activeUrl), isReaderModeActive: this.activeIsReaderMode,
-          isDesktopMode: this.activeIsDesktopMode, isMuted: this.activeIsMuted, textZoom: this.settings.textZoom, layout: this.layout,
+          isDesktopMode: this.activeIsDesktopMode, isMuted: this.activeIsMuted, isIncognito: this.activeIsIncognito,
+          textZoom: this.settings.textZoom, layout: this.layout,
           onDismiss: () => { this.showSiteInfo = false; },
           onToggleSiteWhitelist: () => this.toggleWhitelist(),
           onToggleReaderMode: () => { this.showSiteInfo = false; this.toggleReader(); },
@@ -1366,7 +1375,7 @@ struct Index {
         OmniboxOverlay({
           palette: this.palette, toolbarPosition: this.settings.toolbarPosition, layout: this.layout,
           initialUrl: this.activeIsNewTab ? '' : this.activeUrl, currentTitle: this.activeIsNewTab ? '' : this.activeTitle,
-          searchEngine: this.settings.searchEngine, bookmarks: this.bookmarks, history: this.history,
+          isIncognito: this.activeIsIncognito, searchEngine: this.settings.searchEngine, bookmarks: this.bookmarks, history: this.history,
           onSubmit: (raw: string) => this.navigate(raw),
           onCopyUrl: (u: string) => this.copyText(u),
           onShareUrl: (title: string, u: string) => this.sharePage(title, u),
@@ -1536,7 +1545,7 @@ struct Index {
       if (this.showTabHistorySheet) {
         TabHistorySheet({
           palette: this.palette, title: this.tabHistoryTitle, entries: this.tabHistoryEntries,
-          bottomAvoidHeight: this.bottomAvoidHeight, layout: this.layout,
+          isIncognito: this.activeIsIncognito, bottomAvoidHeight: this.bottomAvoidHeight, layout: this.layout,
           onSelectStep: (step: number) => this.withCtrl((c: webview.WebviewController) => { c.backOrForward(step); this.isToolbarVisible = true; }),
           onDismiss: () => { this.showTabHistorySheet = false; }
         })

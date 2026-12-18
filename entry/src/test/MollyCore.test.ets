@@ -6,6 +6,7 @@ import { UserAgentManager } from '../main/ets/engine/UserAgentManager';
 import { AppVersion } from '../main/ets/model/AppVersion';
 import { classifyFormFactor, resolveLayoutMetrics, resolveWidthBreakpoint } from '../main/ets/model/LayoutMetrics';
 import { PerformanceMonitor } from '../main/ets/engine/PerformanceMonitor';
+import { FaviconService } from '../main/ets/services/FaviconService';
 
 export default function mollyCoreTest(): void {
   describe('UrlHelperTest', () => {
@@ -239,6 +240,24 @@ export default function mollyCoreTest(): void {
       bottomCtrl.onPanStart(ToolbarPosition.BOTTOM);
       bottomCtrl.onPanUpdate(62, 4, ToolbarPosition.BOTTOM);
       expect(bottomCtrl.onPanEnd(62, 4, ToolbarPosition.BOTTOM).action).assertEqual('switch_prev_tab');
+    });
+  });
+
+  describe('FaviconServiceTest', () => {
+    it('buildsDeterministicHostKeysAndRemoteFallbacks', 0, () => {
+      const k1 = FaviconService.hostKey('https://www.github.com/trending');
+      const k2 = FaviconService.hostKey('https://github.com/harmony');
+      expect(k1.length > 0).assertTrue();
+      expect(k1).assertEqual(k2);
+      expect(FaviconService.hostKey('')).assertEqual('');
+
+      const mobileCands = FaviconService.getRemoteCandidateUrls('https://m.bilibili.com/video/1');
+      expect(mobileCands.length).assertEqual(2);
+      expect(mobileCands[0]).assertEqual('https://m.bilibili.com/favicon.ico');
+      expect(mobileCands[1]).assertEqual('https://www.bilibili.com/favicon.ico');
+
+      expect(FaviconService.getRemoteCandidateUrls('about:blank').length).assertEqual(0);
+      expect(FaviconService.getRemoteCandidateUrls('file:///data/a.mht').length).assertEqual(0);
     });
   });
 }
