@@ -23,7 +23,9 @@ struct DownloadFilterPill {
 
 @Component
 struct DownloadItemCard {
-  @ObjectLink item: DownloadRecord; @Prop palette: BrowserPalette; @Prop isOpening: boolean = false;
+  @ObjectLink item: DownloadRecord;
+  @Consume('dlPalette') palette: BrowserPalette;
+  @Consume('dlOpeningGuid') openingGuid: string;
   onOpen: (rec: DownloadRecord) => void = () => {}; onPause: (guid: string) => void = () => {};
   onResume: (guid: string) => void = () => {}; onCancel: (rec: DownloadRecord) => void = () => {};
   onShare: (rec: DownloadRecord) => void = () => {}; onCopyUrl: (url: string) => void = () => {};
@@ -47,7 +49,7 @@ struct DownloadItemCard {
   build() {
     Row({ space: 12 }) {
       Stack({ alignContent: Alignment.Center }) {
-        if (this.isOpening) { LoadingProgress().width(22).height(22).color(this.palette.onAccent) }
+        if (this.openingGuid === this.item.guid) { LoadingProgress().width(22).height(22).color(this.palette.onAccent) }
         else { Text(getFileExtension(this.item.fileName)).fontSize(getFileExtension(this.item.fileName).length > 3 ? 10 : 11).fontWeight(FontWeight.Bold).fontColor(this.palette.onAccent).maxLines(1) }
       }.width(42).height(42).borderRadius(12).backgroundColor(resolveExtBadgeColor(getFileExtension(this.item.fileName), this.palette))
 
@@ -85,23 +87,25 @@ struct DownloadItemCard {
         }
       }.alignItems(VerticalAlign.Center)
     }.width('100%').padding({ left: 16, right: 10, top: 13, bottom: 13 }).alignItems(VerticalAlign.Center)
-      .backgroundColor(this.isOpening ? this.palette.accentSoftBg : Color.Transparent)
+      .backgroundColor(this.openingGuid === this.item.guid ? this.palette.accentSoftBg : Color.Transparent)
       .animation({ duration: MOTION_MICRO, curve: Curve.FastOutSlowIn }).onClick(() => this.onOpen(this.item))
   }
 }
 
 @Component
 export struct DownloadsOverlay {
-  @Prop palette: BrowserPalette; @Prop bottomAvoidHeight: number = 16;
+  @Prop @Watch('syncPalette') palette: BrowserPalette; @Prop bottomAvoidHeight: number = 16;
   @Link @Watch('syncView') downloads: DownloadRecord[];
   @Prop usingSystemDownloadDir: boolean = false; @Prop downloadDirLabel: string = '系统「下载」目录';
   @Prop layout: LayoutMetrics = createDefaultLayoutMetrics();
 
+  @Provide('dlPalette') providedPalette: BrowserPalette = this.palette;
+  @Provide('dlOpeningGuid') openingGuid: string = '';
   @State @Watch('syncView') searchQuery: string = '';
   @State @Watch('syncView') filterTab: DownloadFilterTab = 'all';
   @State activeCount: number = 0; @State completedCount: number = 0; @State hasClearable: boolean = false; @State filteredCount: number = 0;
   @State showClearConfirm: boolean = false; @State pendingDeleteGuid: string = ''; @State pendingDeleteName: string = '';
-  @State pendingCancelGuid: string = ''; @State pendingCancelName: string = ''; @State openingGuid: string = '';
+  @State pendingCancelGuid: string = ''; @State pendingCancelName: string = '';
   private dataSource: ArrayDataSource<DownloadRecord> = new ArrayDataSource<DownloadRecord>();
 
   onDismiss: () => void = () => {}; onRegisterBack: (handler: (() => boolean) | undefined) => void = () => {};
@@ -111,8 +115,9 @@ export struct DownloadsOverlay {
   onCancel: (guid: string) => void = () => {}; onDelete: (guid: string, deleteFile: boolean) => void = () => {};
   onClearCompleted: () => void = () => {};
 
-  aboutToAppear(): void { this.syncView(); this.onRegisterBack(() => this.handleInternalBack()); }
+  aboutToAppear(): void { this.syncPalette(); this.syncView(); this.onRegisterBack(() => this.handleInternalBack()); }
   aboutToDisappear(): void { this.onRegisterBack(undefined); }
+  private syncPalette(): void { this.providedPalette = this.palette; }
 
   private syncView(): void {
     const q = this.searchQuery.trim().toLowerCase();
@@ -202,7 +207,7 @@ export struct DownloadsOverlay {
             LazyForEach(this.dataSource, (item: DownloadRecord) => {
               ListItem() {
                 DownloadItemCard({
-                  item: item, palette: this.palette, isOpening: this.openingGuid === item.guid,
+                  item: item,
                   onOpen: (rec: DownloadRecord) => this.triggerOpenFile(rec), onPause: (g: string) => this.onPause(g),
                   onResume: (g: string) => this.onResume(g), onCancel: (rec: DownloadRecord) => this.requestCancel(rec),
                   onShare: (rec: DownloadRecord) => this.onShareFile(rec), onCopyUrl: (u: string) => this.onCopyUrl(u),

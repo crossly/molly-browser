@@ -43,11 +43,27 @@ struct SettingsSwitchRow {
 
 @Component
 struct SettingsSegPill {
-  @Prop palette: BrowserPalette; @Prop label: string = ''; @Prop active: boolean = false; onTap: () => void = () => {};
+  @Consume('spPalette') palette: BrowserPalette;
+  @Consume('spSettings') settings: BrowserSettings;
+  field: 'fab' | 'theme' | 'zoom' | 'engine' | 'maxTabs' = 'theme';
+  optionKey: string = '';
+  label: string = '';
+  onTap: () => void = () => {};
+
+  private isSelected(): boolean {
+    if (this.field === 'fab') { return this.settings.fabPositionMode === this.optionKey; }
+    if (this.field === 'theme') { return this.settings.themeMode === this.optionKey; }
+    if (this.field === 'zoom') { return `${this.settings.textZoom}` === this.optionKey; }
+    if (this.field === 'engine') { return this.settings.searchEngine === this.optionKey; }
+    return `${this.settings.maxLiveTabs}` === this.optionKey;
+  }
+
   build() {
-    Text(this.label).fontSize(12).fontWeight(this.active ? FontWeight.Medium : FontWeight.Normal).fontColor(this.active ? this.palette.accent : this.palette.textPrimary)
+    Text(this.label).fontSize(12).fontWeight(this.isSelected() ? FontWeight.Medium : FontWeight.Normal)
+      .fontColor(this.isSelected() ? this.palette.accent : this.palette.textPrimary)
       .width('100%').height(34).textAlign(TextAlign.Center).borderRadius(17).maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
-      .backgroundColor(this.active ? this.palette.accentSoftBg : Color.Transparent).border({ width: this.active ? 1 : 0, color: this.palette.accent })
+      .backgroundColor(this.isSelected() ? this.palette.accentSoftBg : Color.Transparent)
+      .border({ width: this.isSelected() ? 1 : 0, color: this.palette.accent })
       .animation({ duration: MOTION_MICRO, curve: Curve.FastOutSlowIn }).onClick(() => this.onTap())
   }
 }
@@ -55,7 +71,8 @@ struct SettingsSegPill {
 @Component
 struct SettingsSegmentRow {
   @Prop palette: BrowserPalette; @Prop icon: Resource; @Prop highlight: boolean = false; @Prop title: string = '';
-  @Prop sub: string = ''; @Prop badge: string = ''; @Prop activeKey: string = '';
+  @Prop sub: string = ''; @Prop badge: string = '';
+  field: 'fab' | 'theme' | 'zoom' = 'theme';
   options: SegmentItem[] = []; onSelect: (key: string) => void = () => {};
   build() {
     Column({ space: 9 }) {
@@ -72,7 +89,7 @@ struct SettingsSegmentRow {
       }.width('100%').alignItems(VerticalAlign.Center)
       Row({ space: 6 }) {
         ForEach(this.options, (opt: SegmentItem) => {
-          Column() { SettingsSegPill({ palette: this.palette, label: opt.label, active: this.activeKey === opt.key, onTap: () => this.onSelect(opt.key) }) }.layoutWeight(1)
+          Column() { SettingsSegPill({ field: this.field, optionKey: opt.key, label: opt.label, onTap: () => this.onSelect(opt.key) }) }.layoutWeight(1)
         }, (opt: SegmentItem) => opt.key)
       }.width('100%').padding(3).borderRadius(20).backgroundColor(this.palette.pageBg)
     }.width('100%').padding({ left: 14, right: 14, top: 12, bottom: 13 })
@@ -81,21 +98,25 @@ struct SettingsSegmentRow {
 
 @Component
 struct UaPresetCard {
-  @Prop palette: BrowserPalette; @Prop preset: UserAgentPreset; @Prop active: boolean = false; @Prop cardWidthPct: string = '48.6%';
+  @Consume('spPalette') palette: BrowserPalette;
+  @Consume('spSettings') settings: BrowserSettings;
+  @Consume('spUaWidth') cardWidthPct: string;
+  preset: UserAgentPreset = UserAgentManager.PRESETS[0];
   onTap: () => void = () => {};
+  private isSelected(): boolean { return this.settings.userAgentPreset === this.preset.id; }
   build() {
     Row({ space: 6 }) {
       Column({ space: 2 }) {
-        Text(this.preset.name).fontSize(13).fontWeight(this.active ? FontWeight.Medium : FontWeight.Normal)
-          .fontColor(this.active ? this.palette.accent : this.palette.textPrimary).maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
-        Text(this.preset.tag).fontSize(10).fontColor(this.active ? this.palette.accent : this.palette.textSecondary)
+        Text(this.preset.name).fontSize(13).fontWeight(this.isSelected() ? FontWeight.Medium : FontWeight.Normal)
+          .fontColor(this.isSelected() ? this.palette.accent : this.palette.textPrimary).maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
+        Text(this.preset.tag).fontSize(10).fontColor(this.isSelected() ? this.palette.accent : this.palette.textSecondary)
       }.alignItems(HorizontalAlign.Start).layoutWeight(1)
       Stack({ alignContent: Alignment.Center }) {
-        if (this.active) { Row().width(8).height(8).borderRadius(4).backgroundColor(this.palette.accent) }
-      }.width(16).height(16).borderRadius(8).border({ width: 1.5, color: this.active ? this.palette.accent : this.palette.cardBorder })
+        if (this.isSelected()) { Row().width(8).height(8).borderRadius(4).backgroundColor(this.palette.accent) }
+      }.width(16).height(16).borderRadius(8).border({ width: 1.5, color: this.isSelected() ? this.palette.accent : this.palette.cardBorder })
     }.width(this.cardWidthPct).padding({ left: 11, right: 9, top: 9, bottom: 9 }).margin({ bottom: 8 }).borderRadius(14)
-      .backgroundColor(this.active ? this.palette.accentSoftBg : this.palette.surfaceElevated)
-      .border({ width: this.active ? 1.5 : 0.6, color: this.active ? this.palette.accent : this.palette.divider })
+      .backgroundColor(this.isSelected() ? this.palette.accentSoftBg : this.palette.surfaceElevated)
+      .border({ width: this.isSelected() ? 1.5 : 0.6, color: this.isSelected() ? this.palette.accent : this.palette.divider })
       .animation({ duration: MOTION_MICRO, curve: Curve.FastOutSlowIn }).onClick(() => this.onTap())
   }
 }
@@ -125,13 +146,17 @@ struct SettingsBarCard {
 
 @Component
 export struct SettingsPanel {
-  @Prop palette: BrowserPalette; @Prop settings: BrowserSettings = createDefaultSettings(); @Prop bottomAvoidHeight: number = 16;
-  @Prop detectedHand: GripHand = 'right'; @Prop gripSource: GripDetectionSource = 'default'; @Prop layout: LayoutMetrics = createDefaultLayoutMetrics();
+  @Prop @Watch('syncProvides') palette: BrowserPalette; @Prop @Watch('syncProvides') settings: BrowserSettings = createDefaultSettings(); @Prop bottomAvoidHeight: number = 16;
+  @Prop detectedHand: GripHand = 'right'; @Prop gripSource: GripDetectionSource = 'default'; @Prop @Watch('syncProvides') layout: LayoutMetrics = createDefaultLayoutMetrics();
+  @Provide('spPalette') providedPalette: BrowserPalette = this.palette;
+  @Provide('spSettings') providedSettings: BrowserSettings = createDefaultSettings();
+  @Provide('spUaWidth') providedUaWidth: string = '48.6%';
   @State customUaDraft: string = '';
   onUpdateSettings: (next: BrowserSettings) => void = () => {}; onOpenPerformanceCenter: () => void = () => {};
   onOpenPrivacyPolicy: () => void = () => {}; onCopyUserAgent: (ua: string) => void = () => {}; onRequestClearCache: () => void = () => {};
 
-  aboutToAppear(): void { this.customUaDraft = this.settings.customUserAgent; }
+  aboutToAppear(): void { this.syncProvides(); this.customUaDraft = this.settings.customUserAgent; }
+  private syncProvides(): void { this.providedPalette = this.palette; this.providedSettings = this.settings; this.providedUaWidth = this.layout.uaCardWidthPct; }
   private patch(fn: (d: BrowserSettings) => void): void { const d = cloneSettings(this.settings); fn(d); this.onUpdateSettings(d); }
   private uaText(): string { return UserAgentManager.resolveUserAgent(this.settings.userAgentPreset, this.settings.customUserAgent, false); }
   private setEngine(id: SearchEngineId): void { if (this.settings.searchEngine !== id) { this.patch((d: BrowserSettings) => { d.searchEngine = id; }); } }
@@ -160,7 +185,7 @@ export struct SettingsPanel {
       Text(label).fontSize(11).fontColor(this.palette.textSecondary).width('100%').padding({ left: 2, top: topPad })
       Row({ space: space }) {
         ForEach(engines, (eng: SearchEngineOption) => {
-          Column() { SettingsSegPill({ palette: this.palette, label: eng.name, active: this.settings.searchEngine === eng.id, onTap: () => this.setEngine(eng.id) }) }.layoutWeight(1)
+          Column() { SettingsSegPill({ field: 'engine', optionKey: eng.id, label: eng.name, onTap: () => this.setEngine(eng.id) }) }.layoutWeight(1)
         }, (eng: SearchEngineOption) => eng.id)
       }.width('100%').padding(3).borderRadius(20).backgroundColor(this.palette.pageBg)
     }.width('100%')
@@ -193,14 +218,14 @@ export struct SettingsPanel {
           this.CardDivider()
           SettingsSwitchRow({ palette: this.palette, icon: $r('app.media.ic_bolt'), title: '阔屏 / 折叠屏全局握持自适应', sub: '根据握持手与折叠状态智能镜像工具栏、菜单与悬浮栏方向', isOn: this.settings.smartAdaptiveLayout, onToggle: (v: boolean) => this.patch((d: BrowserSettings) => { d.smartAdaptiveLayout = v; }) })
           this.CardDivider()
-          SettingsSegmentRow({ palette: this.palette, icon: $r('app.media.ic_add'), highlight: this.settings.fabPositionMode === FabPositionMode.AUTO_GRIP, title: '标签页新建按钮位置', sub: '自适应停靠左手左下角或右手右下角', activeKey: this.settings.fabPositionMode, options: FAB_OPTIONS, onSelect: (k: string) => this.patch((d: BrowserSettings) => { d.fabPositionMode = k as FabPositionMode; }) })
+          SettingsSegmentRow({ palette: this.palette, icon: $r('app.media.ic_add'), highlight: this.settings.fabPositionMode === FabPositionMode.AUTO_GRIP, title: '标签页新建按钮位置', sub: '自适应停靠左手左下角或右手右下角', field: 'fab', options: FAB_OPTIONS, onSelect: (k: string) => this.patch((d: BrowserSettings) => { d.fabPositionMode = k as FabPositionMode; }) })
         }
 
         this.GroupTitle('浏览器身份（User-Agent）', '内置多端常用 UA，切换即刻生效')
         SettingsCard({ palette: this.palette, cardPadding: 12, cardSpace: 10 }) {
           Flex({ wrap: FlexWrap.Wrap, justifyContent: FlexAlign.SpaceBetween }) {
             ForEach(UserAgentManager.PRESETS, (p: UserAgentPreset) => {
-              UaPresetCard({ palette: this.palette, preset: p, active: this.settings.userAgentPreset === p.id, cardWidthPct: this.layout.uaCardWidthPct, onTap: () => this.patch((d: BrowserSettings) => { d.userAgentPreset = p.id; }) })
+              UaPresetCard({ preset: p, onTap: () => this.patch((d: BrowserSettings) => { d.userAgentPreset = p.id; }) })
             }, (p: UserAgentPreset) => p.id)
           }.width('100%')
           if (this.settings.userAgentPreset === UserAgentPresetId.CUSTOM) {
@@ -234,9 +259,9 @@ export struct SettingsPanel {
             this.SearchEngineTrack('境外常用', GLOBAL_SEARCH_ENGINES, 6, 2)
           }.width('100%').padding({ left: 14, right: 14, top: 12, bottom: 13 })
           this.CardDivider()
-          SettingsSegmentRow({ palette: this.palette, icon: $r('app.media.ic_settings'), highlight: false, title: '主题外观', activeKey: this.settings.themeMode, options: THEME_OPTIONS, onSelect: (k: string) => this.patch((d: BrowserSettings) => { d.themeMode = k as ThemeMode; }) })
+          SettingsSegmentRow({ palette: this.palette, icon: $r('app.media.ic_settings'), highlight: false, title: '主题外观', field: 'theme', options: THEME_OPTIONS, onSelect: (k: string) => this.patch((d: BrowserSettings) => { d.themeMode = k as ThemeMode; }) })
           this.CardDivider()
-          SettingsSegmentRow({ palette: this.palette, icon: $r('app.media.ic_reader'), highlight: this.settings.textZoom !== 100, title: '网页文字缩放', badge: `${this.settings.textZoom}%`, activeKey: `${this.settings.textZoom}`, options: TEXT_ZOOM_OPTIONS, onSelect: (k: string) => this.patch((d: BrowserSettings) => { d.textZoom = Number(k); }) })
+          SettingsSegmentRow({ palette: this.palette, icon: $r('app.media.ic_reader'), highlight: this.settings.textZoom !== 100, title: '网页文字缩放', badge: `${this.settings.textZoom}%`, field: 'zoom', options: TEXT_ZOOM_OPTIONS, onSelect: (k: string) => this.patch((d: BrowserSettings) => { d.textZoom = Number(k); }) })
           this.CardDivider()
           SettingsSwitchRow({ palette: this.palette, icon: $r('app.media.ic_settings'), title: '网页智能深色适配', sub: '深色模式下自动优化未适配暗黑主题的网页，夜间浏览不刺眼', isOn: this.settings.forceWebDark, onToggle: (v: boolean) => this.patch((d: BrowserSettings) => { d.forceWebDark = v; }) })
         }
@@ -257,7 +282,7 @@ export struct SettingsPanel {
               Text('活跃标签上限').fontSize(13).fontColor(this.palette.textSecondary).layoutWeight(1)
               Row({ space: 6 }) {
                 ForEach(MAX_LIVE_TAB_OPTIONS, (n: number) => {
-                  Column() { SettingsSegPill({ palette: this.palette, label: `${n}`, active: this.settings.maxLiveTabs === n, onTap: () => this.patch((d: BrowserSettings) => { d.maxLiveTabs = n; }) }) }.width(40)
+                  Column() { SettingsSegPill({ field: 'maxTabs', optionKey: `${n}`, label: `${n}`, onTap: () => this.patch((d: BrowserSettings) => { d.maxLiveTabs = n; }) }) }.width(40)
                 }, (n: number) => `${n}`)
               }.padding(3).borderRadius(20).backgroundColor(this.palette.pageBg)
             }.width('100%').padding({ left: 60, right: 14, top: 0, bottom: 12 }).alignItems(VerticalAlign.Center).transition(fullPageTransition())

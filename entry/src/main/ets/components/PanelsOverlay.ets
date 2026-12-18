@@ -12,7 +12,7 @@ interface HistoryDateGroup { key: string; label: string; ds: ArrayDataSource<His
 
 @Component
 struct BookmarkRow {
-  @Prop palette: BrowserPalette; @Prop item: BookmarkItem;
+  @Consume('panelPalette') palette: BrowserPalette; @Prop item: BookmarkItem;
   onOpen: (url: string) => void = () => {}; onEdit: (item: BookmarkItem) => void = () => {}; onDelete: (id: string) => void = () => {};
   build() {
     Row({ space: 10 }) {
@@ -29,7 +29,7 @@ struct BookmarkRow {
 
 @Component
 struct HistoryRow {
-  @Prop palette: BrowserPalette; @Prop item: HistoryItem; @Prop timeOnly: boolean = false;
+  @Consume('panelPalette') palette: BrowserPalette; @Prop item: HistoryItem; @Prop timeOnly: boolean = false;
   onOpen: (url: string) => void = () => {}; onOpenNewTab: (url: string) => void = () => {};
   onCopy: (url: string) => void = () => {}; onDelete: (id: string) => void = () => {};
   build() {
@@ -48,7 +48,7 @@ struct HistoryRow {
 
 @Component
 struct OfflineRow {
-  @Prop palette: BrowserPalette; @Prop item: OfflinePageItem;
+  @Consume('panelPalette') palette: BrowserPalette; @Prop item: OfflinePageItem;
   onOpen: (item: OfflinePageItem) => void = () => {}; onDelete: (item: OfflinePageItem) => void = () => {};
   build() {
     Row({ space: 12 }) {
@@ -64,13 +64,15 @@ struct OfflineRow {
 
 @Component
 export struct PanelsOverlay {
-  @Prop palette: BrowserPalette; @Prop @Watch('onPanelTypeChange') panelType: ActivePanelType = ActivePanelType.NONE;
+  @Prop @Watch('syncPalette') palette: BrowserPalette; @Prop @Watch('onPanelTypeChange') panelType: ActivePanelType = ActivePanelType.NONE;
   @Prop bottomAvoidHeight: number = 16;
   @Link @Watch('rebuildLists') bookmarks: BookmarkItem[];
   @Link @Watch('rebuildLists') history: HistoryItem[];
   @Link @Watch('rebuildLists') offlinePages: OfflinePageItem[];
   @Prop settings: BrowserSettings = createDefaultSettings(); @Prop detectedHand: GripHand = 'right';
   @Prop gripSource: GripDetectionSource = 'default'; @Prop layout: LayoutMetrics = createDefaultLayoutMetrics();
+
+  @Provide('panelPalette') providedPalette: BrowserPalette = this.palette;
 
   @State @Watch('rebuildLists') searchQuery: string = ''; @State filteredCount: number = 0;
   @State historyGroups: HistoryDateGroup[] = [];
@@ -93,8 +95,9 @@ export struct PanelsOverlay {
   onCopyUserAgent: (ua: string) => void = () => {}; onOpenPerformanceCenter: () => void = () => {};
   onOpenPrivacyPolicy: () => void = () => {}; onUpdateSettings: (next: BrowserSettings) => void = () => {};
 
-  aboutToAppear(): void { this.rebuildLists(); this.onRegisterBack(() => this.handleInternalBack()); }
+  aboutToAppear(): void { this.syncPalette(); this.rebuildLists(); this.onRegisterBack(() => this.handleInternalBack()); }
   aboutToDisappear(): void { this.onRegisterBack(undefined); }
+  private syncPalette(): void { this.providedPalette = this.palette; }
   private onPanelTypeChange(): void { if (this.searchQuery.length > 0) { this.searchQuery = ''; } else { this.rebuildLists(); } }
   private clearPendingOfflineDelete(): void { this.pendingDeleteOfflineId = ''; this.pendingDeleteOfflineTitle = ''; }
   private handleInternalBack(): boolean {
@@ -173,7 +176,7 @@ export struct PanelsOverlay {
                 LazyForEach(this.bookmarksDS, (item: BookmarkItem) => {
                   ListItem() {
                     BookmarkRow({
-                      palette: this.palette, item: item, onOpen: (u: string) => { this.onDismiss(); this.onOpenUrl(u); },
+                      item: item, onOpen: (u: string) => { this.onDismiss(); this.onOpenUrl(u); },
                       onEdit: (bm: BookmarkItem) => { this.editingBookmarkId = bm.id; this.editTitleDraft = bm.title; this.editUrlDraft = bm.url; },
                       onDelete: (id: string) => this.onDeleteBookmark(id)
                     })
@@ -193,7 +196,7 @@ export struct PanelsOverlay {
                 LazyForEach(this.offlineDS, (item: OfflinePageItem) => {
                   ListItem() {
                     OfflineRow({
-                      palette: this.palette, item: item, onOpen: (it: OfflinePageItem) => { this.onDismiss(); this.onOpenOfflinePage(it); },
+                      item: item, onOpen: (it: OfflinePageItem) => { this.onDismiss(); this.onOpenOfflinePage(it); },
                       onDelete: (it: OfflinePageItem) => { this.pendingDeleteOfflineId = it.id; this.pendingDeleteOfflineTitle = UrlHelper.displayTitle(it.title, it.url, it.url); }
                     })
                   }
@@ -214,7 +217,7 @@ export struct PanelsOverlay {
                     LazyForEach(group.ds, (item: HistoryItem) => {
                       ListItem() {
                         HistoryRow({
-                          palette: this.palette, item: item, timeOnly: group.key === 'today' || group.key === 'yesterday',
+                          item: item, timeOnly: group.key === 'today' || group.key === 'yesterday',
                           onOpen: (u: string) => { this.onDismiss(); this.onOpenUrl(u); },
                           onOpenNewTab: (u: string) => { this.onDismiss(); this.onOpenUrlInNewTab(u); },
                           onCopy: (u: string) => this.onCopyUrl(u), onDelete: (id: string) => this.onDeleteHistoryItem(id)

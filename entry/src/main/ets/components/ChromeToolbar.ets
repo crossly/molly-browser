@@ -78,15 +78,16 @@ export struct ChromeToolbar {
     }
   }
 
-  @Builder private NavCircleBtn(icon: Resource, enabled: boolean, onTap: () => void, onLongPress: () => void) {
-    Button({ type: ButtonType.Circle, stateEffect: true }) { Image(icon).width(20).height(20).fillColor(enabled ? this.palette.iconPrimary : this.palette.iconDisabled) }
-      .width(this.layout.toolbarBtnSize).height(this.layout.toolbarBtnSize).backgroundColor(Color.Transparent).enabled(enabled).onClick(() => onTap())
-      .gesture(LongPressGesture({ repeat: false, duration: 420 }).onAction(() => { if (enabled) { fireHaptic(HAPTIC_LONG_PRESS); onLongPress(); } }))
-  }
   @Builder private NavButtons() {
     Row({ space: 2 }) {
-      this.NavCircleBtn($r('app.media.ic_back'), this.canGoBack, () => this.onBack(), () => this.onBackLongPress())
-      this.NavCircleBtn($r('app.media.ic_forward'), this.canGoForward, () => this.onForward(), () => this.onForwardLongPress())
+      Button({ type: ButtonType.Circle, stateEffect: true }) {
+        Image($r('app.media.ic_back')).width(20).height(20).fillColor(this.canGoBack ? this.palette.iconPrimary : this.palette.iconDisabled)
+      }.width(this.layout.toolbarBtnSize).height(this.layout.toolbarBtnSize).backgroundColor(Color.Transparent).enabled(this.canGoBack).onClick(() => this.onBack())
+        .gesture(LongPressGesture({ repeat: false, duration: 420 }).onAction(() => { if (this.canGoBack) { fireHaptic(HAPTIC_LONG_PRESS); this.onBackLongPress(); } }))
+      Button({ type: ButtonType.Circle, stateEffect: true }) {
+        Image($r('app.media.ic_forward')).width(20).height(20).fillColor(this.canGoForward ? this.palette.iconPrimary : this.palette.iconDisabled)
+      }.width(this.layout.toolbarBtnSize).height(this.layout.toolbarBtnSize).backgroundColor(Color.Transparent).enabled(this.canGoForward).onClick(() => this.onForward())
+        .gesture(LongPressGesture({ repeat: false, duration: 420 }).onAction(() => { if (this.canGoForward) { fireHaptic(HAPTIC_LONG_PRESS); this.onForwardLongPress(); } }))
     }
   }
   @Builder private TabCounterButton() {
@@ -105,8 +106,11 @@ export struct ChromeToolbar {
       }
     }.width(this.layout.toolbarBtnSize).height(this.layout.toolbarBtnSize).backgroundColor(Color.Transparent).onClick(() => this.onMenuTap())
   }
-  @Builder private StatusBadgeSlot(icon: Resource, iconSize: number, color: string) {
-    Stack({ alignContent: Alignment.Center }) { Image(icon).width(iconSize).height(iconSize).fillColor(color) }.width(24).height(28).borderRadius(12).onClick(() => this.onSiteInfoTap())
+  @Builder private StatusBadgeSlot(icon: Resource, iconSize: number, tone: 'accent' | 'success' | 'muted') {
+    Stack({ alignContent: Alignment.Center }) {
+      Image(icon).width(iconSize).height(iconSize)
+        .fillColor(tone === 'accent' ? this.palette.accent : (tone === 'success' ? this.palette.success : this.palette.textSecondary))
+    }.width(24).height(28).borderRadius(12).onClick(() => this.onSiteInfoTap())
   }
   @Builder private OmniboxPill() {
     Row({ space: 2 }) {
@@ -115,10 +119,10 @@ export struct ChromeToolbar {
       Text(this.getOmniboxLabel()).fontSize(14).fontWeight(this.isNewTab ? FontWeight.Normal : FontWeight.Medium)
         .fontColor(this.isNewTab ? this.palette.textSecondary : this.palette.textPrimary).maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis }).layoutWeight(1).margin({ left: 2 }).onClick(() => this.onOmniboxTap())
       if (!this.isNewTab) {
-        if (this.isReaderMode) { this.StatusBadgeSlot($r('app.media.ic_reader'), 14, this.palette.accent) }
-        else if (this.blockedCount > 0) { this.StatusBadgeSlot($r('app.media.ic_shield'), 13, this.palette.success) }
-        if (this.isMuted) { this.StatusBadgeSlot($r('app.media.ic_volume_off'), 14, this.palette.textSecondary) }
-        if (this.isDesktopMode) { this.StatusBadgeSlot($r('app.media.ic_desktop'), 14, this.palette.accent) }
+        if (this.isReaderMode) { this.StatusBadgeSlot($r('app.media.ic_reader'), 14, 'accent') }
+        else if (this.blockedCount > 0) { this.StatusBadgeSlot($r('app.media.ic_shield'), 13, 'success') }
+        if (this.isMuted) { this.StatusBadgeSlot($r('app.media.ic_volume_off'), 14, 'muted') }
+        if (this.isDesktopMode) { this.StatusBadgeSlot($r('app.media.ic_desktop'), 14, 'accent') }
         Button({ type: ButtonType.Circle, stateEffect: true }) {
           Image(this.isLoading ? $r('app.media.ic_close') : $r('app.media.ic_refresh')).width(16).height(16).fillColor(this.palette.iconPrimary)
         }.width(30).height(30).margin({ right: 3 }).backgroundColor(Color.Transparent).onClick(() => this.onReloadOrStop())

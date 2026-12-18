@@ -3,6 +3,15 @@
 版本编码规范：`versionCode = MAJOR * 1_000_000 + MINOR * 10_000 + PATCH * 100 + BUILD`  
 后续迭代可通过 `node scripts/bump-version.mjs [build|patch|minor|major]` 自动同步更新 `AppScope/app.json5` 与 `AppVersion.ets`。
 
+## v1.4.0 · Build 3 (`versionCode: 1040003`)
+- **全量巡检并根治 7 处 ArkUI V1 静默响应失效隐患（保留 v1.4.0 全部虚拟化与零重建性能优势）**：
+  - **设置页静态分段控件与 UA 预设卡 (`SettingsPanel.ets`)**：通过 `@Provide`/`@Consume` 响应驱动 `SettingsSegPill` 与 `UaPresetCard`，解决纯静态 Key `ForEach` 下点击搜索引擎、主题外观、文字缩放、新建按钮位置、UA 预设与活跃标签上限时高亮态卡住不更新的问题。
+  - **地址栏联想与引擎快切 (`OmniboxOverlay.ets`)**：修复顶部「搜索/直达」建议采用固定 Key 导致输入后续字符时顶部建议文字冻结的 Bug，并接入 `@Provide`/`@Consume` 保持搜索引擎快切条与主题色实时响应。
+  - **多标签管理器缩略图与激活态 (`TabSwitcherOverlay.ets`)**：保留纯稳定 Key `tab.id`（不打断横滑手势、不闪烁 Favicon），改由 `@Provide`/`@Consume` 实时推送 `uiRevision`、`activeTabId`、`cardHeight` 与 `palette`，修复异步网页截图完成或切换当前标签后卡片缩略图/标题/高亮边框不刷新的问题。
+  - **首页快捷方式编辑态与主题联动 (`NewTabPage.ets`)**：抽离 `ShortcutGridTile` 接入 `@Provide`/`@Consume`，确保长按快捷方式编辑态与明暗主题/折叠屏尺寸变化时 `SiteFavicon` 与角标实时响应。
+  - **下载管理、历史/书签/离线面板 (`DownloadsOverlay.ets` / `PanelsOverlay.ets`)**：通过 `@Provide`/`@Consume` 同步点击打开加载高亮态（`openingGuid`）与主题 `palette`，保持 `LazyForEach` 虚拟化复用行实时联动。
+  - **工具栏前进/后退与状态徽标 (`ChromeToolbar.ets`)**：消除 `@Builder` 按值传递原始布尔/色值参数，内联前进/后退按钮并改用语义色枚举，避免可点击态或主题色滞后。
+
 ## v1.4.0 · Build 2 (`versionCode: 1040002`)
 - **修复工具栏下滑/上滑展开多标签管理器手势回归**：将 `ChromeToolbar.ets` 中被抽离到普通方法的 `PanGesture` 重新内联回顶部固定栏与底部悬浮栏的 `.parallelGesture(...)`（遵循 ArkUI ETS 编译期手势宏展开规则），完整恢复全工具栏区域下滑/上滑展开多标签页与左右滑切换标签手势。
 

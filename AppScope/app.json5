@@ -2,7 +2,7 @@
   "app": {
     "bundleName": "dev.ricky.molly",
     "vendor": "ricky",
-    "versionCode": 1040002,
+    "versionCode": 1040003,
     "versionName": "1.4.0",
     "icon": "$media:layered_image",
     "label": "$string:app_name"

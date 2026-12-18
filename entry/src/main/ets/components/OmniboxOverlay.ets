@@ -6,19 +6,20 @@ import { CircleIconBtn, EmptyStateView, SiteFavicon } from './OverlayPrimitives'
 
 @Component
 struct EngineQuickPill {
-  @Prop palette: BrowserPalette; @Prop label: string = ''; @Prop active: boolean = false;
+  @Consume('obPalette') palette: BrowserPalette; @Consume('obEngine') activeEngine: SearchEngineId;
+  engineId: SearchEngineId = SearchEngineId.BAIDU; label: string = '';
   onTap: () => void = () => {};
   build() {
-    Text(this.label).fontSize(12).fontWeight(this.active ? FontWeight.Medium : FontWeight.Normal)
-      .fontColor(this.active ? this.palette.accent : this.palette.textPrimary).padding({ left: 12, right: 12, top: 6, bottom: 6 }).borderRadius(14)
-      .backgroundColor(this.active ? this.palette.accentSoftBg : this.palette.chipBg).border({ width: this.active ? 0.8 : 0, color: this.palette.accent })
+    Text(this.label).fontSize(12).fontWeight(this.activeEngine === this.engineId ? FontWeight.Medium : FontWeight.Normal)
+      .fontColor(this.activeEngine === this.engineId ? this.palette.accent : this.palette.textPrimary).padding({ left: 12, right: 12, top: 6, bottom: 6 }).borderRadius(14)
+      .backgroundColor(this.activeEngine === this.engineId ? this.palette.accentSoftBg : this.palette.chipBg).border({ width: this.activeEngine === this.engineId ? 0.8 : 0, color: this.palette.accent })
       .animation({ duration: MOTION_MICRO, curve: Curve.FastOutSlowIn }).onClick(() => this.onTap())
   }
 }
 
 @Component
 struct OmniboxSuggestionRow {
-  @Prop palette: BrowserPalette; @Prop item: OmniboxSuggestion;
+  @Consume('obPalette') palette: BrowserPalette; @Prop item: OmniboxSuggestion;
   onSubmit: (url: string) => void = () => {}; onFill: (text: string) => void = () => {};
   build() {
     Row({ space: 12 }) {
@@ -49,11 +50,13 @@ struct OmniboxSuggestionRow {
 
 @Component
 export struct OmniboxOverlay {
-  @Prop palette: BrowserPalette; @Prop toolbarPosition: ToolbarPosition = ToolbarPosition.BOTTOM;
+  @Prop @Watch('syncProvides') palette: BrowserPalette; @Prop toolbarPosition: ToolbarPosition = ToolbarPosition.BOTTOM;
   @Prop layout: LayoutMetrics = createDefaultLayoutMetrics(); @Prop initialUrl: string = ''; @Prop currentTitle: string = '';
-  @Prop isIncognito: boolean = false; @Prop @Watch('rebuildSuggestions') searchEngine: SearchEngineId = SearchEngineId.BAIDU;
+  @Prop isIncognito: boolean = false; @Prop @Watch('onEngineChange') searchEngine: SearchEngineId = SearchEngineId.BAIDU;
   @Link @Watch('rebuildSuggestions') bookmarks: BookmarkItem[];
   @Link @Watch('rebuildSuggestions') history: HistoryItem[];
+  @Provide('obPalette') providedPalette: BrowserPalette = this.palette;
+  @Provide('obEngine') providedEngine: SearchEngineId = SearchEngineId.BAIDU;
   @State @Watch('rebuildSuggestions') inputText: string = '';
   @State suggestions: OmniboxSuggestion[] = [];
   @State inputLooksLikeUrl: boolean = false;
@@ -61,7 +64,9 @@ export struct OmniboxOverlay {
   onSubmit: (rawInput: string) => void = () => {}; onCopyUrl: (url: string) => void = () => {};
   onShareUrl: (title: string, url: string) => void = () => {}; onDismiss: () => void = () => {};
 
-  aboutToAppear(): void { this.inputText = this.initialUrl; this.rebuildSuggestions(); }
+  aboutToAppear(): void { this.syncProvides(); this.inputText = this.initialUrl; this.rebuildSuggestions(); }
+  private syncProvides(): void { this.providedPalette = this.palette; this.providedEngine = this.searchEngine; }
+  private onEngineChange(): void { this.providedEngine = this.searchEngine; this.rebuildSuggestions(); }
 
   private rebuildSuggestions(): void {
     const query = this.inputText.trim(); const isUrl = UrlHelper.looksLikeUrl(query);
@@ -126,7 +131,7 @@ export struct OmniboxOverlay {
         Row({ space: 6 }) {
           ForEach(SEARCH_ENGINES, (eng: SearchEngineOption) => {
             EngineQuickPill({
-              palette: this.palette, label: eng.name, active: eng.id === this.searchEngine,
+              engineId: eng.id, label: eng.name,
               onTap: () => { const q = this.inputText.trim(); if (q.length > 0) { this.onSubmit(`${eng.queryPrefix}${encodeURIComponent(q)}`); } }
             })
           }, (eng: SearchEngineOption) => eng.id)
@@ -143,9 +148,9 @@ export struct OmniboxOverlay {
       List() {
         ForEach(this.suggestions, (item: OmniboxSuggestion) => {
           ListItem() {
-            OmniboxSuggestionRow({ palette: this.palette, item: item, onSubmit: (u: string) => this.onSubmit(u), onFill: (txt: string) => { this.inputText = txt; } })
+            OmniboxSuggestionRow({ item: item, onSubmit: (u: string) => this.onSubmit(u), onFill: (txt: string) => { this.inputText = txt; } })
           }
-        }, (item: OmniboxSuggestion) => (item.kind === 'search' || item.kind === 'url') ? item.kind : `${item.kind}_${item.targetUrl}`)
+        }, (item: OmniboxSuggestion) => (item.kind === 'search' || item.kind === 'url') ? `${item.kind}_${item.title}_${this.searchEngine}` : `${item.kind}_${item.targetUrl}`)
       }.width('100%').layoutWeight(1).divider({ strokeWidth: 0.5, color: this.palette.divider, startMargin: 60, endMargin: 16 })
     }
   }

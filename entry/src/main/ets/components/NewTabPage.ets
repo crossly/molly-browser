@@ -4,8 +4,49 @@ import { BrowserPalette, fireHaptic, HAPTIC_LONG_PRESS, MOTION_MICRO } from '../
 import { SiteFavicon, TwoFieldDialog } from './OverlayPrimitives';
 
 @Component
+struct ShortcutGridTile {
+  @Consume('ntpPalette') palette: BrowserPalette;
+  @Consume('ntpEditing') isEditing: boolean;
+  @Consume('ntpIconSize') iconSize: number;
+  shortcut: QuickShortcut = { id: '', title: '', url: '', monogram: '', accentColor: '#2E7D32' };
+  onOpen: () => void = () => {};
+  onEnterEdit: () => void = () => {};
+  onRemove: () => void = () => {};
+
+  build() {
+    Stack({ alignContent: Alignment.TopEnd }) {
+      Column({ space: 7 }) {
+        SiteFavicon({
+          palette: this.palette, url: this.shortcut.url, title: this.shortcut.title,
+          monogram: this.shortcut.monogram, accentColor: this.shortcut.accentColor,
+          boxSize: this.iconSize, iconSize: Math.round(this.iconSize * 0.56),
+          radius: Math.round(this.iconSize / 2)
+        })
+        Text(this.shortcut.title).fontSize(12).fontColor(this.palette.textPrimary)
+          .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
+      }
+      .width('100%').padding({ top: 6, bottom: 6 }).alignItems(HorizontalAlign.Center)
+      .onClick(() => { if (!this.isEditing) { this.onOpen(); } })
+      .gesture(LongPressGesture({ repeat: false }).onAction(() => {
+        fireHaptic(HAPTIC_LONG_PRESS);
+        this.onEnterEdit();
+      }))
+
+      if (this.isEditing) {
+        Button({ type: ButtonType.Circle, stateEffect: true }) {
+          Image($r('app.media.ic_close')).width(12).height(12).fillColor(this.palette.onDanger)
+        }
+        .width(24).height(24).backgroundColor(this.palette.danger).margin({ top: 0, right: 4 })
+        .transition(TransitionEffect.OPACITY.animation({ duration: MOTION_MICRO, curve: Curve.FastOutSlowIn }))
+        .onClick(() => this.onRemove())
+      }
+    }
+  }
+}
+
+@Component
 export struct NewTabPage {
-  @Prop palette: BrowserPalette;
+  @Prop @Watch('syncProvides') palette: BrowserPalette;
   @Prop isIncognito: boolean = false;
   @Prop searchEngine: SearchEngineId = SearchEngineId.BAIDU;
   @Prop toolbarPosition: ToolbarPosition = ToolbarPosition.BOTTOM;
@@ -13,9 +54,12 @@ export struct NewTabPage {
   @Prop shortcuts: QuickShortcut[] = DEFAULT_SHORTCUTS;
   @Prop totalBlockedRequests: number = 0;
   @Prop estimatedMemorySavedMb: number = 0;
-  @Prop layout: LayoutMetrics = createDefaultLayoutMetrics();
-  @State isEditingShortcuts: boolean = false;
+  @Prop @Watch('syncProvides') layout: LayoutMetrics = createDefaultLayoutMetrics();
+  @State @Watch('syncProvides') isEditingShortcuts: boolean = false;
   @State showAddDialog: boolean = false;
+  @Provide('ntpPalette') providedPalette: BrowserPalette = this.palette;
+  @Provide('ntpEditing') providedEditing: boolean = false;
+  @Provide('ntpIconSize') providedIconSize: number = 48;
   onSearchBarTap: () => void = () => {};
   onOpenUrl: (url: string) => void = () => {};
   onToggleToolbarPosition: () => void = () => {};
@@ -24,7 +68,14 @@ export struct NewTabPage {
   onRemoveShortcut: (id: string) => void = () => {};
   onRegisterBack: (handler: (() => boolean) | undefined) => void = () => {};
 
+  private syncProvides(): void {
+    this.providedPalette = this.palette;
+    this.providedEditing = this.isEditingShortcuts;
+    this.providedIconSize = this.layout.ntpIconSize;
+  }
+
   aboutToAppear(): void {
+    this.syncProvides();
     this.onRegisterBack((): boolean => {
       if (this.showAddDialog) {
         this.showAddDialog = false;
@@ -136,33 +187,12 @@ export struct NewTabPage {
       Grid() {
         ForEach(this.shortcuts, (shortcut: QuickShortcut) => {
           GridItem() {
-            Stack({ alignContent: Alignment.TopEnd }) {
-              Column({ space: 7 }) {
-                SiteFavicon({
-                  palette: this.palette, url: shortcut.url, title: shortcut.title,
-                  monogram: shortcut.monogram, accentColor: shortcut.accentColor,
-                  boxSize: this.layout.ntpIconSize, iconSize: Math.round(this.layout.ntpIconSize * 0.56),
-                  radius: Math.round(this.layout.ntpIconSize / 2)
-                })
-                Text(shortcut.title).fontSize(12).fontColor(this.palette.textPrimary)
-                  .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
-              }
-              .width('100%').padding({ top: 6, bottom: 6 }).alignItems(HorizontalAlign.Center)
-              .onClick(() => { if (!this.isEditingShortcuts) { this.onOpenUrl(shortcut.url); } })
-              .gesture(LongPressGesture({ repeat: false }).onAction(() => {
-                fireHaptic(HAPTIC_LONG_PRESS);
-                this.isEditingShortcuts = true;
-              }))
-
-              if (this.isEditingShortcuts) {
-                Button({ type: ButtonType.Circle, stateEffect: true }) {
-                  Image($r('app.media.ic_close')).width(12).height(12).fillColor(this.palette.onDanger)
-                }
-                .width(24).height(24).backgroundColor(this.palette.danger).margin({ top: 0, right: 4 })
-                .transition(TransitionEffect.OPACITY.animation({ duration: MOTION_MICRO, curve: Curve.FastOutSlowIn }))
-                .onClick(() => this.onRemoveShortcut(shortcut.id))
-              }
-            }
+            ShortcutGridTile({
+              shortcut: shortcut,
+              onOpen: () => this.onOpenUrl(shortcut.url),
+              onEnterEdit: () => { this.isEditingShortcuts = true; },
+              onRemove: () => this.onRemoveShortcut(shortcut.id)
+            })
           }
         }, (item: QuickShortcut) => item.id)
 
