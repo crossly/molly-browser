@@ -1,12 +1,13 @@
 import { ToolbarPosition } from '../model/BrowserTypes';
-import { BrowserPalette } from '../theme/BrowserTheme';
+import { createDefaultLayoutMetrics, LayoutMetrics } from '../model/LayoutMetrics';
+import { BrowserPalette, popoverTransition, RADIUS_POPOVER } from '../theme/BrowserTheme';
+import { CircleIconBtn } from './OverlayPrimitives';
 
 @Component
 export struct FindInPageBar {
   @Prop palette: BrowserPalette;
   @Prop toolbarPosition: ToolbarPosition = ToolbarPosition.BOTTOM;
-  @Prop topAvoidHeight: number = 36;
-  @Prop bottomAvoidHeight: number = 16;
+  @Prop layout: LayoutMetrics = createDefaultLayoutMetrics();
   @Prop activeMatchOrdinal: number = 0;
   @Prop totalMatches: number = 0;
 
@@ -32,33 +33,35 @@ export struct FindInPageBar {
           this.keyword = val;
           this.onSearch(val);
         })
+        .onSubmit(() => {
+          if (this.totalMatches > 0) { this.onNext(); }
+        })
 
       if (this.keyword.trim().length > 0) {
         Text(this.getMatchText()).fontSize(12).margin({ right: 4 })
           .fontColor(this.totalMatches > 0 ? this.palette.textSecondary : this.palette.danger)
       }
 
-      Button({ type: ButtonType.Circle, stateEffect: true }) {
-        Image($r('app.media.ic_chevron_up')).width(20).height(20)
-          .fillColor(this.totalMatches > 0 ? this.palette.iconPrimary : this.palette.iconDisabled)
-      }.width(34).height(34).backgroundColor(Color.Transparent).enabled(this.totalMatches > 0).onClick(() => this.onPrev())
-
-      Button({ type: ButtonType.Circle, stateEffect: true }) {
-        Image($r('app.media.ic_chevron_down')).width(20).height(20)
-          .fillColor(this.totalMatches > 0 ? this.palette.iconPrimary : this.palette.iconDisabled)
-      }.width(34).height(34).backgroundColor(Color.Transparent).enabled(this.totalMatches > 0).onClick(() => this.onNext())
-
-      Button({ type: ButtonType.Circle, stateEffect: true }) {
-        Image($r('app.media.ic_close')).width(18).height(18).fillColor(this.palette.iconPrimary)
-      }.width(34).height(34).backgroundColor(Color.Transparent).onClick(() => this.onClose())
+      CircleIconBtn({
+        icon: $r('app.media.ic_chevron_up'), iconColor: this.totalMatches > 0 ? this.palette.iconPrimary : this.palette.iconDisabled,
+        btnSize: 34, iconSize: 20, isEnabled: this.totalMatches > 0, onTap: () => this.onPrev()
+      })
+      CircleIconBtn({
+        icon: $r('app.media.ic_chevron_down'), iconColor: this.totalMatches > 0 ? this.palette.iconPrimary : this.palette.iconDisabled,
+        btnSize: 34, iconSize: 20, isEnabled: this.totalMatches > 0, onTap: () => this.onNext()
+      })
+      CircleIconBtn({ icon: $r('app.media.ic_close'), iconColor: this.palette.iconPrimary, btnSize: 34, iconSize: 18, onTap: () => this.onClose() })
     }
-    .width(this.toolbarPosition === ToolbarPosition.BOTTOM ? '94%' : '100%')
+    .width('94%').constraintSize({ maxWidth: this.layout.settingsMaxWidth })
     .height(50).padding({ left: 12, right: 8 })
-    .borderRadius(this.toolbarPosition === ToolbarPosition.BOTTOM ? 25 : 0)
+    .borderRadius(RADIUS_POPOVER)
     .backgroundColor(this.palette.surfaceElevated)
-    .border({ width: this.toolbarPosition === ToolbarPosition.BOTTOM ? 0.8 : { bottom: 0.5 }, color: this.palette.divider })
-    .shadow({ radius: 18, color: this.palette.shadowColor, offsetX: 0, offsetY: 4 })
-    .margin({ top: 0, bottom: this.toolbarPosition === ToolbarPosition.BOTTOM ? 8 : 0 })
-    .transition(TransitionEffect.OPACITY.animation({ duration: 160, curve: Curve.FastOutSlowIn }))
+    .border({ width: 0.6, color: this.palette.divider })
+    .shadow({ radius: 20, color: this.palette.shadowColor, offsetX: 0, offsetY: 4 })
+    .margin({
+      top: this.toolbarPosition === ToolbarPosition.TOP ? 6 : 0,
+      bottom: this.toolbarPosition === ToolbarPosition.BOTTOM ? 8 : 0
+    })
+    .transition(popoverTransition())
   }
 }

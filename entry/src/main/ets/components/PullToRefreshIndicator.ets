@@ -1,4 +1,4 @@
-import { BrowserPalette } from '../theme/BrowserTheme';
+import { BrowserPalette, MOTION_MICRO } from '../theme/BrowserTheme';
 
 @Component
 export struct PullToRefreshIndicator {
@@ -34,7 +34,7 @@ export struct PullToRefreshIndicator {
       .border({ width: this.isReached() ? 1.5 : 0.6, color: this.isReached() ? this.palette.accent : this.palette.divider })
       .shadow({ radius: 18, color: this.palette.shadowColor, offsetX: 0, offsetY: 4 })
       .scale({ x: this.getPuckScale(), y: this.getPuckScale() })
-      .animation({ duration: 160, curve: Curve.FastOutSlowIn })
+      .animation({ duration: MOTION_MICRO, curve: Curve.FastOutSlowIn })
 
       if (this.pullDistanceVp > 28 || this.isRefreshing) {
         Text(this.isRefreshing ? '正在刷新...' : (this.isReached() ? '松手刷新页面' : '继续下拉刷新'))
@@ -43,11 +43,12 @@ export struct PullToRefreshIndicator {
           .padding({ left: 10, right: 10, top: 4, bottom: 4 }).borderRadius(12)
           .backgroundColor(this.palette.surfaceElevated).border({ width: 0.5, color: this.palette.divider })
           .shadow({ radius: 10, color: this.palette.shadowColor, offsetX: 0, offsetY: 2 })
+          .transition(TransitionEffect.OPACITY.animation({ duration: MOTION_MICRO, curve: Curve.FastOutSlowIn }))
       }
     }
     .alignItems(HorizontalAlign.Center).translate({ y: this.getVisualDropY() })
     .opacity(this.pullDistanceVp > 8 || this.isRefreshing ? Math.min(1, this.isRefreshing ? 1 : this.pullDistanceVp / 42) : 0)
     .hitTestBehavior(HitTestMode.None)
-    .animation(this.pullDistanceVp > 0 && !this.isRefreshing ? { duration: 40, curve: Curve.Linear } : { duration: 220, curve: Curve.FastOutSlowIn })
+    .animation(this.pullDistanceVp > 0 && !this.isRefreshing ? { duration: 40, curve: Curve.Linear } : { duration: MOTION_MICRO, curve: Curve.FastOutSlowIn })
   }
 }

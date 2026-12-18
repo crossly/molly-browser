@@ -1,6 +1,8 @@
 import { createEmptyPerformanceSnapshot, PerformanceSnapshot } from '../engine/PerformanceMonitor';
 import { UserAgentManager } from '../engine/UserAgentManager';
+import { createDefaultLayoutMetrics, LayoutMetrics } from '../model/LayoutMetrics';
 import { BrowserPalette } from '../theme/BrowserTheme';
+import { BottomSheetShell } from './OverlayPrimitives';
 
 @Component
 struct PerfMetricCard {
@@ -33,7 +35,7 @@ export struct PerformanceSheet {
   @Prop palette: BrowserPalette;
   @Prop snapshot: PerformanceSnapshot = createEmptyPerformanceSnapshot();
   @Prop bottomAvoidHeight: number = 16;
-  @State statusFeedback: string = '';
+  @Prop layout: LayoutMetrics = createDefaultLayoutMetrics();
 
   onDismiss: () => void = () => {};
   onOptimizeMemory: () => void = () => {};
@@ -43,7 +45,10 @@ export struct PerformanceSheet {
     const v = this.snapshot.estimatedMemorySavedMb;
     return v <= 0 ? '0 MB' : (Math.abs(v - Math.round(v)) < 0.05 ? `${Math.round(v)} MB` : `${v.toFixed(1)} MB`);
   }
-  private fmtMs(ms: number): string { return ms <= 0 ? '--' : (ms >= 1000 ? `${(ms / 1000).toFixed(2)} s` : `${ms} ms`); }
+
+  private fmtMs(ms: number): string {
+    return ms <= 0 ? '--' : (ms >= 1000 ? `${(ms / 1000).toFixed(2)} s` : `${ms} ms`);
+  }
 
   @Builder
   private EnginePill(icon: Resource, text: string, active: boolean) {
@@ -57,56 +62,33 @@ export struct PerformanceSheet {
   }
 
   @Builder
-  private ActionBtn(icon: Resource, label: string, primary: boolean, kind: string) {
+  private ActionBtn(icon: Resource, label: string, primary: boolean, action: () => void) {
     Button({ type: ButtonType.Normal, stateEffect: true }) {
       Row({ space: 6 }) {
-        Image(icon).width(16).height(16)
-          .fillColor(primary ? (this.palette.isDark ? '#1F1F1F' : '#FFFFFF') : this.palette.textPrimary)
+        Image(icon).width(16).height(16).fillColor(primary ? this.palette.onAccent : this.palette.textPrimary)
         Text(label).fontSize(13).fontWeight(FontWeight.Medium)
-          .fontColor(primary ? (this.palette.isDark ? '#1F1F1F' : '#FFFFFF') : this.palette.textPrimary).maxLines(1)
+          .fontColor(primary ? this.palette.onAccent : this.palette.textPrimary).maxLines(1)
       }.justifyContent(FlexAlign.Center).alignItems(VerticalAlign.Center)
     }
-    .layoutWeight(1).height(44).borderRadius(12)
-    .backgroundColor(primary ? this.palette.accent : this.palette.chipBg)
+    .layoutWeight(1).height(42).borderRadius(21).backgroundColor(primary ? this.palette.accent : this.palette.chipBg)
     .border({ width: primary ? 0 : 0.5, color: primary ? Color.Transparent : this.palette.cardBorder })
-    .onClick(() => {
-      if (kind === 'mem') { this.statusFeedback = '已触发后台非活跃标签休眠与内存回收'; this.onOptimizeMemory(); }
-      else { this.statusFeedback = '已完成常用站点 DNS 与 TLS 连接预热'; this.onPreconnectTopSites(); }
-    })
+    .onClick(() => action())
   }
 
   build() {
-    Stack({ alignContent: Alignment.Bottom }) {
-      Column().width('100%').height('100%').backgroundColor(this.palette.scrim).onClick(() => { this.onDismiss(); })
-        .transition(TransitionEffect.OPACITY.animation({ duration: 180, curve: Curve.FastOutSlowIn }))
-
+    BottomSheetShell({
+      palette: this.palette, bottomAvoidHeight: this.bottomAvoidHeight, maxWidth: this.layout.sheetMaxWidth,
+      title: 'Chromium 内核性能与省电中心', subtitle: 'ArkWeb 实时内存回收、缓存与网络加速状态',
+      showCloseButton: true, onDismiss: () => this.onDismiss()
+    }) {
       Column({ space: 14 }) {
-        Row() { Column().width(36).height(4).borderRadius(2).backgroundColor(this.palette.divider) }
-          .width('100%').justifyContent(FlexAlign.Center).padding({ top: 10 })
-
-        Row({ space: 10 }) {
-          Row() { Image($r('app.media.ic_bolt')).width(20).height(20).fillColor(this.palette.accent) }
-            .width(38).height(38).borderRadius(12).backgroundColor(this.palette.accentSoftBg)
-            .justifyContent(FlexAlign.Center).alignItems(VerticalAlign.Center)
-          Column({ space: 2 }) {
-            Text('Chromium 内核性能与省电中心').fontSize(16).fontWeight(FontWeight.Bold)
-              .fontColor(this.palette.textPrimary).maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
-            Text('ArkWeb 实时内存回收、缓存与网络加速状态').fontSize(12)
-              .fontColor(this.palette.textSecondary).maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
-          }.alignItems(HorizontalAlign.Start).layoutWeight(1)
-          Button({ type: ButtonType.Circle, stateEffect: true }) {
-            Image($r('app.media.ic_close')).width(18).height(18).fillColor(this.palette.iconPrimary)
-          }.width(34).height(34).backgroundColor(this.palette.chipBg).onClick(() => { this.onDismiss(); })
-        }.width('100%').padding({ left: 18, right: 18 }).alignItems(VerticalAlign.Center)
-
         Column({ space: 10 }) {
           Row({ space: 10 }) {
             Column() {
               PerfMetricCard({
                 palette: this.palette, icon: $r('app.media.ic_desktop'), label: '活跃 / 休眠标签',
                 value: `${this.snapshot.liveWebTabs} / ${this.snapshot.sleepingTabs}`,
-                sub: this.snapshot.incognitoTabs > 0 ? `共 ${this.snapshot.totalTabs} 个标签 · ${this.snapshot.incognitoTabs} 个无痕` : `共 ${this.snapshot.totalTabs} 个标签页`,
-                accent: false
+                sub: this.snapshot.incognitoTabs > 0 ? `共 ${this.snapshot.totalTabs} 个标签 · ${this.snapshot.incognitoTabs} 个无痕` : `共 ${this.snapshot.totalTabs} 个标签页`
               })
             }.layoutWeight(1)
             Column() {
@@ -116,55 +98,42 @@ export struct PerformanceSheet {
               })
             }.layoutWeight(1)
           }.width('100%')
+
           Row({ space: 10 }) {
             Column() {
               PerfMetricCard({
-                palette: this.palette, icon: $r('app.media.ic_settings'), label: '追踪与脚本防护',
+                palette: this.palette, icon: $r('app.media.ic_shield'), label: '网页净化与追踪防护',
                 value: `${this.snapshot.totalBlockedRequests}`,
-                sub: this.snapshot.totalBlockedRequests > 0 ? '已自动过滤追踪请求' : '实时规则防护运行中', accent: false
+                sub: this.snapshot.totalBlockedRequests > 0 ? '已自动过滤追踪请求' : '实时规则防护运行中'
               })
             }.layoutWeight(1)
             Column() {
               PerfMetricCard({
-                palette: this.palette, icon: $r('app.media.ic_globe'), label: '平均加载耗时',
+                palette: this.palette, icon: $r('app.media.ic_speed'), label: '平均加载耗时',
                 value: this.fmtMs(this.snapshot.avgLoadMs),
-                sub: this.snapshot.lastLoadMs > 0 ? `最近加载 ${this.fmtMs(this.snapshot.lastLoadMs)}` : '浏览网页后自动统计', accent: false
+                sub: this.snapshot.lastLoadMs > 0 ? `最近加载 ${this.fmtMs(this.snapshot.lastLoadMs)}` : '浏览网页后自动统计'
               })
             }.layoutWeight(1)
           }.width('100%')
-        }.width('100%').padding({ left: 18, right: 18 })
+        }.width('100%').padding({ left: 18, right: 18, top: 14 })
 
         Column({ space: 8 }) {
           Text('内核运行状态').fontSize(12).fontWeight(FontWeight.Medium).fontColor(this.palette.textSecondary).width('100%')
           Flex({ wrap: FlexWrap.Wrap, justifyContent: FlexAlign.Start }) {
-            this.EnginePill($r('app.media.ic_settings'), 'ArkWeb Blink+V8', true)
+            this.EnginePill($r('app.media.ic_speed'), 'ArkWeb Blink+V8', true)
             this.EnginePill($r('app.media.ic_bolt'), this.snapshot.bfCacheEnabled ? 'BFCache 已启用' : 'BFCache 已关闭', this.snapshot.bfCacheEnabled)
             this.EnginePill($r('app.media.ic_desktop'), this.snapshot.renderModeLabel, false)
             this.EnginePill($r('app.media.ic_globe'), `${UserAgentManager.getActiveDisplayName(false)}`, false)
           }.width('100%')
         }.width('100%').padding({ left: 18, right: 18 })
 
-        if (this.statusFeedback.length > 0) {
-          Row({ space: 8 }) {
-            Image($r('app.media.ic_bolt')).width(14).height(14).fillColor(this.palette.success)
-            Text(this.statusFeedback).fontSize(12).fontColor(this.palette.success).layoutWeight(1)
-          }.width('100%').padding({ left: 18, right: 18 }).alignItems(VerticalAlign.Center)
-            .transition(TransitionEffect.OPACITY.animation({ duration: 150, curve: Curve.FastOutSlowIn }))
-        }
-
         Divider().strokeWidth(0.5).color(this.palette.divider)
 
         Row({ space: 10 }) {
-          this.ActionBtn($r('app.media.ic_bolt'), '立即休眠后台标签', true, 'mem')
-          this.ActionBtn($r('app.media.ic_refresh'), '预热常用站点连接', false, 'pre')
-        }.width('100%').padding({ left: 18, right: 18, bottom: Math.max(16, this.bottomAvoidHeight + 8) })
-      }
-      .width('100%').constraintSize({ maxWidth: 520 }).backgroundColor(this.palette.surfaceElevated)
-      .borderRadius({ topLeft: 24, topRight: 24, bottomLeft: 0, bottomRight: 0 })
-      .border({ width: 0.5, color: this.palette.divider })
-      .shadow({ radius: 32, color: this.palette.shadowColor, offsetX: 0, offsetY: -6 })
-      .transition(TransitionEffect.OPACITY.animation({ duration: 180, curve: Curve.FastOutSlowIn })
-        .combine(TransitionEffect.translate({ y: 48 }).animation({ duration: 220, curve: Curve.FastOutSlowIn })))
-    }.width('100%').height('100%')
+          this.ActionBtn($r('app.media.ic_bolt'), '立即休眠后台标签', true, () => this.onOptimizeMemory())
+          this.ActionBtn($r('app.media.ic_refresh'), '预热常用站点连接', false, () => this.onPreconnectTopSites())
+        }.width('100%').padding({ left: 18, right: 18 })
+      }.width('100%')
+    }
   }
 }

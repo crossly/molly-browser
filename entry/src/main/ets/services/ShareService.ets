@@ -4,6 +4,12 @@ import { common, wantConstant } from '@kit.AbilityKit';
 import { fileIo, fileUri } from '@kit.CoreFileKit';
 
 export class ShareService {
+  private static showShare(context: common.UIAbilityContext, data: systemShare.SharedData, mode: systemShare.SharePreviewMode): boolean {
+    const controller = new systemShare.ShareController(data);
+    controller.show(context, { previewMode: mode, selectionMode: systemShare.SelectionMode.SINGLE }).catch(() => {});
+    return true;
+  }
+
   public static shareWebPage(ctx: common.UIAbilityContext | undefined, title: string, url: string): boolean {
     if (!ctx || !url || url.trim().length === 0) { return false; }
     try {
@@ -15,12 +21,7 @@ export class ShareService {
         title: cleanTitle,
         description: cleanUrl
       });
-      const controller = new systemShare.ShareController(data);
-      controller.show(ctx, {
-        previewMode: systemShare.SharePreviewMode.DEFAULT,
-        selectionMode: systemShare.SelectionMode.SINGLE
-      }).catch(() => {});
-      return true;
+      return ShareService.showShare(ctx, data, systemShare.SharePreviewMode.DEFAULT);
     } catch (_e) {
       return false;
     }
@@ -62,12 +63,7 @@ export class ShareService {
         uri: uri,
         title: fileName.length > 0 ? fileName : '下载文件'
       });
-      const controller = new systemShare.ShareController(data);
-      controller.show(ctx, {
-        previewMode: systemShare.SharePreviewMode.DETAIL,
-        selectionMode: systemShare.SelectionMode.SINGLE
-      }).catch(() => {});
-      return true;
+      return ShareService.showShare(ctx, data, systemShare.SharePreviewMode.DETAIL);
     } catch (_e) {
       return false;
     }

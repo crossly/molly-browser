@@ -1,13 +1,12 @@
 import { ToolbarPosition } from '../model/BrowserTypes';
 import { createDefaultLayoutMetrics, LayoutMetrics } from '../model/LayoutMetrics';
-import { BrowserPalette } from '../theme/BrowserTheme';
+import { BrowserPalette, MOTION_MICRO, popoverTransition, RADIUS_POPOVER, scrimTransition } from '../theme/BrowserTheme';
+import { CircleIconBtn } from './OverlayPrimitives';
 
 @Component
 export struct OverflowMenu {
   @Prop palette: BrowserPalette;
   @Prop toolbarPosition: ToolbarPosition = ToolbarPosition.BOTTOM;
-  @Prop topAvoidHeight: number = 36;
-  @Prop bottomAvoidHeight: number = 16;
   @Prop isNewTab: boolean = true;
   @Prop isBookmarked: boolean = false;
   @Prop isDesktopMode: boolean = false;
@@ -19,6 +18,7 @@ export struct OverflowMenu {
   @Prop totalBlockedCount: number = 0;
   @Prop anchorLeft: boolean = false;
   @Prop layout: LayoutMetrics = createDefaultLayoutMetrics();
+
   onDismiss: () => void = () => {};
   onNewTab: () => void = () => {};
   onNewIncognitoTab: () => void = () => {};
@@ -47,19 +47,22 @@ export struct OverflowMenu {
       Column({ space: 1 }) {
         Text(title).fontSize(15).fontColor(this.palette.textPrimary)
         if (subtitle.length > 0) {
-          Text(subtitle).fontSize(11).fontColor(this.palette.textSecondary)
+          Text(subtitle).fontSize(11).fontColor(this.palette.textSecondary).maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
         }
       }.alignItems(HorizontalAlign.Start).layoutWeight(1)
-    }.width('100%').padding({ left: 16, right: 16, top: 11, bottom: 11 }).onClick(() => { this.onDismiss(); action(); })
+    }.width('100%').padding({ left: 16, right: 16, top: 11, bottom: 11 }).alignItems(VerticalAlign.Center)
+      .onClick(() => { this.onDismiss(); action(); })
   }
 
   @Builder
   private QuickStripButton(icon: Resource, active: boolean, enabled: boolean, action: () => void) {
-    Button({ type: ButtonType.Circle, stateEffect: true }) {
-      Image(icon).width(20).height(20)
-        .fillColor(!enabled ? this.palette.iconDisabled : (active ? this.palette.accent : this.palette.iconPrimary))
-    }.width(42).height(42).backgroundColor(active && enabled ? this.palette.accentSoftBg : Color.Transparent)
-      .enabled(enabled).onClick(() => { this.onDismiss(); action(); })
+    CircleIconBtn({
+      icon: icon,
+      iconColor: !enabled ? this.palette.iconDisabled : (active ? this.palette.accent : this.palette.iconPrimary),
+      btnBg: active && enabled ? this.palette.accentSoftBg : 'transparent',
+      btnSize: 38, iconSize: 19, isEnabled: enabled,
+      onTap: () => { this.onDismiss(); action(); }
+    })
   }
 
   private getMenuAlignment(): Alignment {
@@ -70,7 +73,10 @@ export struct OverflowMenu {
 
   build() {
     Stack({ alignContent: this.getMenuAlignment() }) {
-      Column().width('100%').height('100%').backgroundColor(this.palette.scrim).onClick(() => this.onDismiss())
+      Column()
+        .width('100%').height('100%').backgroundColor(this.palette.scrim)
+        .expandSafeArea([SafeAreaType.SYSTEM], [SafeAreaEdge.TOP, SafeAreaEdge.BOTTOM])
+        .transition(scrimTransition()).onClick(() => this.onDismiss())
 
       Scroll() {
         Column() {
@@ -81,7 +87,8 @@ export struct OverflowMenu {
             this.QuickStripButton($r('app.media.ic_desktop'), this.isDesktopMode, !this.isNewTab, () => this.onToggleDesktopMode())
             this.QuickStripButton($r('app.media.ic_refresh'), false, !this.isNewTab, () => this.onReload())
           }.width('100%').justifyContent(FlexAlign.SpaceAround)
-            .padding({ left: 6, right: 6, top: 8, bottom: 8 }).backgroundColor(this.palette.cardBg)
+            .padding({ left: 8, right: 8, top: 8, bottom: 8 }).backgroundColor(this.palette.cardBg)
+            .animation({ duration: MOTION_MICRO, curve: Curve.FastOutSlowIn })
 
           Divider().strokeWidth(0.5).color(this.palette.divider)
           this.MenuRow($r('app.media.ic_add'), '新标签页', '', false, () => this.onNewTab())
@@ -125,16 +132,15 @@ export struct OverflowMenu {
         }.width('100%')
       }
       .width(this.layout.overflowMenuWidth).constraintSize({ maxHeight: this.layout.isCompactHeight ? '84%' : '78%' }).scrollBar(BarState.Off)
-      .borderRadius(16).clip(true).backgroundColor(this.palette.surfaceElevated)
-      .border({ width: 0.5, color: this.palette.divider })
+      .borderRadius(RADIUS_POPOVER).clip(true).backgroundColor(this.palette.surfaceElevated)
+      .border({ width: 0.6, color: this.palette.divider })
       .shadow({ radius: 28, color: this.palette.shadowColor, offsetX: 0, offsetY: 8 })
       .margin({
         top: this.toolbarPosition === ToolbarPosition.TOP ? 8 : 0,
         bottom: this.toolbarPosition === ToolbarPosition.BOTTOM ? 66 : 0,
         left: this.anchorLeft ? 10 : 0, right: this.anchorLeft ? 0 : 10
       })
-      .transition(TransitionEffect.OPACITY.animation({ duration: 160, curve: Curve.FastOutSlowIn })
-        .combine(TransitionEffect.scale({ x: 0.92, y: 0.92 }).animation({ duration: 180, curve: Curve.FastOutSlowIn })))
+      .transition(popoverTransition()).onClick(() => {})
     }.width('100%').height('100%').expandSafeArea([SafeAreaType.SYSTEM], [SafeAreaEdge.TOP, SafeAreaEdge.BOTTOM])
   }
 }

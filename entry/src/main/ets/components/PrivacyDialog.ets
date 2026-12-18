@@ -1,5 +1,6 @@
 import { BrowserPalette } from '../theme/BrowserTheme';
 import { AppVersion } from '../model/AppVersion';
+import { ModalDialogShell } from './OverlayPrimitives';
 
 @Component
 export struct PrivacyDialog {
@@ -11,7 +12,12 @@ export struct PrivacyDialog {
   onDismiss: () => void = () => {};
 
   build() {
-    Column() {
+    ModalDialogShell({
+      palette: this.palette,
+      maxWidth: 400,
+      dismissible: !this.isFirstLaunch,
+      onDismiss: () => this.onDismiss()
+    }) {
       Column({ space: 14 }) {
         Row({ space: 12 }) {
           Image($r('app.media.ic_molly_logo')).width(42).height(42).borderRadius(12)
@@ -28,7 +34,7 @@ export struct PrivacyDialog {
 
             this.PolicyBullet('1. 纯本地数据存储', '您的书签、历史记录、自定义快捷导航与浏览器设置仅加密/本地保存在本机应用沙盒中，绝不上传至任何服务器，您可随时在设置中一键清空。')
             this.PolicyBullet('2. 网络访问说明', '本应用仅在您主动访问网页或同意本指引后使用网络能力加载网页内容，未集成任何第三方广告或统计追踪 SDK。')
-            this.PolicyBullet('3. 本地传感器与震动', '加速度与手势握持感知仅用于本地识别左右手握持姿态，以自适应调整工具栏与新建按钮位置；震动仅用于下拉刷新触发反馈，均不记录或上传任何数据。')
+            this.PolicyBullet('3. 本地传感器与震动', '加速度与手势握持感知仅用于本地识别左右手握持姿态，以自适应调整工具栏与新建按钮位置；震动仅用于下拉刷新、工具栏手势与长按触觉反馈，均不记录或上传任何数据。')
             this.PolicyBullet('4. 无痕模式与网页净化', '无痕模式下不记录浏览历史，关闭全部无痕标签自动清理无痕 Cookie；内置追踪防护仅在本地过滤常见追踪脚本。')
           }.width('100%').alignItems(HorizontalAlign.Start)
         }.constraintSize({ maxHeight: 280 }).scrollBar(BarState.Off)
@@ -36,32 +42,22 @@ export struct PrivacyDialog {
         if (this.isFirstLaunch) {
           Row({ space: 10 }) {
             Button('不同意并退出')
-              .height(42).layoutWeight(1).fontSize(14).fontColor(this.palette.textSecondary)
-              .backgroundColor(this.palette.chipBg).borderRadius(21)
+              .height(40).layoutWeight(1).fontSize(14).fontColor(this.palette.textSecondary)
+              .backgroundColor(this.palette.chipBg).borderRadius(20)
               .onClick(() => this.onDisagree())
             Button('同意并继续')
-              .height(42).layoutWeight(1).fontSize(14).fontWeight(FontWeight.Medium).fontColor('#FFFFFF')
-              .backgroundColor(this.palette.accent).borderRadius(21)
+              .height(40).layoutWeight(1).fontSize(14).fontWeight(FontWeight.Medium).fontColor(this.palette.onAccent)
+              .backgroundColor(this.palette.accent).borderRadius(20)
               .onClick(() => this.onAgree())
           }.width('100%').padding({ top: 4 })
         } else {
           Button('我知道了')
-            .width('100%').height(42).fontSize(14).fontWeight(FontWeight.Medium).fontColor('#FFFFFF')
-            .backgroundColor(this.palette.accent).borderRadius(21)
+            .width('100%').height(40).fontSize(14).fontWeight(FontWeight.Medium).fontColor(this.palette.onAccent)
+            .backgroundColor(this.palette.accent).borderRadius(20)
             .onClick(() => this.onDismiss())
         }
-      }
-      .width('88%').constraintSize({ maxWidth: 400 }).padding(20).borderRadius(22)
-      .backgroundColor(this.palette.surfaceElevated)
-      .border({ width: 0.6, color: this.palette.divider })
-      .shadow({ radius: 28, color: this.palette.shadowColor, offsetX: 0, offsetY: 10 })
-      .onClick(() => {})
+      }.width('100%')
     }
-    .width('100%').height('100%')
-    .justifyContent(FlexAlign.Center).alignItems(HorizontalAlign.Center)
-    .backgroundColor(this.palette.scrim)
-    .expandSafeArea([SafeAreaType.SYSTEM], [SafeAreaEdge.TOP, SafeAreaEdge.BOTTOM])
-    .onClick(() => { if (!this.isFirstLaunch) { this.onDismiss(); } })
   }
 
   @Builder

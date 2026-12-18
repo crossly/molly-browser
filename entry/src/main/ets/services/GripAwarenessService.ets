@@ -11,15 +11,12 @@ export type GripDetectionSource = 'ai_holding' | 'ai_operating' | 'gravity_tilt'
 export interface GripState {
   hand: GripHand;
   source: GripDetectionSource;
-  tiltAngleDeg: number;
   formFactor: ScreenFormFactor;
-  isFoldable: boolean;
-  isFoldExpanded: boolean;
   viewportWidthVp: number;
   viewportHeightVp: number;
 }
 
-export type GripChangeListener = (state: GripState) => void;
+type GripChangeListener = (state: GripState) => void;
 
 export class GripAwarenessService {
   private running: boolean = false;
@@ -34,7 +31,6 @@ export class GripAwarenessService {
   private vpHeightVp: number = 744;
   private gx: number = 0;
   private gy: number = 9.8;
-  private tiltDeg: number = 0;
   private aiLocked: boolean = false;
   private pendingHand: GripHand | null = null;
   private pendingSince: number = 0;
@@ -61,7 +57,6 @@ export class GripAwarenessService {
     this.gy = this.gy * 0.75 + d.y * 0.25;
     if (Math.abs(this.gy) < 3.2) { this.pendingHand = null; return; }
     const roll = Math.atan2(this.gx, Math.abs(this.gy)) * 57.29578;
-    this.tiltDeg = Math.round(roll * 10) / 10;
     if (this.aiLocked) { return; }
     const thresh: number = (this.formFactor === 'fold_expanded' || this.formFactor === 'fold_half' || this.formFactor === 'tablet_wide')
       ? 6.2
@@ -147,8 +142,7 @@ export class GripAwarenessService {
 
   public getState(): GripState {
     return {
-      hand: this.hand, source: this.source, tiltAngleDeg: this.tiltDeg,
-      formFactor: this.formFactor, isFoldable: this.foldable, isFoldExpanded: this.foldExpanded,
+      hand: this.hand, source: this.source, formFactor: this.formFactor,
       viewportWidthVp: this.vpWidthVp, viewportHeightVp: this.vpHeightVp
     };
   }

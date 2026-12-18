@@ -44,6 +44,13 @@ export class UrlHelper {
     return slashIdx > 0 ? cleaned.substring(0, slashIdx) : cleaned;
   }
 
+  public static displayTitle(title: string, url: string, fallback: string = ''): string {
+    const trimmed = title ? title.trim() : '';
+    if (trimmed.length > 0) { return trimmed; }
+    const host = UrlHelper.formatDisplayHost(url);
+    return host.length > 0 ? host : fallback;
+  }
+
   public static isSecureUrl(url: string): boolean {
     return url.startsWith('https://');
   }

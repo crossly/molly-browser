@@ -3,12 +3,6 @@ import { fileIo } from '@kit.CoreFileKit';
 import { OfflinePageItem } from '../model/BrowserTypes';
 
 export class OfflineArchiveService {
-  public static ensureDir(dirPath: string): void {
-    try {
-      if (!fileIo.accessSync(dirPath)) { fileIo.mkdirSync(dirPath, true); }
-    } catch (_e) {}
-  }
-
   public static async savePage(
     controller: webview.WebviewController,
     offlineDir: string,
@@ -16,19 +10,13 @@ export class OfflineArchiveService {
     url: string
   ): Promise<OfflinePageItem | null> {
     if (!url || !url.startsWith('http')) { return null; }
-    OfflineArchiveService.ensureDir(offlineDir);
+    try { if (!fileIo.accessSync(offlineDir)) { fileIo.mkdirSync(offlineDir, true); } } catch (_e) {}
     const id = `off_${Date.now()}`;
     const targetPath = `${offlineDir}/${id}.mht`;
     try {
       const savedPath = await controller.storeWebArchive(targetPath, false);
       const finalPath = savedPath && savedPath.length > 0 ? savedPath : targetPath;
-      return {
-        id: id,
-        title: title.trim().length > 0 ? title.trim() : url,
-        url: url,
-        filePath: finalPath,
-        savedAt: Date.now()
-      };
+      return { id: id, title: title.trim().length > 0 ? title.trim() : url, url: url, filePath: finalPath };
     } catch (_e) {
       return null;
     }

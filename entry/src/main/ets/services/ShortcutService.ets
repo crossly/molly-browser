@@ -17,9 +17,10 @@ export class ShortcutService {
     if (ShortcutService.pref !== null) return;
     try { ShortcutService.pref = preferences.getPreferencesSync(context, { name: SHORTCUTS_STORE_NAME }); } catch (_err) { ShortcutService.pref = null; }
   }
-  public static async init(context: common.Context): Promise<void> {
-    if (ShortcutService.pref !== null) return;
-    try { ShortcutService.pref = await preferences.getPreferences(context, SHORTCUTS_STORE_NAME); } catch (_err) { ShortcutService.pref = null; }
+  public static flushNow(): void {
+    if (ShortcutService.flushTimer !== -1) { clearTimeout(ShortcutService.flushTimer); ShortcutService.flushTimer = -1; }
+    if (ShortcutService.pref === null) return;
+    try { ShortcutService.pref.flush().catch(() => {}); } catch (_err) {}
   }
   public static loadShortcuts(): QuickShortcut[] {
     if (ShortcutService.pref === null) return ShortcutService.cloneList(DEFAULT_SHORTCUTS);
@@ -39,14 +40,14 @@ export class ShortcutService {
       return out;
     } catch (_err) { return ShortcutService.cloneList(DEFAULT_SHORTCUTS); }
   }
-  public static saveShortcuts(list: QuickShortcut[]): void {
+  private static saveShortcuts(list: QuickShortcut[]): void {
     if (ShortcutService.pref === null) return;
     try {
       ShortcutService.pref.putSync(KEY_SHORTCUTS, JSON.stringify(list.length > MAX_SHORTCUTS ? list.slice(0, MAX_SHORTCUTS) : list));
       if (ShortcutService.flushTimer !== -1) clearTimeout(ShortcutService.flushTimer);
       ShortcutService.flushTimer = setTimeout(() => {
         ShortcutService.flushTimer = -1;
-        if (ShortcutService.pref !== null) ShortcutService.pref.flush().catch(() => {});
+        ShortcutService.flushNow();
       }, FLUSH_DEBOUNCE_MS);
     } catch (_err) {}
   }
@@ -68,9 +69,6 @@ export class ShortcutService {
   public static removeShortcut(list: QuickShortcut[], id: string): QuickShortcut[] {
     const next = list.filter((it: QuickShortcut): boolean => it.id !== id).map((it: QuickShortcut): QuickShortcut => ShortcutService.clone(it));
     ShortcutService.saveShortcuts(next); return next;
-  }
-  public static resetDefaults(): QuickShortcut[] {
-    const defaults = ShortcutService.cloneList(DEFAULT_SHORTCUTS); ShortcutService.saveShortcuts(defaults); return defaults;
   }
   private static build(id: string, title: string, url: string): QuickShortcut {
     return { id: id, title: title, url: url, monogram: UrlHelper.getMonogram(title, url), accentColor: UrlHelper.getAccentForHost(url) };

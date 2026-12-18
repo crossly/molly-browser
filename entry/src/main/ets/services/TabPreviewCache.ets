@@ -1,4 +1,7 @@
 import { image } from '@kit.ImageKit';
+import { webview } from '@kit.ArkWeb';
+import { UIContext } from '@kit.ArkUI';
+import { hilog } from '@kit.PerformanceAnalysisKit';
 
 // Holds native image.PixelMap handles outside ArkUI @Prop trees so ArkUI deep-copying
 // never strips or invalidates native PixelMap handles, while enforcing strict LRU cleanup.
@@ -8,6 +11,7 @@ export class TabPreviewCache {
   private static favicons: Map<string, image.PixelMap> = new Map<string, image.PixelMap>();
   private static revisions: Map<string, number> = new Map<string, number>();
   private static timestamps: Map<string, number> = new Map<string, number>();
+  private static capturing: Set<string> = new Set<string>();
 
   private static safeRelease(pm: image.PixelMap | undefined): void {
     if (!pm) { return; }
@@ -69,6 +73,7 @@ export class TabPreviewCache {
     }
     TabPreviewCache.revisions.delete(tabId);
     TabPreviewCache.timestamps.delete(tabId);
+    TabPreviewCache.capturing.delete(tabId);
   }
 
   public static clearAll(): void {
@@ -78,6 +83,65 @@ export class TabPreviewCache {
     TabPreviewCache.favicons.clear();
     TabPreviewCache.revisions.clear();
     TabPreviewCache.timestamps.clear();
+    TabPreviewCache.capturing.clear();
+  }
+
+  public static captureFromWeb(
+    tabId: string,
+    url: string,
+    webCtrl: webview.WebviewController,
+    uiContext: UIContext | null,
+    containerWidthVp: number,
+    containerHeightVp: number,
+    onSaved: () => void,
+    activeTabId: string = tabId
+  ): void {
+    if (!tabId || !url || url.length === 0 || TabPreviewCache.capturing.has(tabId)) { return; }
+    TabPreviewCache.capturing.add(tabId);
+
+    const commit = (pm: image.PixelMap): void => {
+      if (!TabPreviewCache.capturing.has(tabId)) {
+        TabPreviewCache.safeRelease(pm);
+        return;
+      }
+      TabPreviewCache.capturing.delete(tabId);
+      TabPreviewCache.setPreview(tabId, pm, activeTabId);
+      hilog.info(0x0001, 'MollyPreview', 'Preview committed for %{public}s (rev=%{public}d)', tabId, TabPreviewCache.getRevision(tabId));
+      onSaved();
+    };
+
+    const fallback = (): void => {
+      if (uiContext === null || !TabPreviewCache.capturing.has(tabId)) {
+        TabPreviewCache.capturing.delete(tabId);
+        return;
+      }
+      try {
+        uiContext.getComponentSnapshot().get(`molly_web_${tabId}`, { scale: 0.35, waitUntilRenderFinished: false })
+          .then((pm: image.PixelMap) => { commit(pm); })
+          .catch(() => { TabPreviewCache.capturing.delete(tabId); });
+      } catch (_e) {
+        TabPreviewCache.capturing.delete(tabId);
+      }
+    };
+
+    const wVp = Math.max(320, Math.round(containerWidthVp));
+    const hVp = Math.max(320, Math.round(containerHeightVp > 0 ? containerHeightVp : wVp * 1.15));
+    try {
+      webCtrl.webPageSnapshot(
+        { id: `snap_${tabId}_${Date.now()}`, size: { width: wVp, height: hVp } },
+        (err, res) => {
+          if (!err && res && res.status && res.imagePixelMap) {
+            const pm = res.imagePixelMap;
+            pm.scale(0.45, 0.45).then(() => { commit(pm); }).catch(() => { commit(pm); });
+          } else {
+            hilog.warn(0x0001, 'MollyPreview', 'webPageSnapshot fallback for %{public}s: %{public}s', tabId, err ? String(err.code) : 'status=false');
+            fallback();
+          }
+        }
+      );
+    } catch (_e) {
+      fallback();
+    }
   }
 
   private static prune(activeTabId: string): void {

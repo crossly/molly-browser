@@ -9,11 +9,12 @@ import {
   OfflinePageItem,
   PersistedSession,
   RenderModeSetting,
-  SearchEngineId,
+  SEARCH_ENGINES,
+  SearchEngineOption,
   ThemeMode,
-  ToolbarPosition,
-  UserAgentPresetId
+  ToolbarPosition
 } from '../model/BrowserTypes';
+import { UserAgentManager, UserAgentPreset } from '../engine/UserAgentManager';
 
 const STORE = 'molly_browser_store';
 const K_SET = 'settings_v1';
@@ -26,17 +27,6 @@ const K_OFFLINE = 'offline_pages_v1';
 const K_DL_DIR = 'system_download_dir_v1';
 const K_DL_RECS = 'download_records_v1';
 
-const VALID_ENGINES: SearchEngineId[] = [
-  SearchEngineId.BAIDU, SearchEngineId.BING, SearchEngineId.SOGOU, SearchEngineId.SO360, SearchEngineId.QUARK,
-  SearchEngineId.GOOGLE, SearchEngineId.DUCKDUCKGO, SearchEngineId.YAHOO
-];
-const VALID_UAS: UserAgentPresetId[] = [
-  UserAgentPresetId.CHROME_MOBILE, UserAgentPresetId.CHROME_DESKTOP, UserAgentPresetId.SAFARI_IPHONE,
-  UserAgentPresetId.SAFARI_MAC, UserAgentPresetId.EDGE_MOBILE, UserAgentPresetId.FIREFOX_MOBILE,
-  UserAgentPresetId.WECHAT_MOBILE, UserAgentPresetId.HARMONY_NATIVE, UserAgentPresetId.CUSTOM
-];
-const VALID_FABS: FabPositionMode[] = [FabPositionMode.AUTO_GRIP, FabPositionMode.LEFT, FabPositionMode.RIGHT];
-
 export class StorageService {
   private static pref: preferences.Preferences | null = null;
   private static flushTimer: number = -1;
@@ -46,20 +36,22 @@ export class StorageService {
     try { StorageService.pref = preferences.getPreferencesSync(context, { name: STORE }); } catch (_e) {}
   }
 
-  public static async init(context: common.Context): Promise<void> {
-    if (StorageService.pref !== null) { return; }
-    try { StorageService.pref = await preferences.getPreferences(context, STORE); } catch (_e) {}
-  }
-
   public static isPrivacyAccepted(): boolean {
     if (StorageService.pref === null) { return false; }
     try { return StorageService.pref.getSync(K_PRIVACY, false) as boolean; } catch (_e) { return false; }
   }
 
-  public static setPrivacyAccepted(accepted: boolean): void {
+  public static setPrivacyAccepted(accepted: boolean): void { StorageService.writeImmediate(K_PRIVACY, accepted); }
+
+  private static readString(key: string): string {
+    if (StorageService.pref === null) { return ''; }
+    try { return StorageService.pref.getSync(key, '') as string; } catch (_e) { return ''; }
+  }
+
+  private static writeImmediate(key: string, value: string | boolean): void {
     if (StorageService.pref === null) { return; }
     try {
-      StorageService.pref.putSync(K_PRIVACY, accepted);
+      StorageService.pref.putSync(key, value);
       StorageService.flushNow();
     } catch (_e) {}
   }
@@ -77,16 +69,19 @@ export class StorageService {
   }
 
   public static flushNow(): void {
+    if (StorageService.flushTimer !== -1) { clearTimeout(StorageService.flushTimer); StorageService.flushTimer = -1; }
     if (StorageService.pref === null) { return; }
     try { StorageService.pref.flush().catch(() => {}); } catch (_e) {}
   }
 
   private static readJson<T>(key: string): T | null {
-    if (StorageService.pref === null) { return null; }
-    try {
-      const raw = StorageService.pref.getSync(key, '') as string;
-      return raw && raw.length > 0 ? JSON.parse(raw) as T : null;
-    } catch (_e) { return null; }
+    const raw = StorageService.readString(key);
+    if (raw.length === 0) { return null; }
+    try { return JSON.parse(raw) as T; } catch (_e) { return null; }
+  }
+
+  private static pickBool(v: boolean, fallback: boolean): boolean {
+    return typeof v === 'boolean' ? v : fallback;
   }
 
   public static loadSettings(): BrowserSettings {
@@ -95,24 +90,23 @@ export class StorageService {
     if (p === null) { return d; }
     return {
       toolbarPosition: p.toolbarPosition === ToolbarPosition.TOP ? ToolbarPosition.TOP : ToolbarPosition.BOTTOM,
-      autoHideToolbar: typeof p.autoHideToolbar === 'boolean' ? p.autoHideToolbar : d.autoHideToolbar,
-      pullToRefreshEnabled: typeof p.pullToRefreshEnabled === 'boolean' ? p.pullToRefreshEnabled : d.pullToRefreshEnabled,
+      autoHideToolbar: StorageService.pickBool(p.autoHideToolbar, d.autoHideToolbar),
+      pullToRefreshEnabled: StorageService.pickBool(p.pullToRefreshEnabled, d.pullToRefreshEnabled),
       themeMode: p.themeMode === ThemeMode.LIGHT || p.themeMode === ThemeMode.DARK ? p.themeMode : ThemeMode.SYSTEM,
-      searchEngine: VALID_ENGINES.includes(p.searchEngine) ? p.searchEngine : d.searchEngine,
+      searchEngine: SEARCH_ENGINES.some((e: SearchEngineOption) => e.id === p.searchEngine) ? p.searchEngine : d.searchEngine,
       renderMode: p.renderMode === RenderModeSetting.ISOLATED_MULTI ? RenderModeSetting.ISOLATED_MULTI : RenderModeSetting.BALANCED_SINGLE,
-      memorySaverEnabled: typeof p.memorySaverEnabled === 'boolean' ? p.memorySaverEnabled : d.memorySaverEnabled,
+      memorySaverEnabled: StorageService.pickBool(p.memorySaverEnabled, d.memorySaverEnabled),
       maxLiveTabs: typeof p.maxLiveTabs === 'number' ? Math.max(2, Math.min(8, p.maxLiveTabs)) : d.maxLiveTabs,
-      blockPopups: typeof p.blockPopups === 'boolean' ? p.blockPopups : d.blockPopups,
-      desktopModeDefault: typeof p.desktopModeDefault === 'boolean' ? p.desktopModeDefault : d.desktopModeDefault,
-      adBlockEnabled: typeof p.adBlockEnabled === 'boolean' ? p.adBlockEnabled : d.adBlockEnabled,
-      blockAppSchemes: typeof p.blockAppSchemes === 'boolean' ? p.blockAppSchemes : d.blockAppSchemes,
-      userAgentPreset: VALID_UAS.includes(p.userAgentPreset) ? p.userAgentPreset : d.userAgentPreset,
+      desktopModeDefault: StorageService.pickBool(p.desktopModeDefault, d.desktopModeDefault),
+      adBlockEnabled: StorageService.pickBool(p.adBlockEnabled, d.adBlockEnabled),
+      blockAppSchemes: StorageService.pickBool(p.blockAppSchemes, d.blockAppSchemes),
+      userAgentPreset: UserAgentManager.PRESETS.some((u: UserAgentPreset) => u.id === p.userAgentPreset) ? p.userAgentPreset : d.userAgentPreset,
       customUserAgent: typeof p.customUserAgent === 'string' ? p.customUserAgent : '',
-      fabPositionMode: VALID_FABS.includes(p.fabPositionMode) ? p.fabPositionMode : d.fabPositionMode,
-      smartAdaptiveLayout: typeof p.smartAdaptiveLayout === 'boolean' ? p.smartAdaptiveLayout : d.smartAdaptiveLayout,
+      fabPositionMode: p.fabPositionMode === FabPositionMode.LEFT || p.fabPositionMode === FabPositionMode.RIGHT ? p.fabPositionMode : FabPositionMode.AUTO_GRIP,
+      smartAdaptiveLayout: StorageService.pickBool(p.smartAdaptiveLayout, d.smartAdaptiveLayout),
       textZoom: typeof p.textZoom === 'number' ? Math.max(75, Math.min(150, Math.round(p.textZoom))) : d.textZoom,
-      forceWebDark: typeof p.forceWebDark === 'boolean' ? p.forceWebDark : d.forceWebDark,
-      noImageMode: typeof p.noImageMode === 'boolean' ? p.noImageMode : d.noImageMode
+      forceWebDark: StorageService.pickBool(p.forceWebDark, d.forceWebDark),
+      noImageMode: StorageService.pickBool(p.noImageMode, d.noImageMode)
     };
   }
 
@@ -169,25 +163,8 @@ export class StorageService {
     StorageService.writeDebounced(K_OFFLINE, JSON.stringify(items.slice(0, 60)));
   }
 
-  public static loadSystemDownloadDir(): string {
-    if (StorageService.pref === null) { return ''; }
-    try { return StorageService.pref.getSync(K_DL_DIR, '') as string; } catch (_e) { return ''; }
-  }
-
-  public static saveSystemDownloadDir(dir: string): void {
-    if (StorageService.pref === null) { return; }
-    try {
-      StorageService.pref.putSync(K_DL_DIR, dir);
-      StorageService.flushNow();
-    } catch (_e) {}
-  }
-
-  public static loadDownloadRecordsRaw(): string {
-    if (StorageService.pref === null) { return ''; }
-    try { return StorageService.pref.getSync(K_DL_RECS, '') as string; } catch (_e) { return ''; }
-  }
-
-  public static saveDownloadRecordsRaw(json: string): void {
-    StorageService.writeDebounced(K_DL_RECS, json);
-  }
+  public static loadSystemDownloadDir(): string { return StorageService.readString(K_DL_DIR); }
+  public static saveSystemDownloadDir(dir: string): void { StorageService.writeImmediate(K_DL_DIR, dir); }
+  public static loadDownloadRecordsRaw(): string { return StorageService.readString(K_DL_RECS); }
+  public static saveDownloadRecordsRaw(json: string): void { StorageService.writeDebounced(K_DL_RECS, json); }
 }

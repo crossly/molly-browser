@@ -1,7 +1,7 @@
 import { AdBlocker } from './AdBlocker';
 
 export class ResourceAccelerator {
-  public static createEmptyBlockedResponse(): WebResourceResponse {
+  private static createEmptyBlockedResponse(): WebResourceResponse {
     const response = new WebResourceResponse();
     response.setResponseCode(204);
     response.setReasonMessage('No Content');
@@ -38,9 +38,5 @@ export class ResourceAccelerator {
     return lower.startsWith('http://') || lower.startsWith('https://') ||
       lower.startsWith('about:') || lower.startsWith('data:') ||
       lower.startsWith('blob:') || lower.startsWith('file://');
-  }
-
-  public static extractHost(url: string): string {
-    return AdBlocker.extractHost(url);
   }
 }

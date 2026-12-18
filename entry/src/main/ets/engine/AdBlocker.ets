@@ -3,8 +3,8 @@
  * O(1) lazy-initialized domain Set with zero regex and zero array allocations on the hot path.
  */
 export class AdBlocker {
-  public static enabled: boolean = true;
-  public static totalBlockedCount: number = 0;
+  private static enabled: boolean = true;
+  private static totalBlockedCount: number = 0;
   private static readonly whitelist: Set<string> = new Set<string>();
   private static readonly tabBlockedCounts: Map<string, number> = new Map<string, number>();
   private static blockedDomainsCache: Set<string> | null = null;
@@ -44,10 +44,8 @@ export class AdBlocker {
 
   public static isEnabled(): boolean { return AdBlocker.enabled; }
   public static setEnabled(enabled: boolean): void { AdBlocker.enabled = enabled; }
-  public static toggleEnabled(): boolean { AdBlocker.enabled = !AdBlocker.enabled; return AdBlocker.enabled; }
-  public static getRuleCount(): number { return AdBlocker.getBlockedDomains().size + AdBlocker.PATH_SUBSTRING_RULES.length; }
 
-  public static extractHost(url: string): string {
+  private static extractHost(url: string): string {
     if (!url || url.length === 0) { return ''; }
     const lower = url.trim().toLowerCase();
     if (lower.length === 0 || lower.startsWith('about:') || lower.startsWith('data:') ||
@@ -105,13 +103,9 @@ export class AdBlocker {
     AdBlocker.whitelist.add(host);
     return true;
   }
-  public static addToWhitelist(pageUrl: string): void {
+  private static addToWhitelist(pageUrl: string): void {
     const host = AdBlocker.normalizeWhitelistHost(pageUrl);
     if (host.length > 0) { AdBlocker.whitelist.add(host); }
-  }
-  public static removeFromWhitelist(pageUrl: string): void {
-    const existing = AdBlocker.findSuffixInSet(AdBlocker.normalizeWhitelistHost(pageUrl), AdBlocker.whitelist);
-    if (existing.length > 0) { AdBlocker.whitelist.delete(existing); }
   }
   public static getWhitelistArray(): string[] {
     const hosts: string[] = [];
@@ -123,7 +117,6 @@ export class AdBlocker {
     for (let i = 0; i < hosts.length; i++) { AdBlocker.addToWhitelist(hosts[i]); }
   }
   public static getTotalBlockedCount(): number { return AdBlocker.totalBlockedCount; }
-  public static setTotalBlockedCount(count: number): void { AdBlocker.totalBlockedCount = count > 0 ? Math.floor(count) : 0; }
   public static getTabBlockedCount(tabId: string): number { const c = AdBlocker.tabBlockedCounts.get(tabId); return c !== undefined ? c : 0; }
   public static resetTabCount(tabId: string): void { AdBlocker.tabBlockedCounts.set(tabId, 0); }
   public static removeTab(tabId: string): void { AdBlocker.tabBlockedCounts.delete(tabId); }
@@ -134,7 +127,6 @@ export class AdBlocker {
     AdBlocker.tabBlockedCounts.set(tabId, next);
     return next;
   }
-  public static resetStats(): void { AdBlocker.totalBlockedCount = 0; AdBlocker.tabBlockedCounts.clear(); }
 
   public static shouldBlockRequest(requestUrl: string, pageUrl: string, isMainFrame: boolean): boolean {
     if (!AdBlocker.enabled || isMainFrame || !requestUrl || requestUrl.length === 0) { return false; }

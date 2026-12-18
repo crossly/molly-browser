@@ -7,7 +7,7 @@ export type DownloadState = 'downloading' | 'paused' | 'completed' | 'failed' | 
 export type DownloadStateListener = (records: DownloadRecord[]) => void;
 
 export interface DownloadRecord {
-  id: string; guid: string; fileName: string; url: string; mimeType: string; savePath: string;
+  guid: string; fileName: string; url: string; mimeType: string; savePath: string;
   totalBytes: number; receivedBytes: number; percent: number; speedBytesPerSec: number; state: DownloadState; createdAt: number;
 }
 
@@ -53,8 +53,6 @@ export class DownloadManager {
   private hydrated: boolean = false;
   private authInFlight: Promise<string> | null = null;
 
-  public static formatBytes(bytes: number): string { return formatBytes(bytes); }
-  public static formatSpeed(bytesPerSec: number): string { return formatSpeed(bytesPerSec); }
   public static extractFileName(suggestedFileName: string, url: string, mimeType: string = ''): string {
     const s = DownloadManager.sanitize(suggestedFileName);
     if (s.length > 0) return s;
@@ -75,7 +73,7 @@ export class DownloadManager {
     if (!this.hydrated) {
       this.hydrated = true;
       const savedDir = this.trimDir(StorageService.loadSystemDownloadDir());
-      if (savedDir.length > 0 && this.isDirWritable(savedDir)) {
+      if (savedDir.length > 0 && this.exists(savedDir)) {
         this.systemDownloadDir = savedDir;
       }
       this.loadPersistedRecords();
@@ -100,7 +98,7 @@ export class DownloadManager {
 
   public async requestSystemDownloadDir(ctx?: common.UIAbilityContext): Promise<string> {
     const targetCtx = ctx ?? this.hostContext;
-    if (this.systemDownloadDir.length > 0 && this.isDirWritable(this.systemDownloadDir)) {
+    if (this.systemDownloadDir.length > 0 && this.exists(this.systemDownloadDir)) {
       return this.systemDownloadDir;
     }
     if (this.authInFlight !== null) { return this.authInFlight; }
@@ -188,8 +186,8 @@ export class DownloadManager {
   public removeRecord(guid: string, deleteLocalFile: boolean = false): void {
     const rec = this.find(guid); const item = this.activeItems.get(guid);
     if (rec !== null && item !== undefined && (rec.state === 'downloading' || rec.state === 'paused')) { try { item.cancel(); } catch (_err) {} }
-    if (deleteLocalFile && rec !== null && rec.savePath.length > 0) {
-      try { if (fileIo.accessSync(rec.savePath)) { fileIo.unlinkSync(rec.savePath); } } catch (_e) {}
+    if (deleteLocalFile && rec !== null && this.exists(rec.savePath)) {
+      try { fileIo.unlinkSync(rec.savePath); } catch (_e) {}
     }
     this.activeItems.delete(guid); this.lastNotifyAt.delete(guid);
     this.records = this.records.filter((r: DownloadRecord): boolean => r.guid !== guid);
@@ -220,7 +218,7 @@ export class DownloadManager {
       this.notify(guid, true);
     };
 
-    if (this.systemDownloadDir.length > 0 && this.isDirWritable(this.systemDownloadDir)) {
+    if (this.systemDownloadDir.length > 0 && this.exists(this.systemDownloadDir)) {
       startInDir(this.systemDownloadDir);
       return;
     }
@@ -274,7 +272,7 @@ export class DownloadManager {
     const guid = item.getGuid(); const found = this.find(guid);
     if (found !== null) return found;
     const name = path.length > 0 ? DownloadManager.basename(path) : DownloadManager.extractFileName(item.getSuggestedFileName(), item.getUrl(), item.getMimeType());
-    const rec: DownloadRecord = { id: guid, guid: guid, fileName: name, url: item.getUrl(), mimeType: item.getMimeType(), savePath: path,
+    const rec: DownloadRecord = { guid: guid, fileName: name, url: item.getUrl(), mimeType: item.getMimeType(), savePath: path,
       totalBytes: Math.max(0, item.getTotalBytes()), receivedBytes: Math.max(0, item.getReceivedBytes()), percent: 0, speedBytesPerSec: 0, state: state, createdAt: Date.now() };
     this.records.unshift(rec); return rec;
   }
@@ -291,7 +289,7 @@ export class DownloadManager {
         if (!r || !r.guid || !r.fileName) { continue; }
         const st: DownloadState = (r.state === 'downloading' || r.state === 'paused') ? 'failed' : r.state;
         loaded.push({
-          id: r.id || r.guid, guid: r.guid, fileName: r.fileName, url: r.url || '', mimeType: r.mimeType || '',
+          guid: r.guid, fileName: r.fileName, url: r.url || '', mimeType: r.mimeType || '',
           savePath: r.savePath || '', totalBytes: r.totalBytes || 0, receivedBytes: r.receivedBytes || 0,
           percent: st === 'completed' ? 100 : (r.percent || 0), speedBytesPerSec: 0, state: st, createdAt: r.createdAt || Date.now()
         });
@@ -318,18 +316,13 @@ export class DownloadManager {
     return dir;
   }
 
-  private isDirWritable(dir: string): boolean {
-    if (!dir || dir.length === 0) { return false; }
-    try { return fileIo.accessSync(dir); } catch (_e) { return false; }
-  }
-
   private find(guid: string): DownloadRecord | null { return this.records.find((r: DownloadRecord): boolean => r.guid === guid) ?? null; }
   private patch(guid: string, state: DownloadState, speed: number): void { const r = this.find(guid); if (r !== null) { r.state = state; r.speedBytesPerSec = speed; } }
   private emit(): void { if (this.listener !== null) this.listener(this.getRecords()); }
   private notify(guid: string, force: boolean): void {
     const now = Date.now(); if (force || now - (this.lastNotifyAt.get(guid) ?? 0) >= PROGRESS_THROTTLE_MS) { this.lastNotifyAt.set(guid, now); this.emit(); }
   }
-  private ensureDir(dir: string): void { if (dir.length > 0) { try { if (!fileIo.accessSync(dir)) fileIo.mkdirSync(dir, true); } catch (_err) { try { fileIo.mkdirSync(dir, true); } catch (_e) {} } } }
+  private ensureDir(dir: string): void { if (dir.length > 0 && !this.exists(dir)) { try { fileIo.mkdirSync(dir, true); } catch (_e) {} } }
   private uniquePath(dir: string, name: string): string {
     const base = dir.length > 0 ? dir : '/tmp';
     if (!this.exists(`${base}/${name}`)) return `${base}/${name}`;
@@ -337,7 +330,10 @@ export class DownloadManager {
     for (let i = 1; i <= 99; i++) if (!this.exists(`${base}/${stem} (${i})${ext}`)) return `${base}/${stem} (${i})${ext}`;
     return `${base}/${stem}_${Date.now()}${ext}`;
   }
-  private exists(p: string): boolean { try { return fileIo.accessSync(p); } catch (_err) { return false; } }
+  private exists(p: string): boolean {
+    if (!p || p.length === 0) { return false; }
+    try { return fileIo.accessSync(p); } catch (_err) { return false; }
+  }
   private static basename(p: string): string { const i = p.lastIndexOf('/'); return (i >= 0 && i < p.length - 1) ? p.substring(i + 1) : p; }
   private static pct(raw: number, recv: number, total: number): number { return (raw >= 0 && raw <= 100) ? Math.round(raw) : ((total > 0 && recv >= 0) ? Math.max(0, Math.min(100, Math.round((recv / total) * 100))) : 0); }
   private static mapState(s: webview.WebDownloadState, fb: DownloadState): DownloadState {
@@ -366,7 +362,7 @@ export class DownloadManager {
     const low = mime.trim().toLowerCase(); for (let i = 0; i < MIME_EXTS.length; i++) if (low.indexOf(MIME_EXTS[i][0]) >= 0) return MIME_EXTS[i][1]; return '';
   }
   private static clone(s: DownloadRecord): DownloadRecord {
-    return { id: s.id, guid: s.guid, fileName: s.fileName, url: s.url, mimeType: s.mimeType, savePath: s.savePath,
+    return { guid: s.guid, fileName: s.fileName, url: s.url, mimeType: s.mimeType, savePath: s.savePath,
       totalBytes: s.totalBytes, receivedBytes: s.receivedBytes, percent: s.percent, speedBytesPerSec: s.speedBytesPerSec, state: s.state, createdAt: s.createdAt };
   }
 }

@@ -1,0 +1,246 @@
+import {
+  BrowserPalette, bottomSheetTransition, centerDialogTransition, RADIUS_DIALOG, RADIUS_SHEET_TOP, scrimTransition
+} from '../theme/BrowserTheme';
+
+@Component
+export struct CircleIconBtn {
+  @Prop icon: Resource;
+  @Prop iconColor: string = '#3C4043';
+  @Prop btnBg: string = 'transparent';
+  @Prop btnSize: number = 36;
+  @Prop iconSize: number = 18;
+  @Prop isEnabled: boolean = true;
+  onTap: () => void = () => {};
+
+  build() {
+    Button({ type: ButtonType.Circle, stateEffect: true }) {
+      Image(this.icon).width(this.iconSize).height(this.iconSize).fillColor(this.iconColor)
+    }
+    .width(this.btnSize).height(this.btnSize)
+    .backgroundColor(this.btnBg === 'transparent' ? Color.Transparent : this.btnBg)
+    .enabled(this.isEnabled).onClick(() => this.onTap())
+  }
+}
+
+@Component
+export struct OverlayHeader {
+  @Prop palette: BrowserPalette;
+  @Prop title: string = '';
+  @Prop badgeText: string = '';
+  @Prop rightLabel: string = '';
+  @Prop rightDanger: boolean = false;
+  @Prop maxWidth: number = 820;
+  onClose: () => void = () => {};
+  onRightTap: () => void = () => {};
+
+  build() {
+    Column() {
+      Row({ space: 8 }) {
+        CircleIconBtn({ icon: $r('app.media.ic_back'), iconColor: this.palette.iconPrimary, btnSize: 40, iconSize: 20, onTap: () => this.onClose() })
+        Text(this.title).fontSize(19).fontWeight(FontWeight.Bold).fontColor(this.palette.textPrimary)
+          .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis }).layoutWeight(this.badgeText.length > 0 ? 0 : 1)
+        if (this.badgeText.length > 0) {
+          Text(this.badgeText).fontSize(11).fontWeight(FontWeight.Medium).fontColor(this.palette.accent)
+            .padding({ left: 8, right: 8, top: 3, bottom: 3 }).borderRadius(10).backgroundColor(this.palette.accentSoftBg)
+          Blank()
+        }
+        if (this.rightLabel.length > 0) {
+          Button({ type: ButtonType.Capsule, stateEffect: true }) {
+            Text(this.rightLabel).fontSize(13).fontWeight(FontWeight.Medium).fontColor(this.rightDanger ? this.palette.danger : this.palette.accent)
+          }
+          .height(34).padding({ left: 12, right: 12 })
+          .backgroundColor(this.rightDanger ? this.palette.dangerSoftBg : this.palette.accentSoftBg)
+          .onClick(() => this.onRightTap())
+        }
+      }
+      .width('100%').constraintSize({ maxWidth: this.maxWidth }).height(54).padding({ left: 8, right: 14 }).alignItems(VerticalAlign.Center)
+      Divider().strokeWidth(0.5).color(this.palette.divider)
+    }.width('100%').alignItems(HorizontalAlign.Center)
+  }
+}
+
+@Component
+export struct SearchFilterBar {
+  @Prop palette: BrowserPalette;
+  @Prop value: string = '';
+  @Prop placeholder: string = '搜索...';
+  @Prop maxWidth: number = 820;
+  onChange: (val: string) => void = () => {};
+
+  build() {
+    Row({ space: 8 }) {
+      Image($r('app.media.ic_search')).width(16).height(16).fillColor(this.palette.textSecondary)
+      TextInput({ text: this.value, placeholder: this.placeholder })
+        .layoutWeight(1).height(38).fontSize(14).fontColor(this.palette.textPrimary)
+        .placeholderColor(this.palette.textSecondary).backgroundColor(Color.Transparent).padding(0)
+        .onChange((v: string) => this.onChange(v))
+      if (this.value.length > 0) {
+        CircleIconBtn({ icon: $r('app.media.ic_close'), iconColor: this.palette.textSecondary, btnSize: 32, iconSize: 15, onTap: () => this.onChange('') })
+      }
+    }
+    .width('92%').constraintSize({ maxWidth: this.maxWidth - 28 }).height(42)
+    .margin({ top: 10, bottom: 6 }).padding({ left: 14, right: 6 })
+    .borderRadius(21).backgroundColor(this.palette.omniboxBg).alignItems(VerticalAlign.Center)
+  }
+}
+
+@Component
+export struct EmptyStateView {
+  @Prop palette: BrowserPalette;
+  @Prop icon: Resource;
+  @Prop title: string = '';
+  @Prop subtitle: string = '';
+
+  build() {
+    Column({ space: 10 }) {
+      Stack({ alignContent: Alignment.Center }) {
+        Image(this.icon).width(28).height(28).fillColor(this.palette.textSecondary)
+      }.width(64).height(64).borderRadius(32).backgroundColor(this.palette.chipBg)
+      Text(this.title).fontSize(16).fontWeight(FontWeight.Medium).fontColor(this.palette.textPrimary)
+      if (this.subtitle.length > 0) {
+        Text(this.subtitle).fontSize(13).fontColor(this.palette.textSecondary).textAlign(TextAlign.Center).padding({ left: 28, right: 28 }).lineHeight(19)
+      }
+    }.width('100%').layoutWeight(1).justifyContent(FlexAlign.Center).alignItems(HorizontalAlign.Center).padding({ bottom: 40 })
+  }
+}
+
+@Component
+export struct ModalDialogShell {
+  @Prop palette: BrowserPalette;
+  @Prop maxWidth: number = 380;
+  @Prop dismissible: boolean = true;
+  onDismiss: () => void = () => {};
+  @BuilderParam content: () => void;
+
+  build() {
+    Stack({ alignContent: Alignment.Center }) {
+      Column().width('100%').height('100%').backgroundColor(this.palette.scrim)
+        .expandSafeArea([SafeAreaType.SYSTEM], [SafeAreaEdge.TOP, SafeAreaEdge.BOTTOM])
+        .transition(scrimTransition()).onClick(() => { if (this.dismissible) { this.onDismiss(); } })
+      Column() { this.content() }
+        .width('86%').constraintSize({ maxWidth: Math.min(this.maxWidth, 380) }).padding(20)
+        .borderRadius(RADIUS_DIALOG).backgroundColor(this.palette.surfaceElevated)
+        .border({ width: 0.6, color: this.palette.divider })
+        .shadow({ radius: 28, color: this.palette.shadowColor, offsetX: 0, offsetY: 8 })
+        .transition(centerDialogTransition()).onClick(() => {})
+    }.width('100%').height('100%').expandSafeArea([SafeAreaType.SYSTEM], [SafeAreaEdge.TOP, SafeAreaEdge.BOTTOM])
+  }
+}
+
+@Component
+export struct ConfirmDialog {
+  @Prop palette: BrowserPalette;
+  @Prop title: string = '';
+  @Prop message: string = '';
+  @Prop confirmLabel: string = '确定';
+  @Prop cancelLabel: string = '取消';
+  @Prop danger: boolean = false;
+  @Prop maxWidth: number = 380;
+  onCancel: () => void = () => {};
+  onConfirm: () => void = () => {};
+
+  build() {
+    ModalDialogShell({ palette: this.palette, maxWidth: this.maxWidth, onDismiss: () => this.onCancel() }) {
+      Column({ space: 12 }) {
+        Text(this.title).fontSize(17).fontWeight(FontWeight.Bold).fontColor(this.palette.textPrimary).width('100%')
+        if (this.message.length > 0) {
+          Text(this.message).fontSize(14).fontColor(this.palette.textSecondary).lineHeight(21).width('100%')
+        }
+        Row({ space: 10 }) {
+          Button(this.cancelLabel).layoutWeight(1).height(40).fontSize(14).fontWeight(FontWeight.Medium)
+            .fontColor(this.palette.textPrimary).backgroundColor(this.palette.chipBg).borderRadius(20).onClick(() => this.onCancel())
+          Button(this.confirmLabel).layoutWeight(1).height(40).fontSize(14).fontWeight(FontWeight.Medium)
+            .fontColor(this.danger ? this.palette.onDanger : this.palette.onAccent)
+            .backgroundColor(this.danger ? this.palette.danger : this.palette.accent).borderRadius(20).onClick(() => this.onConfirm())
+        }.width('100%').margin({ top: 4 })
+      }.width('100%').alignItems(HorizontalAlign.Start)
+    }
+  }
+}
+
+@Component
+export struct TwoFieldDialog {
+  @Prop palette: BrowserPalette;
+  @Prop title: string = '';
+  @Prop firstPlaceholder: string = '名称';
+  @Prop secondPlaceholder: string = '网址（如 example.com）';
+  @Prop confirmLabel: string = '保存';
+  @Prop initialFirst: string = '';
+  @Prop initialSecond: string = '';
+  @Prop maxWidth: number = 380;
+  onCancel: () => void = () => {};
+  onSubmit: (first: string, second: string) => void = () => {};
+  @State firstVal: string = '';
+  @State secondVal: string = '';
+
+  aboutToAppear(): void { this.firstVal = this.initialFirst; this.secondVal = this.initialSecond; }
+
+  build() {
+    ModalDialogShell({ palette: this.palette, maxWidth: this.maxWidth, onDismiss: () => this.onCancel() }) {
+      Column({ space: 12 }) {
+        Text(this.title).fontSize(17).fontWeight(FontWeight.Bold).fontColor(this.palette.textPrimary).width('100%')
+        TextInput({ text: this.firstVal, placeholder: this.firstPlaceholder }).height(42).fontSize(14)
+          .fontColor(this.palette.textPrimary).placeholderColor(this.palette.textSecondary)
+          .backgroundColor(this.palette.omniboxBg).borderRadius(12).padding({ left: 12, right: 12 })
+          .onChange((v: string) => { this.firstVal = v; })
+        TextInput({ text: this.secondVal, placeholder: this.secondPlaceholder }).height(42).fontSize(14)
+          .fontColor(this.palette.textPrimary).placeholderColor(this.palette.textSecondary)
+          .backgroundColor(this.palette.omniboxBg).borderRadius(12).padding({ left: 12, right: 12 })
+          .onChange((v: string) => { this.secondVal = v; }).onSubmit(() => this.onSubmit(this.firstVal, this.secondVal))
+        Row({ space: 10 }) {
+          Button('取消').layoutWeight(1).height(40).fontSize(14).fontWeight(FontWeight.Medium)
+            .fontColor(this.palette.textPrimary).backgroundColor(this.palette.chipBg).borderRadius(20).onClick(() => this.onCancel())
+          Button(this.confirmLabel).layoutWeight(1).height(40).fontSize(14).fontWeight(FontWeight.Medium)
+            .fontColor(this.palette.onAccent).backgroundColor(this.palette.accent).borderRadius(20).onClick(() => this.onSubmit(this.firstVal, this.secondVal))
+        }.width('100%').margin({ top: 4 })
+      }.width('100%').alignItems(HorizontalAlign.Start)
+    }
+  }
+}
+
+@Component
+export struct BottomSheetShell {
+  @Prop palette: BrowserPalette;
+  @Prop bottomAvoidHeight: number = 16;
+  @Prop maxWidth: number = 480;
+  @Prop title: string = '';
+  @Prop subtitle: string = '';
+  @Prop showCloseButton: boolean = false;
+  onDismiss: () => void = () => {};
+  @BuilderParam content: () => void;
+
+  build() {
+    Stack({ alignContent: Alignment.Bottom }) {
+      Column().width('100%').height('100%').backgroundColor(this.palette.scrim)
+        .expandSafeArea([SafeAreaType.SYSTEM], [SafeAreaEdge.TOP, SafeAreaEdge.BOTTOM])
+        .transition(scrimTransition()).onClick(() => this.onDismiss())
+      Column() {
+        Row().width(36).height(4).borderRadius(2).backgroundColor(this.palette.divider).margin({ top: 10, bottom: 6 })
+        if (this.title.length > 0 || this.showCloseButton) {
+          Row({ space: 10 }) {
+            Column({ space: 2 }) {
+              if (this.title.length > 0) {
+                Text(this.title).fontSize(16).fontWeight(FontWeight.Bold).fontColor(this.palette.textPrimary).maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
+              }
+              if (this.subtitle.length > 0) {
+                Text(this.subtitle).fontSize(12).fontColor(this.palette.textSecondary).maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
+              }
+            }.alignItems(HorizontalAlign.Start).layoutWeight(1)
+            if (this.showCloseButton) {
+              CircleIconBtn({ icon: $r('app.media.ic_close'), iconColor: this.palette.iconPrimary, btnBg: this.palette.chipBg, btnSize: 36, iconSize: 16, onTap: () => this.onDismiss() })
+            }
+          }.width('100%').padding({ left: 18, right: 14, top: 4, bottom: 10 }).alignItems(VerticalAlign.Center)
+          Divider().strokeWidth(0.5).color(this.palette.divider)
+        }
+        Scroll() {
+          Column() { this.content() }.width('100%').padding({ bottom: Math.max(16, this.bottomAvoidHeight + 8) })
+        }.scrollBar(BarState.Off).width('100%').constraintSize({ maxHeight: '78%' })
+      }
+      .width('100%').constraintSize({ maxWidth: this.maxWidth }).backgroundColor(this.palette.surfaceElevated)
+      .borderRadius({ topLeft: RADIUS_SHEET_TOP, topRight: RADIUS_SHEET_TOP })
+      .border({ width: { top: 0.6, left: 0.6, right: 0.6 }, color: this.palette.divider })
+      .shadow({ radius: 28, color: this.palette.shadowColor, offsetX: 0, offsetY: -6 })
+      .transition(bottomSheetTransition()).onClick(() => {})
+    }.width('100%').height('100%').expandSafeArea([SafeAreaType.SYSTEM], [SafeAreaEdge.TOP, SafeAreaEdge.BOTTOM])
+  }
+}

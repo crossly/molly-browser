@@ -1,6 +1,7 @@
 import { DEFAULT_SHORTCUTS, getSearchEngineOption, QuickShortcut, SearchEngineId, ToolbarPosition } from '../model/BrowserTypes';
 import { buildGridColumnsTemplate, createDefaultLayoutMetrics, LayoutMetrics } from '../model/LayoutMetrics';
-import { BrowserPalette } from '../theme/BrowserTheme';
+import { BrowserPalette, fireHaptic, HAPTIC_LONG_PRESS, MOTION_MICRO, resolveHostBadgeColor } from '../theme/BrowserTheme';
+import { TwoFieldDialog } from './OverlayPrimitives';
 
 @Component
 export struct NewTabPage {
@@ -8,22 +9,38 @@ export struct NewTabPage {
   @Prop isIncognito: boolean = false;
   @Prop searchEngine: SearchEngineId = SearchEngineId.BAIDU;
   @Prop toolbarPosition: ToolbarPosition = ToolbarPosition.BOTTOM;
-  @Prop topAvoidHeight: number = 36;
-  @Prop bottomAvoidHeight: number = 16;
+  @Prop autoHideToolbar: boolean = true;
   @Prop shortcuts: QuickShortcut[] = DEFAULT_SHORTCUTS;
   @Prop totalBlockedRequests: number = 0;
   @Prop estimatedMemorySavedMb: number = 0;
   @Prop layout: LayoutMetrics = createDefaultLayoutMetrics();
   @State isEditingShortcuts: boolean = false;
   @State showAddDialog: boolean = false;
-  @State newTitle: string = '';
-  @State newUrl: string = '';
   onSearchBarTap: () => void = () => {};
   onOpenUrl: (url: string) => void = () => {};
   onToggleToolbarPosition: () => void = () => {};
   onOpenPerformanceCenter: () => void = () => {};
   onAddShortcut: (title: string, url: string) => void = () => {};
   onRemoveShortcut: (id: string) => void = () => {};
+  onRegisterBack: (handler: (() => boolean) | undefined) => void = () => {};
+
+  aboutToAppear(): void {
+    this.onRegisterBack((): boolean => {
+      if (this.showAddDialog) {
+        this.showAddDialog = false;
+        return true;
+      }
+      if (this.isEditingShortcuts) {
+        this.isEditingShortcuts = false;
+        return true;
+      }
+      return false;
+    });
+  }
+
+  aboutToDisappear(): void {
+    this.onRegisterBack(undefined);
+  }
 
   private getGridHeight(): number {
     const cols = Math.max(1, this.layout.ntpColumns);
@@ -31,12 +48,12 @@ export struct NewTabPage {
     return Math.max(1, Math.ceil((this.shortcuts.length + 1) / cols)) * rowH;
   }
 
-  private resolveShortcutAccent(rawColor: string): string {
-    if (!this.palette.isDark) { return rawColor; }
-    const upper = rawColor.toUpperCase();
-    if (upper === '#24292F' || upper === '#1B1B1B' || upper === '#5F6368') { return '#E8EAED'; }
-    if (upper === '#0066FF' || upper === '#0A59F7' || upper === '#1A73E8' || upper === '#2932E1' || upper === '#1E80FF') { return '#8AB4F8'; }
-    return upper === '#008373' ? '#4DD0B8' : rawColor;
+  private getToolbarHintText(): string {
+    if (this.toolbarPosition === ToolbarPosition.BOTTOM) {
+      return '底部悬浮工具栏 · 左右滑地址栏切标签 · 点此切顶部';
+    }
+    const modeLabel = this.autoHideToolbar ? '顶部自动隐藏栏' : '顶部固定工具栏';
+    return `${modeLabel} · 左右滑地址栏切标签 · 点此切底部`;
   }
 
   build() {
@@ -58,7 +75,20 @@ export struct NewTabPage {
       .expandSafeArea([SafeAreaType.SYSTEM], [SafeAreaEdge.TOP, SafeAreaEdge.BOTTOM])
 
       if (this.showAddDialog) {
-        this.AddShortcutDialog()
+        TwoFieldDialog({
+          palette: this.palette,
+          title: '添加主页快捷方式',
+          firstPlaceholder: '名称（如：豆瓣）',
+          secondPlaceholder: '网址（如：https://m.douban.com）',
+          confirmLabel: '添加',
+          onCancel: () => { this.showAddDialog = false; },
+          onSubmit: (title: string, url: string) => {
+            const targetUrl = url.trim();
+            if (targetUrl.length === 0) { return; }
+            this.showAddDialog = false;
+            this.onAddShortcut(title.trim().length > 0 ? title.trim() : targetUrl, targetUrl);
+          }
+        })
       }
     }.width('100%').height('100%')
   }
@@ -75,7 +105,7 @@ export struct NewTabPage {
           Column({ space: 2 }) {
             Text('Molly')
               .fontSize(this.layout.isCompactHeight ? 26 : 34).fontWeight(FontWeight.Bold)
-              .fontColor(this.palette.isDark ? '#8AB4F8' : '#1B8AC6')
+              .fontColor(this.palette.brandTitle)
             Text(`ArkWeb 内核 · ${getSearchEngineOption(this.searchEngine).name}搜索`)
               .fontSize(12).fontColor(this.palette.textSecondary)
           }.alignItems(HorizontalAlign.Start)
@@ -93,9 +123,14 @@ export struct NewTabPage {
         Row() {
           Text('点击右上角 ✕ 可移除快捷方式').fontSize(12).fontColor(this.palette.textSecondary)
           Blank()
-          Text('完成').fontSize(13).fontWeight(FontWeight.Medium).fontColor(this.palette.accent)
-            .onClick(() => { this.isEditingShortcuts = false; })
-        }.width('100%').padding({ left: 4, right: 4 })
+          Button({ type: ButtonType.Capsule, stateEffect: true }) {
+            Text('完成').fontSize(13).fontWeight(FontWeight.Medium).fontColor(this.palette.accent)
+          }
+          .height(30).padding({ left: 14, right: 14 }).backgroundColor(this.palette.accentSoftBg)
+          .onClick(() => { this.isEditingShortcuts = false; })
+        }
+        .width('100%').padding({ left: 4, right: 4 }).alignItems(VerticalAlign.Center)
+        .transition(TransitionEffect.OPACITY.animation({ duration: MOTION_MICRO, curve: Curve.FastOutSlowIn }))
       }
 
       Grid() {
@@ -105,20 +140,25 @@ export struct NewTabPage {
               Column({ space: 7 }) {
                 Stack({ alignContent: Alignment.Center }) {
                   Text(shortcut.monogram).fontSize(shortcut.monogram.length > 1 ? 14 : 18)
-                    .fontWeight(FontWeight.Bold).fontColor(this.resolveShortcutAccent(shortcut.accentColor))
+                    .fontWeight(FontWeight.Bold).fontColor(resolveHostBadgeColor(shortcut.url, this.palette.isDark, shortcut.accentColor))
                 }.width(this.layout.ntpIconSize).height(this.layout.ntpIconSize).borderRadius(this.layout.ntpIconSize / 2).backgroundColor(this.palette.chipBg)
                 Text(shortcut.title).fontSize(12).fontColor(this.palette.textPrimary)
                   .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
               }
               .width('100%').padding({ top: 6, bottom: 6 }).alignItems(HorizontalAlign.Center)
               .onClick(() => { if (!this.isEditingShortcuts) { this.onOpenUrl(shortcut.url); } })
-              .gesture(LongPressGesture({ repeat: false }).onAction(() => { this.isEditingShortcuts = true; }))
+              .gesture(LongPressGesture({ repeat: false }).onAction(() => {
+                fireHaptic(HAPTIC_LONG_PRESS);
+                this.isEditingShortcuts = true;
+              }))
 
               if (this.isEditingShortcuts) {
                 Button({ type: ButtonType.Circle, stateEffect: true }) {
-                  Image($r('app.media.ic_close')).width(12).height(12).fillColor('#FFFFFF')
-                }.width(20).height(20).backgroundColor(this.palette.danger).margin({ top: 2, right: 6 })
-                  .onClick(() => this.onRemoveShortcut(shortcut.id))
+                  Image($r('app.media.ic_close')).width(12).height(12).fillColor(this.palette.onDanger)
+                }
+                .width(24).height(24).backgroundColor(this.palette.danger).margin({ top: 0, right: 4 })
+                .transition(TransitionEffect.OPACITY.animation({ duration: MOTION_MICRO, curve: Curve.FastOutSlowIn }))
+                .onClick(() => this.onRemoveShortcut(shortcut.id))
               }
             }
           }
@@ -133,7 +173,7 @@ export struct NewTabPage {
             Text('添加').fontSize(12).fontColor(this.palette.textSecondary)
           }
           .width('100%').padding({ top: 6, bottom: 6 }).alignItems(HorizontalAlign.Center)
-          .onClick(() => { this.newTitle = ''; this.newUrl = ''; this.showAddDialog = true; })
+          .onClick(() => { this.showAddDialog = true; })
         }
       }.columnsTemplate(buildGridColumnsTemplate(this.layout.ntpColumns)).columnsGap(10).rowsGap(10).width('100%').height(this.getGridHeight())
 
@@ -141,9 +181,7 @@ export struct NewTabPage {
         Row({ space: 8 }) {
           Image(this.toolbarPosition === ToolbarPosition.BOTTOM ? $r('app.media.ic_dock_bottom') : $r('app.media.ic_dock_top'))
             .width(16).height(16).fillColor(this.palette.accent)
-          Text(this.toolbarPosition === ToolbarPosition.BOTTOM
-            ? '底部悬浮工具栏 · 左右滑地址栏切标签 · 点此切顶部'
-            : '顶部自动隐藏栏 · 左右滑地址栏切标签 · 点此切底部')
+          Text(this.getToolbarHintText())
             .fontSize(12).fontColor(this.palette.textSecondary).maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
         }.padding({ left: 14, right: 14, top: 8, bottom: 8 }).borderRadius(18).backgroundColor(this.palette.chipBg)
           .onClick(() => this.onToggleToolbarPosition())
@@ -156,39 +194,6 @@ export struct NewTabPage {
           .border({ width: 0.5, color: this.palette.divider }).onClick(() => this.onOpenPerformanceCenter())
       }.alignItems(HorizontalAlign.Center)
     }.width('100%').alignItems(HorizontalAlign.Center)
-  }
-
-  @Builder
-  private AddShortcutDialog() {
-    Column() {
-      Column({ space: 14 }) {
-        Text('添加主页快捷方式').fontSize(17).fontWeight(FontWeight.Medium).fontColor(this.palette.textPrimary)
-        TextInput({ text: this.newTitle, placeholder: '名称（如：豆瓣）' })
-          .fontSize(14).fontColor(this.palette.textPrimary).placeholderColor(this.palette.textSecondary)
-          .backgroundColor(this.palette.omniboxBg).borderRadius(12).height(42).padding({ left: 12, right: 12 })
-          .onChange((v: string) => { this.newTitle = v; })
-        TextInput({ text: this.newUrl, placeholder: '网址（如：https://m.douban.com）' })
-          .fontSize(14).fontColor(this.palette.textPrimary).placeholderColor(this.palette.textSecondary)
-          .backgroundColor(this.palette.omniboxBg).borderRadius(12).height(42).padding({ left: 12, right: 12 })
-          .onChange((v: string) => { this.newUrl = v; })
-        Row({ space: 10 }) {
-          Blank()
-          Button('取消').height(36).fontSize(14).fontColor(this.palette.textSecondary).backgroundColor(Color.Transparent)
-            .onClick(() => { this.showAddDialog = false; })
-          Button('添加').height(36).fontSize(14).fontColor('#FFFFFF').backgroundColor(this.palette.accent)
-            .borderRadius(18).padding({ left: 18, right: 18 }).enabled(this.newUrl.trim().length > 0)
-            .onClick(() => {
-              const targetUrl = this.newUrl.trim();
-              this.showAddDialog = false;
-              this.onAddShortcut(this.newTitle.trim().length > 0 ? this.newTitle.trim() : targetUrl, targetUrl);
-            })
-        }.width('100%')
-      }
-      .width('86%').constraintSize({ maxWidth: 360 }).padding(20).borderRadius(20).backgroundColor(this.palette.surfaceElevated)
-      .shadow({ radius: 24, color: this.palette.shadowColor, offsetX: 0, offsetY: 8 }).onClick(() => {})
-    }
-    .width('100%').height('100%').justifyContent(FlexAlign.Center).alignItems(HorizontalAlign.Center)
-    .backgroundColor(this.palette.scrim).onClick(() => { this.showAddDialog = false; })
   }
 
   @Builder

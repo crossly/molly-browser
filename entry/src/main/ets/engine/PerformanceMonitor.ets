@@ -50,7 +50,6 @@ export class PerformanceMonitor {
     return count === 0 ? 0 : Math.round(PerformanceMonitor.recentLoadSum / count);
   }
   public static getLastLoadMs(): number { return PerformanceMonitor.lastLoadMs; }
-  public static getRecentLoadTimes(): number[] { return PerformanceMonitor.recentLoadTimes.slice(); }
   public static reset(): void {
     PerformanceMonitor.startTimestamps.clear();
     PerformanceMonitor.recentLoadTimes = [];
@@ -61,9 +60,6 @@ export class PerformanceMonitor {
     const rawMb = Math.max(0, sleepingTabs) * PerformanceMonitor.MB_PER_SLEEPING_TAB +
       Math.max(0, totalBlockedRequests) * PerformanceMonitor.MB_PER_BLOCKED_REQUEST;
     return Math.round(rawMb * 10) / 10;
-  }
-  public static getRenderModeLabel(renderMode: RenderModeSetting): string {
-    return renderMode === RenderModeSetting.ISOLATED_MULTI ? '多进程隔离' : '单进程省内存';
   }
 
   public static buildSnapshot(tabs: BrowserTab[], renderMode: RenderModeSetting, totalBlockedRequests: number): PerformanceSnapshot {
@@ -79,7 +75,7 @@ export class PerformanceMonitor {
       avgLoadMs: PerformanceMonitor.getAverageLoadMs(), lastLoadMs: PerformanceMonitor.lastLoadMs,
       totalBlockedRequests: safeBlocked,
       estimatedMemorySavedMb: PerformanceMonitor.estimateMemorySavedMb(sleepingTabs, safeBlocked),
-      renderModeLabel: PerformanceMonitor.getRenderModeLabel(renderMode), bfCacheEnabled: true
+      renderModeLabel: renderMode === RenderModeSetting.ISOLATED_MULTI ? '多进程隔离' : '单进程省内存', bfCacheEnabled: true
     };
   }
 }

@@ -5,6 +5,7 @@ import { AdBlocker } from '../engine/AdBlocker';
 import { UserAgentManager } from '../engine/UserAgentManager';
 import { StorageService } from '../services/StorageService';
 import { ShortcutService } from '../services/ShortcutService';
+import { applySystemBarStyle } from '../theme/BrowserTheme';
 
 export default class EntryAbility extends UIAbility {
   onCreate(want: Want, _launchParam: AbilityConstant.LaunchParam): void {
@@ -54,6 +55,7 @@ export default class EntryAbility extends UIAbility {
   onBackground(): void {
     AppStorage.setOrCreate<boolean>('appInForeground', false);
     StorageService.flushNow();
+    ShortcutService.flushNow();
     KernelOptimizer.onAppBackground();
   }
 
@@ -61,14 +63,7 @@ export default class EntryAbility extends UIAbility {
     const isDark = this.context.config.colorMode === ConfigurationConstant.ColorMode.COLOR_MODE_DARK;
     try {
       win.setWindowLayoutFullScreen(true).then(() => {
-        win.setWindowSystemBarProperties({
-          statusBarColor: '#00000000',
-          statusBarContentColor: isDark ? '#E8EAED' : '#1F1F1F',
-          navigationBarColor: '#00000000',
-          navigationBarContentColor: isDark ? '#E8EAED' : '#1F1F1F',
-          isStatusBarLightIcon: isDark,
-          isNavigationBarLightIcon: isDark
-        });
+        applySystemBarStyle(win, isDark);
         this.updateAvoid(win);
       }).catch(() => this.updateAvoid(win));
       this.updateAvoid(win);

@@ -74,7 +74,6 @@ export interface BrowserSettings {
   renderMode: RenderModeSetting;
   memorySaverEnabled: boolean;
   maxLiveTabs: number;
-  blockPopups: boolean;
   desktopModeDefault: boolean;
   adBlockEnabled: boolean;
   blockAppSchemes: boolean;
@@ -108,7 +107,6 @@ export function createDefaultSettings(): BrowserSettings {
     renderMode: RenderModeSetting.BALANCED_SINGLE,
     memorySaverEnabled: true,
     maxLiveTabs: 4,
-    blockPopups: true,
     desktopModeDefault: false,
     adBlockEnabled: true,
     blockAppSchemes: true,
@@ -132,7 +130,6 @@ export function cloneSettings(s: BrowserSettings): BrowserSettings {
     renderMode: s.renderMode,
     memorySaverEnabled: s.memorySaverEnabled,
     maxLiveTabs: s.maxLiveTabs,
-    blockPopups: s.blockPopups,
     desktopModeDefault: s.desktopModeDefault,
     adBlockEnabled: s.adBlockEnabled,
     blockAppSchemes: s.blockAppSchemes,
@@ -148,7 +145,7 @@ export function cloneSettings(s: BrowserSettings): BrowserSettings {
 
 export interface BookmarkItem { id: string; title: string; url: string; createdAt: number; }
 export interface HistoryItem { id: string; title: string; url: string; visitedAt: number; }
-export interface OfflinePageItem { id: string; title: string; url: string; filePath: string; savedAt: number; }
+export interface OfflinePageItem { id: string; title: string; url: string; filePath: string; }
 export interface RecentlyClosedTab { id: string; title: string; url: string; isDesktopMode: boolean; closedAt: number; }
 export interface OmniboxSuggestion { kind: 'url' | 'search' | 'bookmark' | 'history'; title: string; subtitle: string; targetUrl: string; }
 
