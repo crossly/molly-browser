@@ -2,6 +2,7 @@ import { webview } from '@kit.ArkWeb';
 import { fileIo, fileUri, picker } from '@kit.CoreFileKit';
 import { common } from '@kit.AbilityKit';
 import { StorageService } from './StorageService';
+import { DownloadNotificationService } from './DownloadNotificationService';
 
 export type DownloadState = 'downloading' | 'paused' | 'completed' | 'failed' | 'canceled';
 export type DownloadStateListener = (records: DownloadRecord[]) => void;
@@ -68,6 +69,7 @@ export class DownloadManager {
     onDirChange?: (isSystem: boolean, dir: string) => void
   ): void {
     this.hostContext = ctx;
+    DownloadNotificationService.init(ctx);
     this.sandboxDir = this.trimDir(fallbackSandboxDir);
     if (onDirChange) { this.dirListener = onDirChange; }
     if (!this.hydrated) {
@@ -157,7 +159,12 @@ export class DownloadManager {
   public pause(guid: string): boolean {
     const item = this.activeItems.get(guid);
     if (item === undefined) return false;
-    try { item.pause(); this.patch(guid, 'paused', 0); this.notify(guid, true); return true; } catch (_err) { return false; }
+    try {
+      item.pause(); this.patch(guid, 'paused', 0); this.notify(guid, true);
+      const rec = this.find(guid);
+      if (rec !== null) { DownloadNotificationService.onDownloadPaused(rec, this.firstActive(), this.getActiveCount()); }
+      return true;
+    } catch (_err) { return false; }
   }
 
   public resume(guid: string): boolean {
@@ -167,7 +174,9 @@ export class DownloadManager {
       if (rec.state === 'paused') item.resume();
       else if (rec.state === 'failed' || rec.state === 'canceled') webview.WebDownloadManager.resumeDownload(item);
       else return false;
-      this.patch(guid, 'downloading', rec.speedBytesPerSec); this.notify(guid, true); return true;
+      this.patch(guid, 'downloading', rec.speedBytesPerSec); this.notify(guid, true);
+      DownloadNotificationService.onDownloadStarted(rec, this.getActiveCount());
+      return true;
     } catch (_err) { return false; }
   }
 
@@ -180,7 +189,9 @@ export class DownloadManager {
     const item = this.activeItems.get(guid);
     if (item !== undefined) { try { item.cancel(); } catch (_err) {} }
     if (this.find(guid) === null) return false;
-    this.patch(guid, 'canceled', 0); this.lastNotifyAt.delete(guid); this.persistRecords(); this.emit(); return true;
+    this.patch(guid, 'canceled', 0); this.lastNotifyAt.delete(guid); this.persistRecords(); this.emit();
+    DownloadNotificationService.onDownloadCanceled(this.firstActive(), this.getActiveCount());
+    return true;
   }
 
   public removeRecord(guid: string, deleteLocalFile: boolean = false): void {
@@ -216,6 +227,11 @@ export class DownloadManager {
       try { item.start(savePath); } catch (_err) { this.patch(guid, 'failed', 0); }
       this.persistRecords();
       this.notify(guid, true);
+      if (rec.state === 'downloading') {
+        DownloadNotificationService.onDownloadStarted(rec, this.getActiveCount());
+      } else {
+        DownloadNotificationService.onDownloadFailed(rec, this.firstActive(), this.getActiveCount());
+      }
     };
 
     if (this.systemDownloadDir.length > 0 && this.exists(this.systemDownloadDir)) {
@@ -243,6 +259,9 @@ export class DownloadManager {
     rec.speedBytesPerSec = state === 'downloading' && item.getCurrentSpeed() > 0 ? item.getCurrentSpeed() : 0;
     rec.state = state; if (item.getFullPath().length > 0) rec.savePath = item.getFullPath();
     this.notify(guid, prev !== state || rec.percent === 100);
+    if (state === 'downloading') {
+      DownloadNotificationService.onDownloadProgress(rec, this.getActiveCount());
+    }
   }
 
   private onFinish(item: webview.WebDownloadItem): void {
@@ -254,6 +273,7 @@ export class DownloadManager {
     this.activeItems.delete(guid); this.lastNotifyAt.delete(guid);
     this.persistRecords();
     this.emit();
+    DownloadNotificationService.onDownloadCompleted(rec, this.firstActive(), this.getActiveCount());
   }
 
   private onFailed(item: webview.WebDownloadItem): void {
@@ -266,6 +286,11 @@ export class DownloadManager {
     this.lastNotifyAt.delete(guid);
     this.persistRecords();
     this.emit();
+    if (next === 'canceled') {
+      DownloadNotificationService.onDownloadCanceled(this.firstActive(), this.getActiveCount());
+    } else {
+      DownloadNotificationService.onDownloadFailed(rec, this.firstActive(), this.getActiveCount());
+    }
   }
 
   private ensureRecord(item: webview.WebDownloadItem, state: DownloadState, path: string): DownloadRecord {
@@ -316,6 +341,7 @@ export class DownloadManager {
     return dir;
   }
 
+  private firstActive(): DownloadRecord | null { return this.records.find((r: DownloadRecord): boolean => r.state === 'downloading') ?? null; }
   private find(guid: string): DownloadRecord | null { return this.records.find((r: DownloadRecord): boolean => r.guid === guid) ?? null; }
   private patch(guid: string, state: DownloadState, speed: number): void { const r = this.find(guid); if (r !== null) { r.state = state; r.speedBytesPerSec = speed; } }
   private emit(): void { if (this.listener !== null) this.listener(this.getRecords()); }

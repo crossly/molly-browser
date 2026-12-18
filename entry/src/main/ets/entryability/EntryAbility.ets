@@ -15,6 +15,7 @@ export default class EntryAbility extends UIAbility {
     AppStorage.setOrCreate<number>('topAvoidHeight', 36);
     AppStorage.setOrCreate<number>('bottomAvoidHeight', 16);
     AppStorage.setOrCreate<string>('incomingUrl', this.extractUrl(want));
+    AppStorage.setOrCreate<number>('openDownloadsRequest', this.isOpenDownloadsWant(want) ? Date.now() : 0);
 
     StorageService.initSync(this.context);
     ShortcutService.initSync(this.context);
@@ -32,6 +33,7 @@ export default class EntryAbility extends UIAbility {
   onNewWant(want: Want, _launchParam: AbilityConstant.LaunchParam): void {
     const url = this.extractUrl(want);
     if (url.length > 0) { AppStorage.setOrCreate<string>('incomingUrl', url); }
+    if (this.isOpenDownloadsWant(want)) { AppStorage.setOrCreate<number>('openDownloadsRequest', Date.now()); }
   }
 
   onConfigurationUpdate(cfg: Configuration): void {
@@ -90,5 +92,10 @@ export default class EntryAbility extends UIAbility {
 
   private extractUrl(want: Want): string {
     return want?.uri && (want.uri.startsWith('http://') || want.uri.startsWith('https://')) ? want.uri : '';
+  }
+
+  private isOpenDownloadsWant(want: Want): boolean {
+    const params = want?.parameters as Record<string, Object> | undefined;
+    return params !== undefined && params['mollyAction'] === 'open_downloads';
   }
 }

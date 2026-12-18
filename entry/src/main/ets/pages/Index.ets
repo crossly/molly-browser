@@ -62,6 +62,7 @@ struct Index {
   @StorageProp('bottomAvoidHeight') bottomAvoidHeight: number = 16;
   @StorageProp('storageReady') @Watch('onStorageReady') storageReady: boolean = false;
   @StorageLink('incomingUrl') @Watch('onIncomingUrl') incomingUrl: string = '';
+  @StorageProp('openDownloadsRequest') @Watch('onOpenDownloadsRequest') openDownloadsRequest: number = 0;
 
   @State settings: BrowserSettings = createDefaultSettings();
   @State palette: BrowserPalette = resolvePalette(createDefaultSettings().themeMode, false, false);
@@ -161,6 +162,7 @@ struct Index {
     this.loadData();
     if (this.tabs.length === 0) { this.createTab('', false, true); }
     this.consumeIncoming();
+    if (this.openDownloadsRequest > 0) { this.showDownloads = true; }
     if (this.privacyAccepted) { this.startGrip(); }
     this.refreshPalette();
   }
@@ -181,6 +183,7 @@ struct Index {
   onStorageReady(): void { this.loadData(); }
   onThemeChange(): void { this.refreshPalette(); }
   onIncomingUrl(): void { this.consumeIncoming(); }
+  onOpenDownloadsRequest(): void { if (this.openDownloadsRequest > 0) { this.showDownloads = true; } }
 
   onForegroundChange(): void {
     if (this.appInForeground && this.privacyAccepted) { this.startGrip(); }
@@ -1414,10 +1417,11 @@ struct Index {
           downloads: this.downloads, usingSystemDownloadDir: this.usingSystemDownloadDir, downloadDirLabel: this.downloadDirLabel,
           onDismiss: () => { this.showDownloads = false; },
           onAuthorizeSystemDownloadDir: () => this.authorizeSystemDownloadDir(),
-          onOpenFile: (rec: DownloadRecord) => {
-            if (!ShareService.openLocalFile(this.hostContext(), rec.savePath, rec.mimeType)) {
-              this.toast('文件不存在或系统暂无可打开此类型的应用');
-            }
+          onOpenFile: (rec: DownloadRecord, done: () => void) => {
+            ShareService.openLocalFile(this.hostContext(), rec.savePath, rec.fileName, rec.mimeType).then((ok: boolean) => {
+              done();
+              if (!ok) { this.toast('文件不存在或系统暂无可打开此类型的应用'); }
+            }).catch(() => { done(); });
           },
           onShareFile: (rec: DownloadRecord) => {
             if (!ShareService.shareLocalFile(this.hostContext(), rec.savePath, rec.fileName)) {

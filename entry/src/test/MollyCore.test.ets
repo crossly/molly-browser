@@ -7,6 +7,7 @@ import { AppVersion } from '../main/ets/model/AppVersion';
 import { classifyFormFactor, resolveLayoutMetrics, resolveWidthBreakpoint } from '../main/ets/model/LayoutMetrics';
 import { PerformanceMonitor } from '../main/ets/engine/PerformanceMonitor';
 import { FaviconService } from '../main/ets/services/FaviconService';
+import { ShareService } from '../main/ets/services/ShareService';
 
 export default function mollyCoreTest(): void {
   describe('UrlHelperTest', () => {
@@ -258,6 +259,16 @@ export default function mollyCoreTest(): void {
 
       expect(FaviconService.getRemoteCandidateUrls('about:blank').length).assertEqual(0);
       expect(FaviconService.getRemoteCandidateUrls('file:///data/a.mht').length).assertEqual(0);
+    });
+  });
+
+  describe('ShareServiceMimeTest', () => {
+    it('resolvesExactMimeFromExtensionWhenServerSendsOctetStream', 0, () => {
+      expect(ShareService.resolveMimeType('report.pdf', 'application/octet-stream')).assertEqual('application/pdf');
+      expect(ShareService.resolveMimeType('photo.JPG', '')).assertEqual('image/jpeg');
+      expect(ShareService.resolveMimeType('archive.zip', 'binary/octet-stream')).assertEqual('application/zip');
+      expect(ShareService.resolveMimeType('molly.hap', 'application/octet-stream')).assertEqual('application/vnd.ohos.hap');
+      expect(ShareService.resolveMimeType('note.txt', 'text/plain; charset=utf-8')).assertEqual('text/plain');
     });
   });
 }

@@ -1,4 +1,4 @@
-import { BrowserPalette, formatShortDateTime, fullPageTransition, MOTION_MICRO, MOTION_STANDARD, resolveExtBadgeColor } from '../theme/BrowserTheme';
+import { BrowserPalette, fireHaptic, formatShortDateTime, fullPageTransition, HAPTIC_TICK, MOTION_MICRO, MOTION_STANDARD, resolveExtBadgeColor } from '../theme/BrowserTheme';
 import { UrlHelper } from '../engine/UrlHelper';
 import { createDefaultLayoutMetrics, LayoutMetrics } from '../model/LayoutMetrics';
 import { DownloadRecord, formatBytes, formatSpeed, getFileExtension } from '../services/DownloadManager';
@@ -41,11 +41,12 @@ export struct DownloadsOverlay {
   @State pendingDeleteName: string = '';
   @State pendingCancelGuid: string = '';
   @State pendingCancelName: string = '';
+  @State openingGuid: string = '';
 
   onDismiss: () => void = () => {};
   onRegisterBack: (handler: (() => boolean) | undefined) => void = () => {};
   onAuthorizeSystemDownloadDir: () => void = () => {};
-  onOpenFile: (rec: DownloadRecord) => void = () => {};
+  onOpenFile: (rec: DownloadRecord, done: () => void) => void = () => {};
   onShareFile: (rec: DownloadRecord) => void = () => {};
   onCopyUrl: (url: string) => void = () => {};
   onPause: (guid: string) => void = () => {};
@@ -106,6 +107,16 @@ export struct DownloadsOverlay {
   private requestCancel(item: DownloadRecord): void {
     if (item.receivedBytes > 0) { this.pendingCancelGuid = item.guid; this.pendingCancelName = item.fileName; }
     else { this.onCancel(item.guid); }
+  }
+
+  private triggerOpenFile(item: DownloadRecord): void {
+    if (item.state !== 'completed' || this.openingGuid === item.guid) { return; }
+    fireHaptic(HAPTIC_TICK);
+    const guid = item.guid;
+    this.openingGuid = guid;
+    const clear = (): void => { if (this.openingGuid === guid) { this.openingGuid = ''; } };
+    setTimeout(clear, 900);
+    this.onOpenFile(item, clear);
   }
 
   private emptyTitle(): string {
@@ -176,7 +187,7 @@ export struct DownloadsOverlay {
           List() {
             ForEach(this.getFiltered(), (item: DownloadRecord) => {
               ListItem() { this.DownloadItemRow(item, getFileExtension(item.fileName), UrlHelper.formatDisplayHost(item.url)) }
-            }, (item: DownloadRecord) => `${item.guid}_${item.state}_${item.percent}_${item.receivedBytes}_${item.speedBytesPerSec}_${this.palette.isDark}`)
+            }, (item: DownloadRecord) => `${item.guid}_${item.state}_${item.percent}_${item.receivedBytes}_${item.speedBytesPerSec}_${this.openingGuid === item.guid}_${this.palette.isDark}`)
           }.layoutWeight(1).width('100%').constraintSize({ maxWidth: this.layout.settingsMaxWidth })
             .padding({ bottom: this.bottomAvoidHeight + 16 }).divider({ strokeWidth: 0.5, color: this.palette.divider, startMargin: 68, endMargin: 16 })
         }
@@ -230,7 +241,11 @@ export struct DownloadsOverlay {
   private DownloadItemRow(item: DownloadRecord, ext: string, host: string) {
     Row({ space: 12 }) {
       Stack({ alignContent: Alignment.Center }) {
-        Text(ext).fontSize(ext.length > 3 ? 10 : 11).fontWeight(FontWeight.Bold).fontColor(this.palette.onAccent).maxLines(1)
+        if (this.openingGuid === item.guid) {
+          LoadingProgress().width(22).height(22).color(this.palette.onAccent)
+        } else {
+          Text(ext).fontSize(ext.length > 3 ? 10 : 11).fontWeight(FontWeight.Bold).fontColor(this.palette.onAccent).maxLines(1)
+        }
       }.width(42).height(42).borderRadius(12).backgroundColor(resolveExtBadgeColor(ext, this.palette))
 
       Column({ space: 3 }) {
@@ -268,6 +283,8 @@ export struct DownloadsOverlay {
         }
       }.alignItems(VerticalAlign.Center)
     }.width('100%').padding({ left: 16, right: 10, top: 13, bottom: 13 }).alignItems(VerticalAlign.Center)
-      .onClick(() => { if (item.state === 'completed') { this.onOpenFile(item); } })
+      .backgroundColor(this.openingGuid === item.guid ? this.palette.accentSoftBg : Color.Transparent)
+      .animation({ duration: MOTION_MICRO, curve: Curve.FastOutSlowIn })
+      .onClick(() => this.triggerOpenFile(item))
   }
 }

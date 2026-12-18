@@ -3,6 +3,10 @@
 版本编码规范：`versionCode = MAJOR * 1_000_000 + MINOR * 10_000 + PATCH * 100 + BUILD`  
 后续迭代可通过 `node scripts/bump-version.mjs [build|patch|minor|major]` 自动同步更新 `AppScope/app.json5` 与 `AppVersion.ets`。
 
+## v1.3.0 · Build 6 (`versionCode: 1030006`)
+- **已完成下载文件实时秒开**：重构 `ShareService.openLocalFile`——对图片、PDF、Office 文档、文本与音视频优先走鸿蒙原生 `@kit.PreviewKit`（`filePreview.openPreview`）近零延迟直开；对压缩包/安装包等需调起“选择打开方式”的文件，先通过扩展名与 `UTD` 精准解析 MIME 类型，避免通配 `application/octet-stream`/`*/*` 触发全机应用扫描导致的明显延迟；列表项新增即时轻触觉反馈、加载态与防连点保护。
+- **鸿蒙系统下载通知（单条通知原位复用）**：新增 `DownloadNotificationService` 接入 `@kit.NotificationKit` 官方下载进度模板 `downloadTemplate` 与 `SERVICE_INFORMATION` 通道；整个下载周期严格复用同一条通知 ID（`10086`）——下载中静默刷新百分比与速率（节流防频控），完成后原位更新为“下载完成”横幅提醒，点击通知直达下载管理。
+
 ## v1.3.0 · Build 5 (`versionCode: 1030005`)
 - **全场景真实网页 Favicon 显示与本地持久化缓存**：新增 `FaviconService` 三级图标引擎（实时 ArkWeb `onFaviconReceived` 抓拍 → 本地磁盘 PNG 原子持久化缓存离线可用 → 源站 `/favicon.ico` 及 `m.`→`www.` 智能回退与失败负缓存）与通用 `SiteFavicon` 无闪烁渐变组件。
 - **全面覆盖所有站点入口**：首页快捷网址、浏览历史、书签、离线网页、地址栏当前页与联想建议（含书签角标）、多标签页卡片（含休眠/恢复标签与最近关闭恢复条）、长按返回/前进历史栈与站点信息卡（含 HTTPS 安全角标）全部呈现真实网站图标；隐私同意前与无痕模式下严禁额外发起外网请求，加载失败优雅回退至高对比度字母徽标。
