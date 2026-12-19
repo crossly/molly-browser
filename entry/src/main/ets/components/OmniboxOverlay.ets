@@ -1,36 +1,27 @@
-import { BookmarkItem, getSearchEngineOption, HistoryItem, OmniboxSuggestion, SEARCH_ENGINES, SearchEngineId, SearchEngineOption, ToolbarPosition } from '../model/BrowserTypes';
+import {
+  getSearchEngineOption, HistoryItem, OmniboxRecentEntry, OmniboxSuggestion, SEARCH_ENGINES, SearchEngineId,
+  SearchEngineOption, ToolbarPosition
+} from '../model/BrowserTypes';
 import { createDefaultLayoutMetrics, createDefaultWindowSafeInsets, LayoutMetrics, WindowSafeInsets } from '../model/LayoutMetrics';
-import { BrowserPalette, fullPageTransition, MOTION_MICRO } from '../theme/BrowserTheme';
+import { BrowserPalette, fastMotion, fireHaptic, fullPageTransition, HAPTIC_TICK, MOTION_MICRO } from '../theme/BrowserTheme';
 import { UrlHelper } from '../engine/UrlHelper';
-import { CircleIconBtn, EmptyStateView, SiteFavicon } from './OverlayPrimitives';
-
-@Component
-struct EngineQuickPill {
-  @Consume('obPalette') palette: BrowserPalette; @Consume('obEngine') activeEngine: SearchEngineId;
-  engineId: SearchEngineId = SearchEngineId.BAIDU; label: string = '';
-  onTap: () => void = () => {};
-  build() {
-    Text(this.label).fontSize(12).fontWeight(this.activeEngine === this.engineId ? FontWeight.Medium : FontWeight.Normal)
-      .fontColor(this.activeEngine === this.engineId ? this.palette.accent : this.palette.textPrimary).padding({ left: 12, right: 12, top: 6, bottom: 6 }).borderRadius(14)
-      .backgroundColor(this.activeEngine === this.engineId ? this.palette.accentSoftBg : this.palette.chipBg).border({ width: this.activeEngine === this.engineId ? 0.8 : 0, color: this.palette.accent })
-      .animation({ duration: MOTION_MICRO, curve: Curve.FastOutSlowIn }).onClick(() => this.onTap())
-  }
-}
+import { CircleIconBtn, ConfirmDialog, EmptyStateView, FilterChipPill, SiteFavicon } from './OverlayPrimitives';
 
 @Component
 struct OmniboxSuggestionRow {
   @Consume('obPalette') palette: BrowserPalette; @Prop item: OmniboxSuggestion;
-  onSubmit: (url: string) => void = () => {}; onFill: (text: string) => void = () => {};
+  onSelect: (item: OmniboxSuggestion) => void = () => {};
+  onFill: (text: string) => void = () => {};
+  onDeleteRecent: (id: string) => void = () => {};
+
   build() {
     Row({ space: 12 }) {
-      if (this.item.kind === 'bookmark' || this.item.kind === 'history') {
-        Stack({ alignContent: Alignment.BottomEnd }) {
-          SiteFavicon({ palette: this.palette, url: this.item.targetUrl, title: this.item.title, boxSize: 34, iconSize: 20, radius: 10 })
-          if (this.item.kind === 'bookmark') {
-            Stack({ alignContent: Alignment.Center }) { Image($r('app.media.ic_star_filled')).width(9).height(9).fillColor(this.palette.accent) }
-              .width(14).height(14).borderRadius(7).backgroundColor(this.palette.surfaceElevated).border({ width: 0.6, color: this.palette.divider })
-          }
-        }
+      if (this.item.kind === 'recent_url' || this.item.kind === 'history') {
+        SiteFavicon({ palette: this.palette, url: this.item.targetUrl, title: this.item.title, boxSize: 34, iconSize: 20, radius: 10 })
+      } else if (this.item.kind === 'recent_search') {
+        Stack({ alignContent: Alignment.Center }) {
+          Image($r('app.media.ic_history')).width(17).height(17).fillColor(this.palette.accent)
+        }.width(34).height(34).borderRadius(17).backgroundColor(this.palette.accentSoftBg)
       } else {
         Stack({ alignContent: Alignment.Center }) {
           Image(this.item.kind === 'url' ? $r('app.media.ic_globe') : $r('app.media.ic_search')).width(17).height(17).fillColor(this.palette.textSecondary)
@@ -41,10 +32,16 @@ struct OmniboxSuggestionRow {
         Text(this.item.subtitle).fontSize(12).fontColor(this.palette.textSecondary).maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
       }.alignItems(HorizontalAlign.Start).layoutWeight(1)
       CircleIconBtn({
-        icon: $r('app.media.ic_arrow_up_left'), iconColor: this.palette.textSecondary, btnSize: 32, iconSize: 16,
-        onTap: () => this.onFill(this.item.kind === 'search' ? this.item.title : this.item.targetUrl)
+        icon: $r('app.media.ic_arrow_up_left'), iconColor: this.palette.textSecondary, btnSize: 34, iconSize: 16,
+        onTap: () => this.onFill(this.item.fillText || (this.item.kind === 'search' || this.item.kind === 'recent_search' ? this.item.title : this.item.targetUrl))
       })
-    }.width('100%').padding({ left: 14, right: 10, top: 10, bottom: 10 }).onClick(() => this.onSubmit(this.item.targetUrl))
+      if ((this.item.kind === 'recent_search' || this.item.kind === 'recent_url') && this.item.id && this.item.id.length > 0) {
+        CircleIconBtn({
+          icon: $r('app.media.ic_close'), iconColor: this.palette.textSecondary, btnSize: 34, iconSize: 14,
+          onTap: () => { fireHaptic(HAPTIC_TICK); this.onDeleteRecent(this.item.id || ''); }
+        })
+      }
+    }.width('100%').padding({ left: 14, right: 10, top: 10, bottom: 10 }).onClick(() => this.onSelect(this.item))
   }
 }
 
@@ -54,46 +51,148 @@ export struct OmniboxOverlay {
   @Prop @Watch('syncProvides') palette: BrowserPalette; @Prop toolbarPosition: ToolbarPosition = ToolbarPosition.BOTTOM;
   @Prop layout: LayoutMetrics = createDefaultLayoutMetrics(); @Prop initialUrl: string = ''; @Prop currentTitle: string = '';
   @Prop isIncognito: boolean = false; @Prop @Watch('onEngineChange') searchEngine: SearchEngineId = SearchEngineId.BAIDU;
-  @Link @Watch('rebuildSuggestions') bookmarks: BookmarkItem[];
+  @Link @Watch('rebuildSuggestions') omniboxRecent: OmniboxRecentEntry[];
   @Link @Watch('rebuildSuggestions') history: HistoryItem[];
   @Provide('obPalette') obPalette: BrowserPalette = this.palette;
-  @Provide('obEngine') obEngine: SearchEngineId = SearchEngineId.BAIDU;
   @State @Watch('rebuildSuggestions') inputText: string = '';
   @State suggestions: OmniboxSuggestion[] = [];
   @State inputLooksLikeUrl: boolean = false;
+  @State showingRecentHeader: boolean = false;
+  @State confirmingClearRecent: boolean = false;
 
-  onSubmit: (rawInput: string) => void = () => {}; onCopyUrl: (url: string) => void = () => {};
-  onShareUrl: (title: string, url: string) => void = () => {}; onDismiss: () => void = () => {};
+  private inputController: TextInputController = new TextInputController();
+  private focusTimerId: number = -1;
 
-  aboutToAppear(): void { this.syncProvides(); this.inputText = this.initialUrl; this.rebuildSuggestions(); }
-  private syncProvides(): void { this.obPalette = this.palette; this.obEngine = this.searchEngine; }
-  private onEngineChange(): void { this.obEngine = this.searchEngine; this.rebuildSuggestions(); }
+  onSubmit: (rawInput: string, queryHint?: string) => void = () => {};
+  onCopyUrl: (url: string) => void = () => {};
+  onShareUrl: (title: string, url: string) => void = () => {};
+  onDeleteRecent: (id: string) => void = () => {};
+  onClearRecent: () => void = () => {};
+  onDismiss: () => void = () => {};
+  onRegisterBack: (handler: (() => boolean) | undefined) => void = () => {};
+
+  aboutToAppear(): void {
+    this.syncProvides();
+    this.inputText = this.initialUrl;
+    this.rebuildSuggestions();
+    this.onRegisterBack((): boolean => {
+      if (this.confirmingClearRecent) { this.confirmingClearRecent = false; return true; }
+      return false;
+    });
+  }
+
+  aboutToDisappear(): void {
+    this.onRegisterBack(undefined);
+    if (this.focusTimerId !== -1) { clearTimeout(this.focusTimerId); this.focusTimerId = -1; }
+  }
+
+  private activateInputCursor(selectAll: boolean): void {
+    try { this.getUIContext().getFocusController().requestFocus('molly_omnibox_input'); } catch (_e) {}
+    try {
+      if (selectAll && this.inputText.length > 0) {
+        this.inputController.setTextSelection(0, this.inputText.length);
+      } else {
+        this.inputController.caretPosition(this.inputText.length);
+      }
+    } catch (_e) {}
+  }
+
+  private scheduleInitialFocus(): void {
+    this.activateInputCursor(true);
+    if (this.focusTimerId !== -1) { clearTimeout(this.focusTimerId); }
+    this.focusTimerId = setTimeout(() => {
+      this.focusTimerId = -1;
+      this.activateInputCursor(true);
+    }, 80);
+  }
+
+  private syncProvides(): void { this.obPalette = this.palette; }
+  private onEngineChange(): void { this.rebuildSuggestions(); }
 
   private rebuildSuggestions(): void {
-    const query = this.inputText.trim(); const isUrl = UrlHelper.looksLikeUrl(query);
+    const query = this.inputText.trim();
+    const untouchedInitial = this.initialUrl.length > 0 && query === this.initialUrl.trim();
+    const isFiltering = query.length > 0 && !untouchedInitial;
+    const isUrl = UrlHelper.looksLikeUrl(query);
     this.inputLooksLikeUrl = isUrl;
-    const list: OmniboxSuggestion[] = []; const engine = getSearchEngineOption(this.searchEngine);
-    if (query.length > 0) {
+
+    const list: OmniboxSuggestion[] = [];
+    const engine = getSearchEngineOption(this.searchEngine);
+    if (isFiltering) {
       if (isUrl) {
         const resolved = UrlHelper.resolveInput(query, this.searchEngine);
-        list.push({ kind: 'url', title: query, subtitle: `直接访问 ${resolved}`, targetUrl: resolved });
+        list.push({ kind: 'url', title: query, subtitle: `直接访问 ${resolved}`, targetUrl: resolved, fillText: query });
       }
-      list.push({ kind: 'search', title: query, subtitle: `使用 ${engine.name} 搜索`, targetUrl: `${engine.queryPrefix}${encodeURIComponent(query)}` });
+      list.push({
+        kind: 'search', title: query, subtitle: `使用 ${engine.name} 搜索`,
+        targetUrl: `${engine.queryPrefix}${encodeURIComponent(query)}`, fillText: query
+      });
     }
-    const lower = query.toLowerCase(); const seen = new Set<string>();
-    for (let i = 0; i < this.bookmarks.length && list.length < 7; i++) {
-      const bm = this.bookmarks[i];
-      if ((lower.length === 0 || bm.title.toLowerCase().indexOf(lower) >= 0 || bm.url.toLowerCase().indexOf(lower) >= 0) && !seen.has(bm.url)) {
-        seen.add(bm.url); list.push({ kind: 'bookmark', title: UrlHelper.displayTitle(bm.title, bm.url), subtitle: UrlHelper.formatDisplayHost(bm.url), targetUrl: bm.url });
+
+    const lower = isFiltering ? query.toLowerCase() : '';
+    const seen = new Set<string>();
+    let addedRecent = 0;
+
+    // Prioritize recent entries submitted through this Omnibox (never suggest bookmarks here)
+    for (let i = 0; i < this.omniboxRecent.length && list.length < 12; i++) {
+      const rec = this.omniboxRecent[i];
+      const match = lower.length === 0 ||
+        rec.query.toLowerCase().indexOf(lower) >= 0 ||
+        rec.targetUrl.toLowerCase().indexOf(lower) >= 0;
+      const dedupeKey = rec.kind === 'search' ? `s:${rec.query.toLowerCase()}` : `u:${rec.targetUrl}`;
+      if (match && !seen.has(dedupeKey)) {
+        seen.add(dedupeKey);
+        addedRecent++;
+        if (rec.kind === 'search') {
+          list.push({
+            id: rec.id,
+            kind: 'recent_search',
+            title: rec.query,
+            subtitle: `最近搜索 · ${engine.name}`,
+            targetUrl: `${engine.queryPrefix}${encodeURIComponent(rec.query)}`,
+            fillText: rec.query
+          });
+        } else {
+          list.push({
+            id: rec.id,
+            kind: 'recent_url',
+            title: rec.query || UrlHelper.formatDisplayHost(rec.targetUrl) || rec.targetUrl,
+            subtitle: rec.targetUrl,
+            targetUrl: rec.targetUrl,
+            fillText: rec.targetUrl
+          });
+        }
       }
     }
-    for (let i = 0; i < this.history.length && list.length < 9; i++) {
-      const h = this.history[i];
-      if ((lower.length === 0 || h.title.toLowerCase().indexOf(lower) >= 0 || h.url.toLowerCase().indexOf(lower) >= 0) && !seen.has(h.url)) {
-        seen.add(h.url); list.push({ kind: 'history', title: UrlHelper.displayTitle(h.title, h.url), subtitle: h.url, targetUrl: h.url });
+
+    // When actively typing to filter, also match recent visited history URLs (still excluding bookmarks)
+    if (isFiltering) {
+      for (let i = 0; i < this.history.length && list.length < 10; i++) {
+        const h = this.history[i];
+        const dedupeKey = `u:${h.url}`;
+        if ((h.title.toLowerCase().indexOf(lower) >= 0 || h.url.toLowerCase().indexOf(lower) >= 0) && !seen.has(dedupeKey)) {
+          seen.add(dedupeKey);
+          list.push({
+            kind: 'history',
+            title: UrlHelper.displayTitle(h.title, h.url),
+            subtitle: h.url,
+            targetUrl: h.url,
+            fillText: h.url
+          });
+        }
       }
     }
+
+    this.showingRecentHeader = !isFiltering && addedRecent > 0;
     this.suggestions = list;
+  }
+
+  private submitSuggestion(item: OmniboxSuggestion): void {
+    if (item.kind === 'search' || item.kind === 'recent_search') {
+      this.onSubmit(item.targetUrl, item.title);
+    } else {
+      this.onSubmit(item.targetUrl);
+    }
   }
 
   @Builder private InputHeader() {
@@ -101,12 +200,18 @@ export struct OmniboxOverlay {
       CircleIconBtn({ icon: $r('app.media.ic_back'), iconColor: this.palette.iconPrimary, btnSize: 36, iconSize: 20, onTap: () => this.onDismiss() })
       Row({ space: 6 }) {
         Image(this.inputLooksLikeUrl ? $r('app.media.ic_globe') : $r('app.media.ic_search')).width(16).height(16).fillColor(this.palette.accent).margin({ left: 10 })
-        TextInput({ text: this.inputText, placeholder: '搜索或输入网址' }).id('molly_omnibox_input').defaultFocus(true).fontSize(15)
+        TextInput({ text: this.inputText, placeholder: '搜索或输入网址', controller: this.inputController })
+          .id('molly_omnibox_input').defaultFocus(true).fontSize(15)
           .fontColor(this.palette.textPrimary).placeholderColor(this.palette.textSecondary).caretColor(this.palette.accent).backgroundColor(Color.Transparent)
           .enterKeyType(EnterKeyType.Go).layoutWeight(1).height(40).padding({ left: 2, right: 2 })
-          .onChange((val: string) => { this.inputText = val; }).onSubmit(() => { if (this.inputText.trim().length > 0) { this.onSubmit(this.inputText); } })
+          .onAppear(() => this.scheduleInitialFocus())
+          .onChange((val: string) => { this.inputText = val; })
+          .onSubmit(() => { if (this.inputText.trim().length > 0) { this.onSubmit(this.inputText); } })
         if (this.inputText.length > 0) {
-          CircleIconBtn({ icon: $r('app.media.ic_close'), iconColor: this.palette.iconPrimary, btnSize: 30, iconSize: 16, onTap: () => { this.inputText = ''; } })
+          CircleIconBtn({
+            icon: $r('app.media.ic_close'), iconColor: this.palette.iconPrimary, btnSize: 34, iconSize: 16,
+            onTap: () => { this.inputText = ''; this.activateInputCursor(false); }
+          })
         }
       }.height(42).layoutWeight(1).padding({ right: 4 }).borderRadius(21).backgroundColor(this.palette.omniboxFocusedBg).border({ width: 1.5, color: this.palette.accent })
     }.width('100%').padding({ left: Math.max(8, this.windowSafeInsets.safeLeft), right: Math.max(12, this.windowSafeInsets.safeRight), top: 8, bottom: 8 }).backgroundColor(this.palette.toolbarBg)
@@ -131,41 +236,84 @@ export struct OmniboxOverlay {
       Scroll() {
         Row({ space: 6 }) {
           ForEach(SEARCH_ENGINES, (eng: SearchEngineOption) => {
-            EngineQuickPill({
-              engineId: eng.id, label: eng.name,
-              onTap: () => { const q = this.inputText.trim(); if (q.length > 0) { this.onSubmit(`${eng.queryPrefix}${encodeURIComponent(q)}`); } }
+            FilterChipPill({
+              palette: this.palette, label: eng.name, active: this.searchEngine === eng.id,
+              onTap: () => { const q = this.inputText.trim(); if (q.length > 0) { this.onSubmit(`${eng.queryPrefix}${encodeURIComponent(q)}`, q); } }
             })
           }, (eng: SearchEngineOption) => eng.id)
         }.padding({ left: 14, right: 14, top: 7, bottom: 7 })
       }.scrollable(ScrollDirection.Horizontal).scrollBar(BarState.Off).width('100%').backgroundColor(this.palette.surfaceElevated)
-        .border({ width: { bottom: 0.5 }, color: this.palette.divider }).transition(TransitionEffect.OPACITY.animation({ duration: MOTION_MICRO, curve: Curve.FastOutSlowIn }))
+        .border({ width: { bottom: 0.5 }, color: this.palette.divider }).transition(TransitionEffect.OPACITY.animation(fastMotion(MOTION_MICRO)))
     }
   }
 
   @Builder private SuggestionList() {
     if (this.suggestions.length === 0) {
-      EmptyStateView({ palette: this.palette, icon: $r('app.media.ic_search'), title: '搜索或输入网址', subtitle: '输入关键词快速搜索，或直接访问网址' })
+      EmptyStateView({
+        palette: this.palette,
+        icon: $r('app.media.ic_search'),
+        title: '搜索或输入网址',
+        subtitle: '最近通过这里搜索或直接访问的页面将展示在此处'
+      })
     } else {
-      List() {
-        ForEach(this.suggestions, (item: OmniboxSuggestion) => {
-          ListItem() {
-            OmniboxSuggestionRow({ item: item, onSubmit: (u: string) => this.onSubmit(u), onFill: (txt: string) => { this.inputText = txt; } })
-          }
-        }, (item: OmniboxSuggestion) => (item.kind === 'search' || item.kind === 'url') ? `${item.kind}_${item.title}_${this.searchEngine}` : `${item.kind}_${item.targetUrl}`)
-      }.width('100%').layoutWeight(1).divider({ strokeWidth: 0.5, color: this.palette.divider, startMargin: 60, endMargin: 16 })
+      Column() {
+        if (this.showingRecentHeader) {
+          Row() {
+            Text('最近搜索与访问').fontSize(12).fontWeight(FontWeight.Medium).fontColor(this.palette.textSecondary).layoutWeight(1)
+            Text('清空').fontSize(12).fontWeight(FontWeight.Medium).fontColor(this.palette.danger)
+              .padding({ left: 8, right: 4, top: 4, bottom: 4 })
+              .onClick(() => {
+                fireHaptic(HAPTIC_TICK);
+                if (this.omniboxRecent.length > 1) {
+                  this.confirmingClearRecent = true;
+                } else {
+                  this.onClearRecent();
+                }
+              })
+          }.width('100%').padding({ left: 16, right: 14, top: 10, bottom: 4 }).alignItems(VerticalAlign.Center)
+        }
+        List() {
+          ForEach(this.suggestions, (item: OmniboxSuggestion) => {
+            ListItem() {
+              OmniboxSuggestionRow({
+                item: item,
+                onSelect: (selected: OmniboxSuggestion) => this.submitSuggestion(selected),
+                onFill: (txt: string) => { this.inputText = txt; this.activateInputCursor(false); },
+                onDeleteRecent: (id: string) => this.onDeleteRecent(id)
+              })
+            }
+          }, (item: OmniboxSuggestion) => item.id
+            ? `${item.kind}_${item.id}_${this.searchEngine}`
+            : ((item.kind === 'search' || item.kind === 'url') ? `${item.kind}_${item.title}_${this.searchEngine}` : `${item.kind}_${item.targetUrl}`))
+        }.width('100%').layoutWeight(1).divider({ strokeWidth: 0.5, color: this.palette.divider, startMargin: 60, endMargin: 16 })
+      }.width('100%').layoutWeight(1)
     }
   }
 
   build() {
-    Column() {
+    Stack() {
       Column() {
-        if (this.toolbarPosition === ToolbarPosition.TOP) {
-          this.InputHeader(); Divider().strokeWidth(0.5).color(this.palette.divider); this.EngineQuickStrip(); this.CurrentPageQuickBar(); this.SuggestionList()
-        } else {
-          this.CurrentPageQuickBar(); this.SuggestionList(); this.EngineQuickStrip(); Divider().strokeWidth(0.5).color(this.palette.divider); this.InputHeader(); Blank().height(4)
-        }
-      }.width('100%').height('100%').constraintSize({ maxWidth: this.layout.settingsMaxWidth })
-    }.width('100%').height('100%').backgroundColor(this.palette.pageBg).alignItems(HorizontalAlign.Center)
+        Column() {
+          if (this.toolbarPosition === ToolbarPosition.TOP) {
+            this.InputHeader(); Divider().strokeWidth(0.5).color(this.palette.divider); this.EngineQuickStrip(); this.CurrentPageQuickBar(); this.SuggestionList()
+          } else {
+            this.CurrentPageQuickBar(); this.SuggestionList(); this.EngineQuickStrip(); Divider().strokeWidth(0.5).color(this.palette.divider); this.InputHeader(); Blank().height(4)
+          }
+        }.width('100%').height('100%').constraintSize({ maxWidth: this.layout.settingsMaxWidth })
+      }.width('100%').height('100%').backgroundColor(this.palette.pageBg).alignItems(HorizontalAlign.Center)
+
+      if (this.confirmingClearRecent) {
+        ConfirmDialog({
+          palette: this.palette,
+          title: '清空最近搜索与访问？',
+          message: `将清除全部 ${this.omniboxRecent.length} 条最近搜索与访问记录，清除后无法恢复。`,
+          confirmLabel: '确认清空',
+          danger: true,
+          onCancel: () => { this.confirmingClearRecent = false; },
+          onConfirm: () => { this.confirmingClearRecent = false; this.onClearRecent(); }
+        })
+      }
+    }.width('100%').height('100%').backgroundColor(this.palette.pageBg)
       .expandSafeArea([SafeAreaType.SYSTEM], [SafeAreaEdge.TOP, SafeAreaEdge.BOTTOM]).transition(fullPageTransition())
   }
 }

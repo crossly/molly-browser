@@ -62,7 +62,7 @@ export struct FindInPageBar {
     .shadow({ radius: 20, color: this.palette.shadowColor, offsetX: 0, offsetY: 4 })
     .margin({
       top: this.toolbarPosition === ToolbarPosition.TOP ? 6 : 0,
-      bottom: isBottomToolbar(this.toolbarPosition) ? 8 : 0,
+      bottom: this.toolbarPosition !== ToolbarPosition.TOP ? 8 : 0,
       left: this.safeLeft,
       right: this.safeRight
     })

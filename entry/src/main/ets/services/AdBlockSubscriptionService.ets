@@ -32,37 +32,8 @@ export class AdBlockSubscriptionService {
     return `${baseDir}/adblock/subs/${safeId}.txt`;
   }
 
-  public static getMemoryCachedText(id: string): string | undefined {
-    return AdBlockSubscriptionService.memoryCache.get(id);
-  }
-
   public static clearMemoryCache(): void {
     AdBlockSubscriptionService.memoryCache.clear();
-  }
-
-  public static readCachedText(baseDir: string, id: string): string {
-    const mem = AdBlockSubscriptionService.memoryCache.get(id);
-    if (mem !== undefined) { return mem; }
-    if (baseDir.length === 0) { return ''; }
-    const path = AdBlockSubscriptionService.getSubFilePath(baseDir, id);
-    try {
-      if (!fileIo.accessSync(path)) { return ''; }
-      const stat = fileIo.statSync(path);
-      if (stat.size <= 0 || stat.size > MAX_SUB_BYTES) { return ''; }
-      const f = fileIo.openSync(path, fileIo.OpenMode.READ_ONLY);
-      try {
-        const buf = new ArrayBuffer(stat.size);
-        const read = fileIo.readSync(f.fd, buf);
-        const dec = util.TextDecoder.create('utf-8', { ignoreBOM: true });
-        const text = dec.decodeToString(new Uint8Array(buf, 0, read));
-        AdBlockSubscriptionService.memoryCache.set(id, text);
-        return text;
-      } finally {
-        try { fileIo.closeSync(f); } catch (_e) {}
-      }
-    } catch (_e) {
-      return '';
-    }
   }
 
   public static async readCachedTextAsync(baseDir: string, id: string): Promise<string> {

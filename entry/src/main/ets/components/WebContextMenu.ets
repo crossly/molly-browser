@@ -1,12 +1,19 @@
 import { createDefaultLayoutMetrics, LayoutMetrics } from '../model/LayoutMetrics';
-import { BrowserPalette } from '../theme/BrowserTheme';
+import { BrowserPalette, fastMotion, MOTION_MICRO, RADIUS_ICON_BOX, RADIUS_INPUT } from '../theme/BrowserTheme';
 import { UrlHelper } from '../engine/UrlHelper';
 import { BottomSheetShell, ModalDialogShell, SiteFavicon } from './OverlayPrimitives';
 
 export interface WebContextMenuData { linkUrl: string; imageUrl: string; linkText: string; }
-export interface WebJsDialogData { kind: 'alert' | 'confirm' | 'prompt'; url: string; message: string; defaultValue: string; }
+export interface WebJsDialogData { kind: 'alert' | 'confirm' | 'prompt'; url: string; message: string; defaultValue: string; canSuppress?: boolean; }
 export interface TabHistoryEntry { title: string; url: string; step: number; }
-export interface WebPermissionDialogData { origin: string; resourceDesc: string; }
+export interface WebPermissionDialogData {
+  origin: string;
+  resourceDesc: string;
+  canRememberAllow: boolean;
+  isIncognito: boolean;
+  isSecure: boolean;
+  queueTotal: number;
+}
 
 @Component
 struct ContextActionRow {
@@ -22,8 +29,9 @@ struct ContextActionRow {
       Stack({ alignContent: Alignment.Center }) {
         Image(this.icon).width(18).height(18)
           .fillColor(this.danger ? this.palette.danger : (this.accent ? this.palette.accent : this.palette.iconPrimary))
-      }.width(34).height(34).borderRadius(10)
+      }.width(34).height(34).borderRadius(RADIUS_ICON_BOX)
         .backgroundColor(this.danger ? this.palette.dangerSoftBg : (this.accent ? this.palette.accentSoftBg : this.palette.chipBg))
+        .animation(fastMotion(MOTION_MICRO))
       Text(this.label).fontSize(15).fontWeight(FontWeight.Medium)
         .fontColor(this.danger ? this.palette.danger : this.palette.textPrimary).layoutWeight(1)
     }.width('100%').padding({ left: 16, right: 16, top: 12, bottom: 12 }).alignItems(VerticalAlign.Center).onClick(() => this.onTap())
@@ -98,15 +106,16 @@ export struct WebContextMenuSheet {
 @Component
 export struct WebJsDialogOverlay {
   @Prop palette: BrowserPalette;
-  @Prop @Watch('syncDraft') data: WebJsDialogData = { kind: 'alert', url: '', message: '', defaultValue: '' };
+  @Prop @Watch('syncDraft') data: WebJsDialogData = { kind: 'alert', url: '', message: '', defaultValue: '', canSuppress: false };
   @Prop layout: LayoutMetrics = createDefaultLayoutMetrics();
   @State promptDraft: string = '';
+  @State suppressFuture: boolean = false;
 
-  onConfirm: (value: string) => void = () => {};
-  onCancel: () => void = () => {};
+  onConfirm: (value: string, suppress: boolean) => void = () => {};
+  onCancel: (suppress: boolean) => void = () => {};
 
   aboutToAppear(): void { this.syncDraft(); }
-  private syncDraft(): void { this.promptDraft = this.data.defaultValue; }
+  private syncDraft(): void { this.promptDraft = this.data.defaultValue; this.suppressFuture = false; }
 
   private hostLabel(): string {
     const h = UrlHelper.formatDisplayHost(this.data.url);
@@ -116,7 +125,7 @@ export struct WebJsDialogOverlay {
   build() {
     ModalDialogShell({
       palette: this.palette, maxWidth: this.layout.sheetMaxWidth,
-      onDismiss: () => { if (this.data.kind === 'alert') { this.onConfirm(''); } else { this.onCancel(); } }
+      onDismiss: () => { if (this.data.kind === 'alert') { this.onConfirm('', this.suppressFuture); } else { this.onCancel(this.suppressFuture); } }
     }) {
       Column({ space: 14 }) {
         Text(this.hostLabel()).fontSize(17).fontWeight(FontWeight.Bold).fontColor(this.palette.textPrimary)
@@ -131,20 +140,32 @@ export struct WebJsDialogOverlay {
           TextInput({ text: this.promptDraft, placeholder: '请输入内容...' })
             .defaultFocus(true).fontSize(14).fontColor(this.palette.textPrimary)
             .placeholderColor(this.palette.textSecondary).backgroundColor(this.palette.omniboxBg)
-            .borderRadius(12).height(42).padding({ left: 12, right: 12 })
+            .borderRadius(RADIUS_INPUT).height(42).padding({ left: 12, right: 12 })
             .onChange((v: string) => { this.promptDraft = v; })
-            .onSubmit(() => this.onConfirm(this.promptDraft))
+            .onSubmit(() => this.onConfirm(this.promptDraft, this.suppressFuture))
+        }
+
+        if (this.data.canSuppress) {
+          Row({ space: 10 }) {
+            Toggle({ type: ToggleType.Checkbox, isOn: this.suppressFuture })
+              .selectedColor(this.palette.accent).width(20).height(20)
+              .onChange((checked: boolean) => { this.suppressFuture = checked; })
+            Text('阻止此页面再显示其他对话框')
+              .fontSize(13).fontColor(this.palette.textPrimary).layoutWeight(1)
+          }
+          .width('100%').padding({ top: 4, bottom: 2 }).alignItems(VerticalAlign.Center)
+          .onClick(() => { this.suppressFuture = !this.suppressFuture; })
         }
 
         Row({ space: 10 }) {
           if (this.data.kind !== 'alert') {
             Button('取消').layoutWeight(1).height(40).fontSize(14).fontWeight(FontWeight.Medium)
               .fontColor(this.palette.textPrimary).backgroundColor(this.palette.chipBg).borderRadius(20)
-              .onClick(() => this.onCancel())
+              .onClick(() => this.onCancel(this.suppressFuture))
           }
           Button('确定').layoutWeight(1).height(40).fontSize(14).fontWeight(FontWeight.Medium)
             .fontColor(this.palette.onAccent).backgroundColor(this.palette.accent).borderRadius(20)
-            .onClick(() => this.onConfirm(this.promptDraft))
+            .onClick(() => this.onConfirm(this.promptDraft, this.suppressFuture))
         }.width('100%').margin({ top: 2 })
       }.width('100%').alignItems(HorizontalAlign.Start)
     }
@@ -173,7 +194,7 @@ export struct TabHistorySheet {
             Row({ space: 12 }) {
               SiteFavicon({
                 palette: this.palette, url: entry.url, title: entry.title,
-                isIncognito: this.isIncognito, boxSize: 32, iconSize: 19, radius: 9
+                isIncognito: this.isIncognito, boxSize: 32, iconSize: 19, radius: RADIUS_ICON_BOX
               })
               Column({ space: 2 }) {
                 Text(UrlHelper.displayTitle(entry.title, entry.url, '网页'))
@@ -231,10 +252,13 @@ export struct TabQuickActionSheet {
 @Component
 export struct WebPermissionOverlay {
   @Prop palette: BrowserPalette;
-  @Prop data: WebPermissionDialogData = { origin: '', resourceDesc: '网页权限' };
+  @Prop data: WebPermissionDialogData = {
+    origin: '', resourceDesc: '网页权限', canRememberAllow: true, isIncognito: false, isSecure: true, queueTotal: 1
+  };
   @Prop layout: LayoutMetrics = createDefaultLayoutMetrics();
 
-  onAllow: () => void = () => {};
+  onAllowAlways: () => void = () => {};
+  onAllowOnce: () => void = () => {};
   onDeny: () => void = () => {};
 
   build() {
@@ -245,22 +269,50 @@ export struct WebPermissionOverlay {
             Image($r('app.media.ic_shield')).width(18).height(18).fillColor(this.palette.accent)
           }.width(36).height(36).borderRadius(18).backgroundColor(this.palette.accentSoftBg)
           Column({ space: 2 }) {
-            Text('网站权限请求').fontSize(17).fontWeight(FontWeight.Bold).fontColor(this.palette.textPrimary)
+            Row({ space: 6 }) {
+              Text('网站权限请求').fontSize(17).fontWeight(FontWeight.Bold).fontColor(this.palette.textPrimary)
+              if (this.data.queueTotal > 1) {
+                Text(`剩余 ${this.data.queueTotal} 项`).fontSize(11).fontWeight(FontWeight.Medium)
+                  .fontColor(this.palette.accent).padding({ left: 7, right: 7, top: 2, bottom: 2 }).borderRadius(9)
+                  .backgroundColor(this.palette.accentSoftBg)
+              }
+            }.alignItems(VerticalAlign.Center)
             Text(UrlHelper.formatDisplayHost(this.data.origin) || this.data.origin || '当前网页')
               .fontSize(12).fontColor(this.palette.textSecondary).maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
           }.alignItems(HorizontalAlign.Start).layoutWeight(1)
         }.width('100%')
 
         Text(`此网站请求使用：${this.data.resourceDesc}。仅在信任该网站时允许。`)
-          .fontSize(14).lineHeight(21).fontColor(this.palette.textSecondary).width('100%')
+          .fontSize(14).lineHeight(21).fontColor(this.palette.textPrimary).width('100%')
 
-        Row({ space: 10 }) {
-          Button('拒绝').layoutWeight(1).height(40).fontSize(14).fontWeight(FontWeight.Medium)
-            .fontColor(this.palette.textPrimary).backgroundColor(this.palette.chipBg).borderRadius(20)
+        if (this.data.isIncognito) {
+          Text('无痕模式下不会持久保存权限，关闭无痕标签后自动清除。')
+            .fontSize(12).lineHeight(17).fontColor(this.palette.textSecondary).width('100%')
+        } else if (!this.data.isSecure) {
+          Text('此网站连接未加密（HTTP），仅支持单次授权。')
+            .fontSize(12).lineHeight(17).fontColor(this.palette.danger).width('100%')
+        }
+
+        Column({ space: 8 }) {
+          if (this.data.canRememberAllow) {
+            Button('始终允许', { type: ButtonType.Capsule, stateEffect: true })
+              .width('100%').height(42).fontSize(14).fontWeight(FontWeight.Medium)
+              .fontColor(this.palette.onAccent).backgroundColor(this.palette.accent)
+              .onClick(() => this.onAllowAlways())
+            Button('仅本次允许', { type: ButtonType.Capsule, stateEffect: true })
+              .width('100%').height(40).fontSize(14).fontWeight(FontWeight.Medium)
+              .fontColor(this.palette.accent).backgroundColor(this.palette.accentSoftBg)
+              .onClick(() => this.onAllowOnce())
+          } else {
+            Button('仅本次允许', { type: ButtonType.Capsule, stateEffect: true })
+              .width('100%').height(42).fontSize(14).fontWeight(FontWeight.Medium)
+              .fontColor(this.palette.onAccent).backgroundColor(this.palette.accent)
+              .onClick(() => this.onAllowOnce())
+          }
+          Button('禁止（不再询问）', { type: ButtonType.Capsule, stateEffect: true })
+            .width('100%').height(40).fontSize(14).fontWeight(FontWeight.Medium)
+            .fontColor(this.palette.textPrimary).backgroundColor(this.palette.chipBg)
             .onClick(() => this.onDeny())
-          Button('仅本次允许').layoutWeight(1).height(40).fontSize(14).fontWeight(FontWeight.Medium)
-            .fontColor(this.palette.onAccent).backgroundColor(this.palette.accent).borderRadius(20)
-            .onClick(() => this.onAllow())
         }.width('100%').margin({ top: 2 })
       }.width('100%').alignItems(HorizontalAlign.Start)
     }

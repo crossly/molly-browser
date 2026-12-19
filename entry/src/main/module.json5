@@ -16,7 +16,27 @@
       { "name": "ohos.permission.GET_NETWORK_INFO" },
       { "name": "ohos.permission.ACCELEROMETER" },
       { "name": "ohos.permission.DETECT_GESTURE" },
-      { "name": "ohos.permission.VIBRATE" }
+      { "name": "ohos.permission.VIBRATE" },
+      {
+        "name": "ohos.permission.APPROXIMATELY_LOCATION",
+        "reason": "$string:perm_reason_location",
+        "usedScene": { "abilities": ["EntryAbility"], "when": "inuse" }
+      },
+      {
+        "name": "ohos.permission.LOCATION",
+        "reason": "$string:perm_reason_location",
+        "usedScene": { "abilities": ["EntryAbility"], "when": "inuse" }
+      },
+      {
+        "name": "ohos.permission.CAMERA",
+        "reason": "$string:perm_reason_camera",
+        "usedScene": { "abilities": ["EntryAbility"], "when": "inuse" }
+      },
+      {
+        "name": "ohos.permission.MICROPHONE",
+        "reason": "$string:perm_reason_microphone",
+        "usedScene": { "abilities": ["EntryAbility"], "when": "inuse" }
+      }
     ],
     "abilities": [
       {

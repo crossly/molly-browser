@@ -1,10 +1,13 @@
 import { ToolbarPosition } from '../model/BrowserTypes';
 import { createDefaultLayoutMetrics, LayoutMetrics } from '../model/LayoutMetrics';
 import {
-  BrowserPalette, MOTION_MICRO, MOTION_STANDARD, popoverTransition, RADIUS_POPOVER, scrimTransition
+  BrowserPalette, fastMotion, inlineRevealTransition, MOTION_MICRO, popoverTransition, RADIUS_POPOVER, scrimTransition
 } from '../theme/BrowserTheme';
 import { UrlHelper } from '../engine/UrlHelper';
 import { UserAgentManager } from '../engine/UserAgentManager';
+import {
+  SitePermissionDecision, SitePermissionEntry, SitePermissionManager, SitePermissionType
+} from '../engine/SitePermissionManager';
 import { CircleIconBtn, SiteFavicon } from './OverlayPrimitives';
 
 @Component
@@ -23,18 +26,18 @@ struct SiteTogglePillRow {
         Image(this.icon).width(18).height(18).fillColor(this.active ? this.palette.accent : this.palette.iconPrimary)
       }.width(36).height(36).borderRadius(18)
         .backgroundColor(this.active ? this.palette.accentSoftBg : this.palette.chipBg)
-        .animation({ duration: MOTION_MICRO, curve: Curve.FastOutSlowIn })
+        .animation(fastMotion(MOTION_MICRO))
 
       Column({ space: 2 }) {
         Text(this.title).fontSize(14).fontWeight(FontWeight.Medium).fontColor(this.palette.textPrimary)
-        Text(this.sub).fontSize(12).fontColor(this.palette.textSecondary).maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
+        Text(this.sub).fontSize(12).lineHeight(16).fontColor(this.palette.textSecondary).maxLines(2).textOverflow({ overflow: TextOverflow.Ellipsis })
       }.alignItems(HorizontalAlign.Start).layoutWeight(1)
 
       Text(this.pill).fontSize(12).fontWeight(FontWeight.Medium)
         .fontColor(this.active ? this.palette.accent : this.palette.textPrimary)
         .padding({ left: 12, right: 12, top: 6, bottom: 6 }).borderRadius(14)
         .backgroundColor(this.active ? this.palette.accentSoftBg : this.palette.chipBg)
-        .animation({ duration: MOTION_MICRO, curve: Curve.FastOutSlowIn })
+        .animation(fastMotion(MOTION_MICRO))
     }
     .width('100%').padding({ left: 16, right: 14, top: 12, bottom: 12 }).alignItems(VerticalAlign.Center)
     .onClick(() => this.onTap())
@@ -61,6 +64,11 @@ export struct SiteInfoSheet {
   @Prop isMuted: boolean = false;
   @Prop isIncognito: boolean = false;
   @Prop textZoom: number = 100;
+  @Prop blockedPopupCount: number = 0;
+  @Prop sitePopupDecision: SitePermissionDecision | null = null;
+  @Prop sitePermissions: SitePermissionEntry[] = [];
+  @Prop siteOverrideCount: number = 0;
+  @Prop sideAnchor: 'center' | 'left' | 'right' = 'center';
   @Prop layout: LayoutMetrics = createDefaultLayoutMetrics();
 
   @State confirmingClear: boolean = false;
@@ -71,6 +79,10 @@ export struct SiteInfoSheet {
   onToggleSiteLock: () => void = () => {};
   onStartElementPicker: () => void = () => {};
   onOpenAdBlockRules: () => void = () => {};
+  onOpenBlockedPopups: () => void = () => {};
+  onOpenSitePermissions: () => void = () => {};
+  onCycleSitePermission: (type: SitePermissionType) => void = () => {};
+  onResetSitePermissions: () => void = () => {};
   onToggleReaderMode: () => void = () => {};
   onToggleDesktopMode: () => void = () => {};
   onToggleMute: () => void = () => {};
@@ -100,11 +112,22 @@ export struct SiteInfoSheet {
     return this.blockedCount > 0 ? `本页已过滤 ${this.blockedCount} 次广告与干扰` : '网页净化防护运行中 · 本地过滤广告与追踪';
   }
 
+  private getSheetAlignment(): Alignment {
+    if (this.toolbarPosition === ToolbarPosition.TOP) {
+      if (this.sideAnchor === 'left') { return Alignment.TopStart; }
+      if (this.sideAnchor === 'right') { return Alignment.TopEnd; }
+      return Alignment.Top;
+    }
+    if (this.sideAnchor === 'left') { return Alignment.BottomStart; }
+    if (this.sideAnchor === 'right') { return Alignment.BottomEnd; }
+    return Alignment.Bottom;
+  }
+
   @Builder
   private RowDivider() { Divider().strokeWidth(0.5).color(this.palette.divider).margin({ left: 64, right: 16 }) }
 
   build() {
-    Stack({ alignContent: this.toolbarPosition === ToolbarPosition.TOP ? Alignment.Top : Alignment.Bottom }) {
+    Stack({ alignContent: this.getSheetAlignment() }) {
       Column()
         .width('100%').height('100%').backgroundColor(this.palette.scrim)
         .expandSafeArea([SafeAreaType.SYSTEM], [SafeAreaEdge.TOP, SafeAreaEdge.BOTTOM])
@@ -165,7 +188,7 @@ export struct SiteInfoSheet {
                 .fillColor((!this.adBlockEnabled || this.isSiteWhitelisted) ? this.palette.textSecondary : this.palette.accent)
             }.width(36).height(36).borderRadius(18)
               .backgroundColor((!this.adBlockEnabled || this.isSiteWhitelisted) ? this.palette.chipBg : this.palette.accentSoftBg)
-              .animation({ duration: MOTION_MICRO, curve: Curve.FastOutSlowIn })
+              .animation(fastMotion(MOTION_MICRO))
 
             Column({ space: 2 }) {
               Row({ space: 6 }) {
@@ -216,6 +239,71 @@ export struct SiteInfoSheet {
             })
           }
 
+          if (this.blockedPopupCount > 0 || this.sitePopupDecision !== null) {
+            this.RowDivider()
+            SiteTogglePillRow({
+              palette: this.palette,
+              icon: $r('app.media.ic_shield'),
+              title: this.blockedPopupCount > 0 ? `已拦截弹出式窗口 (${this.blockedPopupCount})` : '弹出式窗口和重定向',
+              sub: this.blockedPopupCount > 0
+                ? '点击查看被拦截的新窗口链接，支持单次打开或本站放行'
+                : (this.sitePopupDecision === 'allow' ? '已为此站点放行常规弹出式窗口' : '已严格禁止此站点的全部弹出式窗口'),
+              pill: this.blockedPopupCount > 0 ? '查看' : (this.sitePopupDecision === 'allow' ? '已允许' : '已禁止'),
+              active: this.blockedPopupCount > 0 || this.sitePopupDecision === 'allow',
+              onTap: () => { this.onDismiss(); this.onOpenBlockedPopups(); }
+            })
+          }
+
+          if (SitePermissionManager.normalizeOrigin(this.currentUrl).length > 0) {
+            this.RowDivider()
+            Column({ space: 0 }) {
+              Row({ space: 12 }) {
+                Stack({ alignContent: Alignment.Center }) {
+                  Image($r('app.media.ic_settings')).width(18).height(18)
+                    .fillColor(this.siteOverrideCount > 0 ? this.palette.accent : this.palette.iconPrimary)
+                }.width(36).height(36).borderRadius(18)
+                  .backgroundColor(this.siteOverrideCount > 0 ? this.palette.accentSoftBg : this.palette.chipBg)
+                Column({ space: 2 }) {
+                  Text('网站权限').fontSize(14).fontWeight(FontWeight.Medium).fontColor(this.palette.textPrimary)
+                  Text(this.siteOverrideCount > 0
+                    ? `已自定义 ${this.siteOverrideCount} 项权限 · 点击下方标签快捷切换`
+                    : '管理此站的位置、摄像头、麦克风、传感器与自动播放')
+                    .fontSize(12).lineHeight(16).fontColor(this.palette.textSecondary).maxLines(2).textOverflow({ overflow: TextOverflow.Ellipsis })
+                }.alignItems(HorizontalAlign.Start).layoutWeight(1)
+                Text('全部').fontSize(12).fontWeight(FontWeight.Medium).fontColor(this.palette.accent)
+                  .padding({ left: 10, right: 10, top: 5, bottom: 5 }).borderRadius(12).backgroundColor(this.palette.accentSoftBg)
+                  .onClick(() => { this.onDismiss(); this.onOpenSitePermissions(); })
+              }
+              .width('100%').padding({ left: 16, right: 14, top: 12, bottom: this.sitePermissions.length > 0 ? 8 : 12 })
+              .alignItems(VerticalAlign.Center)
+              .onClick(() => { this.onDismiss(); this.onOpenSitePermissions(); })
+
+              if (this.sitePermissions.length > 0) {
+                Flex({ wrap: FlexWrap.Wrap, justifyContent: FlexAlign.Start }) {
+                  ForEach(this.sitePermissions, (entry: SitePermissionEntry) => {
+                    Row({ space: 4 }) {
+                      Text(SitePermissionManager.getMeta(entry.type).label)
+                        .fontSize(11.5).fontWeight(FontWeight.Medium).fontColor(this.palette.textPrimary)
+                      Text(SitePermissionManager.siteDecisionBadge(entry.type, entry.decision))
+                        .fontSize(11).fontWeight(FontWeight.Bold)
+                        .fontColor(entry.decision === 'allow' ? this.palette.success : (entry.decision === 'block' ? this.palette.danger : this.palette.accent))
+                    }
+                    .padding({ left: 10, right: 10, top: 5, bottom: 5 }).margin({ right: 6, bottom: 6 }).borderRadius(12)
+                    .backgroundColor(entry.decision === 'allow' ? this.palette.successSoftBg : (entry.decision === 'block' ? this.palette.dangerSoftBg : this.palette.chipBg))
+                    .onClick(() => this.onCycleSitePermission(entry.type))
+                  }, (entry: SitePermissionEntry) => `${entry.type}_${entry.decision}_${entry.updatedAt}`)
+                  if (this.siteOverrideCount > 0) {
+                    Text('重置权限')
+                      .fontSize(11.5).fontWeight(FontWeight.Medium).fontColor(this.palette.danger)
+                      .padding({ left: 10, right: 10, top: 5, bottom: 5 }).margin({ right: 6, bottom: 6 }).borderRadius(12)
+                      .backgroundColor(this.palette.dangerSoftBg)
+                      .onClick(() => this.onResetSitePermissions())
+                  }
+                }.width('100%').padding({ left: 64, right: 14, bottom: 8 })
+              }
+            }.width('100%')
+          }
+
           this.RowDivider()
           SiteTogglePillRow({
             palette: this.palette, icon: $r('app.media.ic_reader'), title: '阅读模式',
@@ -242,7 +330,7 @@ export struct SiteInfoSheet {
                 .fontColor(this.textZoom !== 100 ? this.palette.accent : this.palette.iconPrimary)
             }.width(36).height(36).borderRadius(18)
               .backgroundColor(this.textZoom !== 100 ? this.palette.accentSoftBg : this.palette.chipBg)
-              .animation({ duration: MOTION_MICRO, curve: Curve.FastOutSlowIn })
+              .animation(fastMotion(MOTION_MICRO))
 
             Column({ space: 2 }) {
               Text('网页文字缩放').fontSize(14).fontWeight(FontWeight.Medium).fontColor(this.palette.textPrimary)
@@ -259,7 +347,7 @@ export struct SiteInfoSheet {
                 .fontColor(this.textZoom !== 100 ? this.palette.accent : this.palette.textPrimary)
                 .width(46).height(30).textAlign(TextAlign.Center).borderRadius(15)
                 .backgroundColor(this.textZoom !== 100 ? this.palette.accentSoftBg : Color.Transparent)
-                .animation({ duration: MOTION_MICRO, curve: Curve.FastOutSlowIn })
+                .animation(fastMotion(MOTION_MICRO))
                 .onClick(() => { if (this.textZoom !== 100) { this.onChangeTextZoom(100); } })
               Button({ type: ButtonType.Circle, stateEffect: true }) {
                 Text('+').fontSize(17).fontWeight(FontWeight.Medium).fontColor(this.palette.textPrimary)
@@ -284,7 +372,7 @@ export struct SiteInfoSheet {
                   .onClick(() => { this.confirmingClear = false; this.onClearSiteData(); })
               }.width('100%').margin({ top: 2 })
             }.width('100%').padding({ left: 16, right: 14, top: 12, bottom: 14 }).backgroundColor(this.palette.cardBg)
-              .transition(TransitionEffect.OPACITY.animation({ duration: MOTION_STANDARD, curve: Curve.FastOutSlowIn }))
+              .transition(inlineRevealTransition())
           } else {
             Row({ space: 12 }) {
               Stack({ alignContent: Alignment.Center }) {
@@ -304,7 +392,12 @@ export struct SiteInfoSheet {
       .borderRadius(RADIUS_POPOVER).clip(true).backgroundColor(this.palette.surfaceElevated)
       .border({ width: 0.6, color: this.palette.divider })
       .shadow({ radius: 28, color: this.palette.shadowColor, offsetX: 0, offsetY: 8 })
-      .margin({ top: this.topMargin, bottom: this.bottomMargin, left: this.safeLeft, right: this.safeRight })
+      .margin({
+        top: this.topMargin,
+        bottom: this.bottomMargin,
+        left: this.sideAnchor === 'left' ? Math.max(10, this.safeLeft) : this.safeLeft,
+        right: this.sideAnchor === 'right' ? Math.max(10, this.safeRight) : this.safeRight
+      })
       .transition(popoverTransition()).onClick(() => {})
     }
     .width('100%').height('100%').expandSafeArea([SafeAreaType.SYSTEM], [SafeAreaEdge.TOP, SafeAreaEdge.BOTTOM])

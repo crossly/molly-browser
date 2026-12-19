@@ -6,7 +6,7 @@ import { AdBlocker } from '../engine/AdBlocker';
 import { UserAgentManager } from '../engine/UserAgentManager';
 import { StorageService } from '../services/StorageService';
 import { ShortcutService } from '../services/ShortcutService';
-import { applySystemBarStyle } from '../theme/BrowserTheme';
+import { applySystemBarStyle, resolvePalette } from '../theme/BrowserTheme';
 import {
   buildWindowSafeInsets, createDefaultWindowSafeInsets, WindowSafeInsets, windowSafeInsetsEqual
 } from '../model/LayoutMetrics';
@@ -113,12 +113,14 @@ export default class EntryAbility extends UIAbility {
 
   private setupWindow(win: window.Window): void {
     this.mainWindow = win;
-    const isDark = this.context.config.colorMode === ConfigurationConstant.ColorMode.COLOR_MODE_DARK;
+    const systemDark = this.context.config.colorMode === ConfigurationConstant.ColorMode.COLOR_MODE_DARK;
+    const savedTheme = StorageService.loadSettings().themeMode;
+    const initialPalette = resolvePalette(savedTheme, systemDark, false);
     try {
       // Keep native safe-area layout (ignoreSafeArea=0) so ArkUI natively handles
       // status bar, 3-button navigation, gesture indicator, and soft keyboard RESIZE.
       try { win.getUIContext().setKeyboardAvoidMode(KeyboardAvoidMode.RESIZE); } catch (_ke) {}
-      applySystemBarStyle(win, isDark);
+      applySystemBarStyle(win, initialPalette.isDark, initialPalette.textPrimary);
       this.startFoldListener();
       this.updateWindowMetrics(win);
       win.on('avoidAreaChange', () => this.updateAvoid(win));

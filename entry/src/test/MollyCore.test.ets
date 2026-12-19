@@ -1,11 +1,15 @@
 import { describe, beforeEach, afterEach, it, expect } from '@ohos/hypium';
-import { BookmarkItem, BrowserTab, RenderModeSetting, SearchEngineId, ToolbarPosition, UserAgentPresetId } from '../main/ets/model/BrowserTypes';
+import {
+  BookmarkItem, BrowserTab, RenderModeSetting, SearchEngineId, SIDE_DOCK_RATIO_MAX, SIDE_DOCK_RATIO_MIN,
+  ThemeMode, ToolbarPosition, UserAgentPresetId
+} from '../main/ets/model/BrowserTypes';
+import { resolvePalette } from '../main/ets/theme/BrowserTheme';
 import { GestureController } from '../main/ets/engine/GestureController';
 import { UrlHelper } from '../main/ets/engine/UrlHelper';
 import { UserAgentManager } from '../main/ets/engine/UserAgentManager';
 import { AppVersion } from '../main/ets/model/AppVersion';
 import {
-  buildWindowSafeInsets, classifyFormFactor, layoutMetricsEqual, resolveChromeViewportMetrics,
+  buildWindowSafeInsets, classifyFormFactor, isSideFloatingSupported, layoutMetricsEqual, resolveChromeViewportMetrics,
   resolveLayoutMetrics, resolveWidthBreakpoint, shouldImmersiveTopForFormFactor
 } from '../main/ets/model/LayoutMetrics';
 import { AdBlocker } from '../main/ets/engine/AdBlocker';
@@ -15,7 +19,10 @@ import { FaviconService } from '../main/ets/services/FaviconService';
 import { ShareService } from '../main/ets/services/ShareService';
 import { BookmarkPortabilityService } from '../main/ets/services/BookmarkPortabilityService';
 import { MediaSniffer } from '../main/ets/engine/MediaSniffer';
+import { SitePermissionManager } from '../main/ets/engine/SitePermissionManager';
 import { DownloadManager } from '../main/ets/services/DownloadManager';
+import { MOLLY_PTR_BRIDGE_NAME, PullRefreshGuard } from '../main/ets/engine/PullRefreshGuard';
+import { MOLLY_THEME_COLOR_BRIDGE, StatusBarColorEngine } from '../main/ets/engine/StatusBarColorEngine';
 
 export default function mollyCoreTest(): void {
   describe('UrlHelperTest', () => {
@@ -69,7 +76,7 @@ export default function mollyCoreTest(): void {
 
       expect(UrlHelper.formatDisplayHost('https://www.github.com/trending')).assertEqual('github.com');
       expect(UrlHelper.formatDisplayHost('http://www.example.org/a/b')).assertEqual('example.org');
-      expect(UrlHelper.formatDisplayHost('https://m.bilibili.com/video/1')).assertEqual('m.bilibili.com');
+      expect(UrlHelper.formatDisplayHost('https://m.video.example.com/video/1')).assertEqual('m.video.example.com');
       expect(UrlHelper.formatDisplayHost('https://example.com?q=secret#frag')).assertEqual('example.com');
       expect(UrlHelper.formatDisplayHost('https://www.example.com#section')).assertEqual('example.com');
       expect(UrlHelper.formatDisplayHost('file:///data/storage/el2/offline/a.mht')).assertEqual('离线网页');
@@ -232,10 +239,10 @@ export default function mollyCoreTest(): void {
       expect(layoutMetricsEqual(m1, m2)).assertTrue();
       expect(layoutMetricsEqual(m1, m3)).assertFalse();
 
-      // Pure window-geometry top immersion rule
-      expect(shouldImmersiveTopForFormFactor('wide_phone', false)).assertTrue();
-      expect(shouldImmersiveTopForFormFactor('cover_square', false)).assertTrue();
-      expect(shouldImmersiveTopForFormFactor('phone_landscape', false)).assertTrue();
+      // Unified non-overlapping top safe area across all form factors (status bar color fusion instead of top invasion)
+      expect(shouldImmersiveTopForFormFactor('wide_phone', false)).assertFalse();
+      expect(shouldImmersiveTopForFormFactor('cover_square', false)).assertFalse();
+      expect(shouldImmersiveTopForFormFactor('phone_landscape', false)).assertFalse();
       expect(shouldImmersiveTopForFormFactor('compact_phone', false)).assertFalse();
       expect(shouldImmersiveTopForFormFactor('fold_expanded', false)).assertFalse();
       expect(shouldImmersiveTopForFormFactor('fold_half', false)).assertFalse();
@@ -286,9 +293,9 @@ export default function mollyCoreTest(): void {
       const landMetrics = resolveChromeViewportMetrics(landLayout, landInsets, ToolbarPosition.BOTTOM, true, true, false, false, false);
       expect(landMetrics.toolbarLeftPad).assertEqual(40);
       expect(landMetrics.toolbarRightPad).assertEqual(10);
-      expect(landMetrics.shouldExpandWebTop).assertTrue();
+      expect(landMetrics.shouldExpandWebTop).assertFalse();
 
-      // 4. TOP toolbar mode: visible clears top toolbar; hidden enters full top immersion ONLY on wide/square/landscape
+      // 4. TOP toolbar mode: visible clears top toolbar; hidden keeps top safe area for dynamic status-bar color fusion
       const topMetrics = resolveChromeViewportMetrics(wideLayout, gestureInsets, ToolbarPosition.TOP, true, true, false, false, false);
       expect(topMetrics.shouldExpandWebTop).assertFalse();
       expect(topMetrics.webPadTop).assertEqual(52);
@@ -296,18 +303,21 @@ export default function mollyCoreTest(): void {
       const topNtpMetrics = resolveChromeViewportMetrics(wideLayout, gestureInsets, ToolbarPosition.TOP, true, true, true, false, false);
       expect(topNtpMetrics.webPadTop).assertEqual(52);
       const topWideHidden = resolveChromeViewportMetrics(wideLayout, gestureInsets, ToolbarPosition.TOP, true, false, false, false, false);
-      expect(topWideHidden.shouldExpandWebTop).assertTrue();
+      expect(topWideHidden.shouldExpandWebTop).assertFalse();
       expect(topWideHidden.shouldExpandWebBottom).assertTrue();
       expect(topWideHidden.webPadTop).assertEqual(0);
-      expect(topWideHidden.showImmersiveTopScrim).assertTrue();
+      expect(topWideHidden.showImmersiveTopScrim).assertFalse();
       const topCompactHidden = resolveChromeViewportMetrics(compactLayout, gestureInsets, ToolbarPosition.TOP, true, false, false, false, false);
       expect(topCompactHidden.shouldExpandWebTop).assertFalse();
       expect(topCompactHidden.webPadTop).assertEqual(0);
 
-      // 5. Wide phone bottom mode: top-immersive + scroll readability scrim active
+      // 5. Wide phone bottom mode: top keeps safe area (color-fused) while bottom remains full immersive; fullscreen video expands top
       const wideBottom = resolveChromeViewportMetrics(wideLayout, gestureInsets, ToolbarPosition.BOTTOM, true, true, false, false, false);
-      expect(wideBottom.shouldExpandWebTop).assertTrue();
-      expect(wideBottom.showImmersiveTopScrim).assertTrue();
+      expect(wideBottom.shouldExpandWebTop).assertFalse();
+      expect(wideBottom.shouldExpandWebBottom).assertTrue();
+      expect(wideBottom.showImmersiveTopScrim).assertFalse();
+      const fullVideo = resolveChromeViewportMetrics(wideLayout, gestureInsets, ToolbarPosition.BOTTOM, true, true, false, true, false);
+      expect(fullVideo.shouldExpandWebTop).assertTrue();
     });
   });
 
@@ -402,10 +412,10 @@ export default function mollyCoreTest(): void {
       expect(k1).assertEqual(k2);
       expect(FaviconService.hostKey('')).assertEqual('');
 
-      const mobileCands = FaviconService.getRemoteCandidateUrls('https://m.bilibili.com/video/1');
+      const mobileCands = FaviconService.getRemoteCandidateUrls('https://m.media.example.com/video/1');
       expect(mobileCands.length).assertEqual(2);
-      expect(mobileCands[0]).assertEqual('https://m.bilibili.com/favicon.ico');
-      expect(mobileCands[1]).assertEqual('https://www.bilibili.com/favicon.ico');
+      expect(mobileCands[0]).assertEqual('https://m.media.example.com/favicon.ico');
+      expect(mobileCands[1]).assertEqual('https://www.media.example.com/favicon.ico');
 
       expect(FaviconService.getRemoteCandidateUrls('https://example.com?foo=bar')[0]).assertEqual('https://example.com/favicon.ico');
       expect(FaviconService.getRemoteCandidateUrls('https://example.com#top')[0]).assertEqual('https://example.com/favicon.ico');
@@ -770,6 +780,15 @@ export default function mollyCoreTest(): void {
       expiredSecItem.url = 'https://cdn.example.com/hls/master.m3u8?expires=2000000000';
       expect(MediaSniffer.isPossiblyExpired(expiredSecItem, 1700001000000)).assertFalse();
       expiredSecItem.url = origUrl;
+
+      // Tab-namespaced probe size dedupe key behavior
+      expect(MediaSniffer.buildProbeSizeKey('tab_a', 'https://cdn.example.com/v/demo.mp4'))
+        .assertEqual('tab_a|https://cdn.example.com/v/demo.mp4');
+      expect(MediaSniffer.buildProbeSizeKey('tab_b', 'https://cdn.example.com/v/demo.mp4'))
+        .assertEqual('tab_b|https://cdn.example.com/v/demo.mp4');
+      expect(MediaSniffer.hasProbedSize('tab_a', 'https://cdn.example.com/v/demo.mp4')).assertFalse();
+      MediaSniffer.clearProbedSizesForTab('tab_a');
+      expect(MediaSniffer.hasProbedSize('tab_a', 'https://cdn.example.com/v/demo.mp4')).assertFalse();
     });
   });
 
@@ -912,9 +931,9 @@ export default function mollyCoreTest(): void {
     });
 
     it('computesRegistrableDomainAndSameSiteWithMultiPartPublicSuffixes', 0, () => {
-      expect(AdBlockRuleEngine.extractRegistrableDomain('m.bilibili.com')).assertEqual('bilibili.com');
-      expect(AdBlockRuleEngine.extractRegistrableDomain('passport.bilibili.com')).assertEqual('bilibili.com');
-      expect(AdBlockRuleEngine.isSameSite('m.bilibili.com', 'passport.bilibili.com')).assertTrue();
+      expect(AdBlockRuleEngine.extractRegistrableDomain('m.stream.example.com')).assertEqual('example.com');
+      expect(AdBlockRuleEngine.extractRegistrableDomain('passport.stream.example.com')).assertEqual('example.com');
+      expect(AdBlockRuleEngine.isSameSite('m.stream.example.com', 'passport.stream.example.com')).assertTrue();
 
       expect(AdBlockRuleEngine.extractRegistrableDomain('a.com.cn')).assertEqual('a.com.cn');
       expect(AdBlockRuleEngine.extractRegistrableDomain('b.com.cn')).assertEqual('b.com.cn');
@@ -1050,6 +1069,209 @@ export default function mollyCoreTest(): void {
       AdBlocker.unlockTabSite('tab_m');
       expect(AdBlocker.isTabSiteLocked('tab_m')).assertFalse();
       expect(AdBlocker.evaluateMainFrameRedirect('tab_m', 'https://another-external.org/page').blocked).assertFalse();
+    });
+  });
+
+  describe('SitePermissionManagerTest', () => {
+    beforeEach(() => { SitePermissionManager.resetForTest(); });
+
+    it('normalizesOriginsAndEnforcesSecureContextForPersistentGrants', 0, () => {
+      expect(SitePermissionManager.normalizeOrigin('https://Example.COM:443/path?a=1')).assertEqual('https://example.com');
+      expect(SitePermissionManager.normalizeOrigin('http://demo.org:80/test')).assertEqual('http://demo.org');
+      expect(SitePermissionManager.normalizeOrigin('http://localhost:8080/app')).assertEqual('http://localhost:8080');
+      expect(SitePermissionManager.normalizeOrigin('javascript:alert(1)')).assertEqual('');
+
+      expect(SitePermissionManager.canRememberAllow('https://meet.example.com/room', 'camera', false)).assertTrue();
+      expect(SitePermissionManager.canRememberAllow('http://insecure.example.com/room', 'camera', false)).assertFalse();
+      expect(SitePermissionManager.canRememberAllow('https://meet.example.com/room', 'screen_capture', false)).assertFalse();
+      expect(SitePermissionManager.canRememberAllow('https://meet.example.com/room', 'camera', true)).assertFalse();
+      expect(SitePermissionManager.canRememberAllow('http://insecure.example.com/room', 'popups', false)).assertTrue();
+    });
+
+    it('resolvesGlobalDefaultsSiteOverridesMultiResourceAndIncognitoIsolation', 0, () => {
+      // Defaults: sensor = ask (2A), popups = block, autoplay = block
+      expect(SitePermissionManager.getGlobalDefault('sensor')).assertEqual('ask');
+      expect(SitePermissionManager.getGlobalDefault('popups')).assertEqual('block');
+      expect(SitePermissionManager.getGlobalDefault('autoplay')).assertEqual('block');
+
+      // Persist block for sensor on an origin -> silent auto-block afterwards across same-origin paths
+      expect(SitePermissionManager.setSiteOverride('https://sensor-demo.example.org/p/1', 'sensor', 'block', false)).assertTrue();
+      expect(SitePermissionManager.resolveDecision('https://sensor-demo.example.org/p/2', 'sensor', false)).assertEqual('block');
+
+      // Combined camera + microphone: if one is blocked -> whole request blocked; if both allow -> allow
+      SitePermissionManager.setSiteOverride('https://meet.example.com', 'camera', 'allow', false);
+      expect(SitePermissionManager.resolveMultiDecision('https://meet.example.com/1', ['camera', 'microphone'], false)).assertEqual('ask');
+      SitePermissionManager.setSiteOverride('https://meet.example.com', 'microphone', 'allow', false);
+      expect(SitePermissionManager.resolveMultiDecision('https://meet.example.com/1', ['camera', 'microphone'], false)).assertEqual('allow');
+      SitePermissionManager.setSiteOverride('https://meet.example.com', 'microphone', 'block', false);
+      expect(SitePermissionManager.resolveMultiDecision('https://meet.example.com/1', ['camera', 'microphone'], false)).assertEqual('block');
+
+      // Incognito session isolation & zero-allocation origin override count
+      expect(SitePermissionManager.getOriginOverrideCount('https://meet.example.com/1', false)).assertEqual(2);
+      expect(SitePermissionManager.getOriginOverrideCount('https://meet.example.com/1', true)).assertEqual(0);
+      expect(SitePermissionManager.getOriginOverrideCount('javascript:alert(1)', false)).assertEqual(0);
+
+      SitePermissionManager.setSiteOverride('https://private.example.com', 'popups', 'allow', true);
+      expect(SitePermissionManager.getSiteOverride('https://private.example.com', 'popups', true)).assertEqual('allow');
+      expect(SitePermissionManager.getSiteOverride('https://private.example.com', 'popups', false)).assertEqual(null);
+      expect(SitePermissionManager.getOriginOverrideCount('https://private.example.com', true)).assertEqual(1);
+      expect(SitePermissionManager.getOriginOverrideCount('https://private.example.com', false)).assertEqual(0);
+      SitePermissionManager.clearIncognitoSession();
+      expect(SitePermissionManager.getSiteOverride('https://private.example.com', 'popups', true)).assertEqual(null);
+      expect(SitePermissionManager.getOriginOverrideCount('https://private.example.com', true)).assertEqual(0);
+    });
+
+    it('tracksBlockedPopupsWith3ANotifyPolicyAndJsDialogAntiFlood', 0, () => {
+      expect(SitePermissionManager.getBlockedPopupCount('tab_1')).assertEqual(0);
+      // 3A policy: ad_popup stays silent (shouldNotifyBanner === false), untriggered_popup notifies once per page load
+      const r1 = SitePermissionManager.recordBlockedPopup('tab_1', 'https://video.example.com/1', 'https://ad.example.net/pop?1', 'ad.example.net', 'ad_popup', true, true);
+      expect(r1.count).assertEqual(1);
+      expect(r1.shouldNotifyBanner).assertFalse();
+      expect(SitePermissionManager.getBlockedPopupCount('tab_1')).assertEqual(1);
+
+      const r2 = SitePermissionManager.recordBlockedPopup('tab_1', 'https://video.example.com/1', 'https://auth.bank.example.com/login', 'auth.bank.example.com', 'untriggered_popup', true, false);
+      expect(r2.count).assertEqual(2);
+      expect(r2.shouldNotifyBanner).assertTrue();
+
+      const r3 = SitePermissionManager.recordBlockedPopup('tab_1', 'https://video.example.com/1', 'https://auth2.bank.example.com/login', 'auth2.bank.example.com', 'untriggered_popup', true, false);
+      expect(r3.count).assertEqual(3);
+      expect(r3.shouldNotifyBanner).assertFalse();
+      expect(SitePermissionManager.getBlockedPopupCount('tab_1')).assertEqual(3);
+
+      // JS dialog anti-flood: 1st dialog no suppress checkbox, 2nd+ shows suppress checkbox
+      expect(SitePermissionManager.isJsDialogsSuppressed('tab_1')).assertFalse();
+      expect(SitePermissionManager.recordJsDialogShown('tab_1').canSuppress).assertFalse();
+      expect(SitePermissionManager.recordJsDialogShown('tab_1').canSuppress).assertTrue();
+      SitePermissionManager.suppressJsDialogsForTab('tab_1');
+      expect(SitePermissionManager.isJsDialogsSuppressed('tab_1')).assertTrue();
+
+      // Clearing tab volatile state resets popups & JS dialog suppression
+      SitePermissionManager.clearTabVolatileState('tab_1');
+      expect(SitePermissionManager.getBlockedPopupCount('tab_1')).assertEqual(0);
+      expect(SitePermissionManager.getBlockedPopups('tab_1').length).assertEqual(0);
+      expect(SitePermissionManager.isJsDialogsSuppressed('tab_1')).assertFalse();
+    });
+  });
+
+  describe('PullRefreshGuardTest', () => {
+    it('parsesBridgeDecisionsAndBuildsUniversalW3cScript', 0, () => {
+      expect(PullRefreshGuard.parseBridgeDecision('1')).assertTrue();
+      expect(PullRefreshGuard.parseBridgeDecision('"1"')).assertTrue();
+      expect(PullRefreshGuard.parseBridgeDecision('0')).assertFalse();
+      expect(PullRefreshGuard.parseBridgeDecision('ready')).assertFalse();
+      const script = PullRefreshGuard.getDocumentStartScript();
+      expect(script.includes(MOLLY_PTR_BRIDGE_NAME)).assertTrue();
+      expect(script.includes('overscrollBehaviorY')).assertTrue();
+      expect(script.includes('touchAction')).assertTrue();
+      expect(script.includes('visualViewport')).assertTrue();
+      expect(script.includes('vv.scale>1.05')).assertTrue();
+      expect(script.includes('depth<256')).assertTrue();
+      expect(script.includes('__mollyPtrLast')).assertTrue();
+      expect(script.includes('window!==window.top')).assertTrue();
+      expect(PullRefreshGuard.getLastDecisionExpression().includes('__mollyPtrLast')).assertTrue();
+      const stop = PullRefreshGuard.getStopScript();
+      expect(stop.includes('removeEventListener')).assertTrue();
+    });
+  });
+
+  describe('SideFloatingToolbarTest', () => {
+    it('enablesSideFloatingOnlyOnWideFoldTabletAndFallsBackToUserChoice', 0, () => {
+      const gestureInsets = buildWindowSafeInsets(36, 20, 0, 0, 20, 0, 0, 0, false);
+      expect(SIDE_DOCK_RATIO_MIN).assertEqual(0.15);
+      expect(SIDE_DOCK_RATIO_MAX).assertEqual(0.92);
+      expect(isSideFloatingSupported('wide_phone')).assertTrue();
+      expect(isSideFloatingSupported('fold_expanded')).assertTrue();
+      expect(isSideFloatingSupported('tablet_wide')).assertTrue();
+      expect(isSideFloatingSupported('compact_phone')).assertFalse();
+
+      // Wide phone + sideFloatingToolbar=true -> SIDE_FLOATING with 0 top/bottom chrome padding, top safe color fusion, bottom full immersion
+      const wideLayout = resolveLayoutMetrics(440, 744, 'wide_phone');
+      const wideVp = resolveChromeViewportMetrics(wideLayout, gestureInsets, ToolbarPosition.TOP, true, true, false, false, false, true);
+      expect(wideVp.effectiveToolbarPosition).assertEqual(ToolbarPosition.SIDE_FLOATING);
+      expect(wideVp.webPadTop).assertEqual(0);
+      expect(wideVp.webPadBottom).assertEqual(0);
+      expect(wideVp.shouldExpandWebTop).assertFalse();
+      expect(wideVp.shouldExpandWebBottom).assertTrue();
+      expect(wideVp.showImmersiveTopScrim).assertFalse();
+      expect(wideVp.sideDockLeftMargin).assertEqual(14);
+      expect(wideVp.sideDockRightMargin).assertEqual(14);
+
+      // Cutout side margins propagate cleanly into sideDockLeftMargin / sideDockRightMargin
+      const cutoutInsets = buildWindowSafeInsets(36, 0, 0, 0, 20, 0, 28, 0, false);
+      const foldLayout = resolveLayoutMetrics(749, 776, 'fold_expanded');
+      const foldVp = resolveChromeViewportMetrics(foldLayout, cutoutInsets, ToolbarPosition.BOTTOM_FIXED, true, true, false, false, false, true);
+      expect(foldVp.effectiveToolbarPosition).assertEqual(ToolbarPosition.SIDE_FLOATING);
+      expect(foldVp.webPadTop).assertEqual(0);
+      expect(foldVp.webPadBottom).assertEqual(0);
+      expect(foldVp.shouldExpandWebTop).assertFalse();
+      expect(foldVp.shouldExpandWebBottom).assertTrue();
+      expect(foldVp.sideDockLeftMargin).assertEqual(42);
+      expect(foldVp.sideDockRightMargin).assertEqual(14);
+
+      // Narrow straight phone / folded outer screen -> seamlessly falls back to user's saved ToolbarPosition (TOP or BOTTOM_FIXED)
+      const compactLayout = resolveLayoutMetrics(366, 809, 'compact_phone');
+      const compactTop = resolveChromeViewportMetrics(compactLayout, gestureInsets, ToolbarPosition.TOP, true, true, false, false, false, true);
+      expect(compactTop.effectiveToolbarPosition).assertEqual(ToolbarPosition.TOP);
+      expect(compactTop.webPadTop).assertLarger(0);
+      const compactFixed = resolveChromeViewportMetrics(compactLayout, gestureInsets, ToolbarPosition.BOTTOM_FIXED, true, true, false, false, false, true);
+      expect(compactFixed.effectiveToolbarPosition).assertEqual(ToolbarPosition.BOTTOM_FIXED);
+      expect(compactFixed.webPadBottom).assertLarger(0);
+    });
+  });
+
+  describe('StatusBarColorEngineTest', () => {
+    it('parsesColorsComputesWcagLuminanceAndProtectsForceWebDark', 0, () => {
+      expect(StatusBarColorEngine.parseHexColor('#fff')).assertEqual('#FFFFFF');
+      expect(StatusBarColorEngine.parseHexColor('#1a73e8')).assertEqual('#1A73E8');
+      expect(StatusBarColorEngine.parseHexColor('invalid')).assertEqual('');
+
+      const parsed = StatusBarColorEngine.parseBridgePayload('#0d1117|1');
+      expect(parsed.valid).assertTrue();
+      expect(parsed.hex).assertEqual('#0D1117');
+      expect(parsed.pageNativeDark).assertTrue();
+      const lightParsed = StatusBarColorEngine.parseBridgePayload('"#ffffff|0"');
+      expect(lightParsed.valid).assertTrue();
+      expect(lightParsed.hex).assertEqual('#FFFFFF');
+      expect(lightParsed.pageNativeDark).assertFalse();
+      // Native-dark transparent UA canvas ('|1') is valid and must NOT be dropped
+      const nativeDarkCanvas = StatusBarColorEngine.parseBridgePayload('|1');
+      expect(nativeDarkCanvas.valid).assertTrue();
+      expect(nativeDarkCanvas.hex).assertEqual('');
+      expect(nativeDarkCanvas.pageNativeDark).assertTrue();
+      expect(StatusBarColorEngine.getSampleOnceExpression().includes('computePayload')).assertTrue();
+
+      // Exact WCAG 2.1 dual-endpoint contrast: mid-gray & pastels (#A0A0A0, #F28B82) choose dark icons;
+      // saturated brand & dark headers (#1877F2, #1A73E8, #C81E1E, #0D1117) choose white icons.
+      expect(StatusBarColorEngine.isLightColor('#FFFFFF')).assertTrue();
+      expect(StatusBarColorEngine.isLightColor('#F4F4F6')).assertTrue();
+      expect(StatusBarColorEngine.isLightColor('#A0A0A0')).assertTrue();
+      expect(StatusBarColorEngine.isLightColor('#F28B82')).assertTrue();
+      expect(StatusBarColorEngine.isLightColor('#0D1117')).assertFalse();
+      expect(StatusBarColorEngine.isLightColor('#C81E1E')).assertFalse();
+      expect(StatusBarColorEngine.isLightColor('#1A73E8')).assertFalse();
+      expect(StatusBarColorEngine.isLightColor('#1877F2')).assertFalse();
+
+      const lightPalette = resolvePalette(ThemeMode.LIGHT, false, false);
+      const darkPalette = resolvePalette(ThemeMode.DARK, true, false);
+      const incognitoPalette = resolvePalette(ThemeMode.LIGHT, false, true);
+      expect(StatusBarColorEngine.resolveEffectiveStatusBarColor('#1A73E8', false, lightPalette, false)).assertEqual('#1A73E8');
+      expect(StatusBarColorEngine.resolveEffectiveStatusBarColor('', false, lightPalette, false)).assertEqual(lightPalette.pageBg);
+      expect(StatusBarColorEngine.resolveEffectiveStatusBarColor('', true, lightPalette, false)).assertEqual('#121212');
+      // forceWebDark=true in dark & incognito modes maps light & mid-light (L > 0.24) headers via perceptual dark inversion
+      expect(StatusBarColorEngine.resolveEffectiveStatusBarColor('#FFFFFF', false, darkPalette, true)).assertEqual('#121212');
+      expect(StatusBarColorEngine.isLightColor(StatusBarColorEngine.resolveEffectiveStatusBarColor('#B0B0B0', false, darkPalette, true))).assertFalse();
+      expect(StatusBarColorEngine.resolveEffectiveStatusBarColor('#FFFFFF', false, incognitoPalette, true)).assertEqual('#121212');
+      // forceWebDark=false preserves actual light webpage color so status bar stays fused
+      expect(StatusBarColorEngine.resolveEffectiveStatusBarColor('#FFFFFF', false, darkPalette, false)).assertEqual('#FFFFFF');
+      // native-dark webpages keep their exact dark header tint even with forceWebDark enabled
+      expect(StatusBarColorEngine.resolveEffectiveStatusBarColor('#0D1117', true, darkPalette, true)).assertEqual('#0D1117');
+
+      const script = StatusBarColorEngine.getDocumentStartScript();
+      expect(script.includes(MOLLY_THEME_COLOR_BRIDGE)).assertTrue();
+      expect(script.includes('theme-color')).assertTrue();
+      expect(script.includes('elementsFromPoint')).assertTrue();
+      expect(script.includes('effectiveOpacity')).assertTrue();
+      expect(script.includes('__mollyThemeProbeEl')).assertFalse();
     });
   });
 }

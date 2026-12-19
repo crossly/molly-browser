@@ -1,38 +1,15 @@
 import { AdBlockSubscription, BrowserSettings, cloneSettings, createDefaultSettings } from '../model/BrowserTypes';
 import { createDefaultLayoutMetrics, createDefaultWindowSafeInsets, LayoutMetrics, WindowSafeInsets } from '../model/LayoutMetrics';
 import {
-  BrowserPalette, fireHaptic, formatShortDateTime, fullPageTransition, HAPTIC_TICK, MOTION_MICRO, RADIUS_CARD
+  BrowserPalette, fastMotion, fireHaptic, formatShortDateTime, fullPageTransition, HAPTIC_TICK,
+  inlineRevealTransition, MOTION_MICRO, RADIUS_CARD, RADIUS_INPUT
 } from '../theme/BrowserTheme';
 import { AdBlockSummary } from '../engine/AdBlocker';
-import { CircleIconBtn, ConfirmDialog, OverlayHeader, TwoFieldDialog } from './OverlayPrimitives';
+import {
+  CircleIconBtn, ConfirmDialog, OverlayHeader, SectionHeaderRow, SwitchSettingRow, TwoFieldDialog
+} from './OverlayPrimitives';
 
 const CUSTOM_RULE_COLLAPSE_LIMIT: number = 12;
-
-@Component
-struct AdBlockSectionHeader {
-  @Prop palette: BrowserPalette;
-  @Prop title: string = '';
-  @Prop sub: string = '';
-  @Prop rightLabel: string = '';
-  @Prop rightEnabled: boolean = false;
-  onRightTap: () => void = () => {};
-
-  build() {
-    Row({ space: 8 }) {
-      Column({ space: 2 }) {
-        Text(this.title).fontSize(13).fontWeight(FontWeight.Medium).fontColor(this.palette.accent)
-        if (this.sub.length > 0) { Text(this.sub).fontSize(11).fontColor(this.palette.textSecondary) }
-      }.alignItems(HorizontalAlign.Start).layoutWeight(1)
-      if (this.rightLabel.length > 0) {
-        Button(this.rightLabel, { type: ButtonType.Capsule, stateEffect: true })
-          .height(28).fontSize(12).fontWeight(FontWeight.Medium)
-          .fontColor(this.palette.accent).backgroundColor(this.palette.accentSoftBg)
-          .padding({ left: 11, right: 11 }).enabled(this.rightEnabled)
-          .onClick(() => this.onRightTap())
-      }
-    }.width('100%').padding({ left: 6, right: 6, top: 18, bottom: 8 }).alignItems(VerticalAlign.Center)
-  }
-}
 
 @Component
 struct AdBlockStatPill {
@@ -45,41 +22,44 @@ struct AdBlockStatPill {
     Column({ space: 3 }) {
       Text(this.value).fontSize(18).fontWeight(FontWeight.Bold).fontColor(this.accent ? this.palette.accent : this.palette.textPrimary)
       Text(this.label).fontSize(11).fontColor(this.palette.textSecondary)
-    }.layoutWeight(1).padding({ top: 10, bottom: 10 }).borderRadius(12).backgroundColor(this.palette.pageBg).alignItems(HorizontalAlign.Center)
+    }.layoutWeight(1).padding({ top: 10, bottom: 10 }).borderRadius(RADIUS_INPUT).backgroundColor(this.palette.pageBg).alignItems(HorizontalAlign.Center)
   }
 }
 
 @Component
 struct AdBlockSubscriptionRow {
   @Prop palette: BrowserPalette;
-  @Consume('abSubs') subs: AdBlockSubscription[];
-  @Consume('abUpdatingIds') updatingIds: string[];
-  subId: string = '';
+  @Consume('abSubs') @Watch('syncRow') subs: AdBlockSubscription[];
+  @Consume('abUpdatingIds') @Watch('syncRow') updatingIds: string[];
+  @Prop @Watch('syncRow') subId: string = '';
+
+  @State curSub: AdBlockSubscription | null = null;
+  @State curShowDivider: boolean = false;
+  @State curUpdating: boolean = false;
 
   onRefresh: (id: string) => void = () => {};
   onRequestDelete: (id: string, name: string) => void = () => {};
   onToggle: (id: string, enabled: boolean) => void = () => {};
 
-  private currentSub(): AdBlockSubscription | undefined {
-    for (let i = 0; i < this.subs.length; i++) {
-      if (this.subs[i].id === this.subId) { return this.subs[i]; }
-    }
-    return undefined;
+  aboutToAppear(): void {
+    this.syncRow();
   }
 
-  private showDivider(): boolean {
+  private syncRow(): void {
+    this.curUpdating = this.updatingIds.indexOf(this.subId) >= 0;
     for (let i = 0; i < this.subs.length; i++) {
-      if (this.subs[i].id === this.subId) { return i > 0; }
+      if (this.subs[i].id === this.subId) {
+        this.curSub = this.subs[i];
+        this.curShowDivider = i > 0;
+        return;
+      }
     }
-    return false;
-  }
-
-  private isUpdating(): boolean {
-    return this.updatingIds.indexOf(this.subId) >= 0;
+    this.curSub = null;
+    this.curShowDivider = false;
   }
 
   private statusText(sub: AdBlockSubscription): string {
-    if (this.isUpdating()) { return '正在拉取最新规则...'; }
+    if (this.curUpdating) { return '正在拉取最新规则...'; }
     if (sub.lastError.length > 0) { return `更新失败：${sub.lastError}`; }
     if (sub.updatedAt > 0) {
       return `${sub.ruleCount} 条规则 · 更新于 ${formatShortDateTime(sub.updatedAt, false)}`;
@@ -89,14 +69,14 @@ struct AdBlockSubscriptionRow {
 
   build() {
     Column() {
-      if (this.currentSub() !== undefined) {
-        if (this.showDivider()) { Divider().strokeWidth(0.5).color(this.palette.divider).margin({ left: 14, right: 14 }) }
+      if (this.curSub !== null) {
+        if (this.curShowDivider) { Divider().strokeWidth(0.5).color(this.palette.divider).margin({ left: 14, right: 14 }) }
         Row({ space: 8 }) {
           Column({ space: 3 }) {
-            Text(this.currentSub()!.name).fontSize(14.5).fontWeight(FontWeight.Medium).fontColor(this.palette.textPrimary)
+            Text(this.curSub!.name).fontSize(14.5).fontWeight(FontWeight.Medium).fontColor(this.palette.textPrimary)
               .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
-            Text(this.statusText(this.currentSub()!))
-              .fontSize(11.5).fontColor(this.currentSub()!.lastError.length > 0 ? this.palette.danger : this.palette.textSecondary)
+            Text(this.statusText(this.curSub!))
+              .fontSize(11.5).fontColor(this.curSub!.lastError.length > 0 ? this.palette.danger : this.palette.textSecondary)
               .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
           }.alignItems(HorizontalAlign.Start).layoutWeight(1)
           CircleIconBtn({
@@ -104,7 +84,7 @@ struct AdBlockSubscriptionRow {
             iconColor: this.palette.accent,
             btnBg: this.palette.accentSoftBg,
             btnSize: 32, iconSize: 15,
-            isEnabled: !this.isUpdating(),
+            isEnabled: !this.curUpdating,
             onTap: () => this.onRefresh(this.subId)
           })
           CircleIconBtn({
@@ -112,14 +92,12 @@ struct AdBlockSubscriptionRow {
             iconColor: this.palette.textSecondary,
             btnSize: 32, iconSize: 15,
             onTap: () => {
-              const cur = this.currentSub();
-              if (cur) { this.onRequestDelete(cur.id, cur.name); }
+              if (this.curSub !== null) { this.onRequestDelete(this.curSub.id, this.curSub.name); }
             }
           })
-          Toggle({ type: ToggleType.Switch, isOn: this.currentSub()!.enabled }).selectedColor(this.palette.accent)
+          Toggle({ type: ToggleType.Switch, isOn: this.curSub!.enabled }).selectedColor(this.palette.accent)
             .onChange((v: boolean) => {
-              const cur = this.currentSub();
-              if (cur && v !== cur.enabled) { this.onToggle(cur.id, v); }
+              if (this.curSub !== null && v !== this.curSub.enabled) { this.onToggle(this.curSub.id, v); }
             })
         }.width('100%').padding({ left: 14, right: 12, top: 12, bottom: 12 }).alignItems(VerticalAlign.Center)
       }
@@ -143,7 +121,7 @@ export struct AdBlockRulesSheet {
     totalBlockedCount: 0,
     whitelistCount: 0
   };
-  @Prop customRules: string[] = [];
+  @Prop @Watch('syncCustomRules') customRules: string[] = [];
   @Prop @Watch('syncProvidedSubs') subscriptions: AdBlockSubscription[] = [];
   @Prop whitelistHosts: string[] = [];
   @Prop @Watch('syncProvidedSubs') updatingSubIds: string[] = [];
@@ -151,8 +129,10 @@ export struct AdBlockRulesSheet {
   @Provide('abSubs') providedSubs: AdBlockSubscription[] = [];
   @Provide('abUpdatingIds') providedUpdatingIds: string[] = [];
   @State ruleDraft: string = '';
-  @State customRuleFilter: string = '';
-  @State customRulesExpanded: boolean = false;
+  @State @Watch('syncCustomRules') customRuleFilter: string = '';
+  @State @Watch('syncCustomRules') customRulesExpanded: boolean = false;
+  @State filteredRules: string[] = [];
+  @State visibleRules: string[] = [];
   @State showAddSubDialog: boolean = false;
   @State pendingDeleteSubId: string = '';
   @State pendingDeleteSubName: string = '';
@@ -171,6 +151,7 @@ export struct AdBlockRulesSheet {
 
   aboutToAppear(): void {
     this.syncProvidedSubs();
+    this.syncCustomRules();
     this.onRegisterBack((): boolean => {
       if (this.pendingDeleteSubId.length > 0) { this.pendingDeleteSubId = ''; this.pendingDeleteSubName = ''; return true; }
       if (this.showAddSubDialog) { this.showAddSubDialog = false; return true; }
@@ -181,6 +162,17 @@ export struct AdBlockRulesSheet {
   private syncProvidedSubs(): void {
     this.providedSubs = this.subscriptions.slice();
     this.providedUpdatingIds = this.updatingSubIds.slice();
+  }
+
+  private syncCustomRules(): void {
+    const q = this.customRuleFilter.trim().toLowerCase();
+    const filtered = q.length === 0
+      ? this.customRules.slice()
+      : this.customRules.filter((r: string) => r.toLowerCase().indexOf(q) >= 0);
+    this.filteredRules = filtered;
+    this.visibleRules = (this.customRulesExpanded || filtered.length <= CUSTOM_RULE_COLLAPSE_LIMIT)
+      ? filtered
+      : filtered.slice(0, CUSTOM_RULE_COLLAPSE_LIMIT);
   }
 
   aboutToDisappear(): void { this.onRegisterBack(undefined); }
@@ -208,10 +200,6 @@ export struct AdBlockRulesSheet {
     return '网络拦截';
   }
 
-  private isSubUpdating(id: string): boolean {
-    return this.updatingSubIds.indexOf(id) >= 0;
-  }
-
   private hasAnyUpdating(): boolean {
     return this.updatingSubIds.length > 0;
   }
@@ -220,33 +208,20 @@ export struct AdBlockRulesSheet {
     return this.subscriptions.some((s: AdBlockSubscription) => s.enabled);
   }
 
-  private filteredCustomRules(): string[] {
-    const q = this.customRuleFilter.trim().toLowerCase();
-    if (q.length === 0) { return this.customRules; }
-    return this.customRules.filter((r: string) => r.toLowerCase().indexOf(q) >= 0);
-  }
-
-  private visibleCustomRules(filtered: string[]): string[] {
-    if (this.customRulesExpanded || filtered.length <= CUSTOM_RULE_COLLAPSE_LIMIT) {
-      return filtered;
-    }
-    return filtered.slice(0, CUSTOM_RULE_COLLAPSE_LIMIT);
-  }
-
   @Builder private CustomRulesListBody() {
     Column({ space: 8 }) {
       if (this.customRules.length > 6) {
         TextInput({ text: this.customRuleFilter, placeholder: '按关键字过滤自定义规则...' })
           .height(34).fontSize(12.5).fontColor(this.palette.textPrimary).placeholderColor(this.palette.textSecondary)
-          .backgroundColor(this.palette.pageBg).borderRadius(10).padding({ left: 10, right: 10 }).width('100%')
+          .backgroundColor(this.palette.pageBg).borderRadius(RADIUS_INPUT).padding({ left: 10, right: 10 }).width('100%')
           .onChange((v: string) => { this.customRuleFilter = v; })
       }
-      if (this.filteredCustomRules().length === 0) {
+      if (this.filteredRules.length === 0) {
         Text('未找到匹配的自定义规则')
           .fontSize(12).fontColor(this.palette.textSecondary).width('100%').padding({ top: 4, bottom: 4 })
       } else {
         Column() {
-          ForEach(this.visibleCustomRules(this.filteredCustomRules()), (rule: string, idx: number) => {
+          ForEach(this.visibleRules, (rule: string, idx: number) => {
             Column() {
               if (idx > 0) { Divider().strokeWidth(0.5).color(this.palette.divider) }
               Row({ space: 8 }) {
@@ -264,11 +239,11 @@ export struct AdBlockRulesSheet {
           }, (rule: string) => rule)
         }.width('100%')
 
-        if (this.filteredCustomRules().length > CUSTOM_RULE_COLLAPSE_LIMIT) {
+        if (this.filteredRules.length > CUSTOM_RULE_COLLAPSE_LIMIT) {
           Row() {
             Text(this.customRulesExpanded
               ? '收起列表'
-              : `展开全部 ${this.filteredCustomRules().length} 条`)
+              : `展开全部 ${this.filteredRules.length} 条`)
               .fontSize(12.5).fontWeight(FontWeight.Medium).fontColor(this.palette.accent)
           }.width('100%').height(34).justifyContent(FlexAlign.Center).alignItems(VerticalAlign.Center)
             .borderRadius(10).backgroundColor(this.palette.pageBg)
@@ -303,14 +278,14 @@ export struct AdBlockRulesSheet {
                     .fillColor(this.settings.adBlockEnabled ? this.palette.accent : this.palette.textSecondary)
                 }.width(42).height(42).borderRadius(13)
                   .backgroundColor(this.settings.adBlockEnabled ? this.palette.accentSoftBg : this.palette.chipBg)
-                  .animation({ duration: MOTION_MICRO, curve: Curve.FastOutSlowIn })
+                  .animation(fastMotion(MOTION_MICRO))
                 Column({ space: 2 }) {
                   Text(this.settings.adBlockEnabled ? 'EasyList 网页净化运行中' : '网页净化防护已暂停')
                     .fontSize(15).fontWeight(FontWeight.Bold).fontColor(this.palette.textPrimary)
                   Text(this.summary.nativeEngineActive
-                    ? 'C++ EasyList 原生内核 + CSS 元素隐藏 + 弹窗规则拦截'
-                    : '标准 EasyList 网络过滤 + CSS 元素隐藏 + 弹窗规则拦截')
-                    .fontSize(11.5).fontColor(this.palette.textSecondary).maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
+                    ? 'C++ EasyList 原生内核 · CSS 隐藏 · 弹窗规则'
+                    : '标准 EasyList 过滤 · CSS 隐藏 · 弹窗规则')
+                    .fontSize(11.5).lineHeight(16).fontColor(this.palette.textSecondary).maxLines(2).textOverflow({ overflow: TextOverflow.Ellipsis })
                 }.alignItems(HorizontalAlign.Start).layoutWeight(1)
                 Toggle({ type: ToggleType.Switch, isOn: this.settings.adBlockEnabled }).selectedColor(this.palette.accent)
                   .onChange((v: boolean) => { if (v !== this.settings.adBlockEnabled) { this.patch((d: BrowserSettings) => { d.adBlockEnabled = v; }); } })
@@ -327,39 +302,29 @@ export struct AdBlockRulesSheet {
             // 2. Standard Popup Guard Toggle
             if (this.settings.adBlockEnabled) {
               Column() {
-                AdBlockSectionHeader({
+                SectionHeaderRow({
                   palette: this.palette,
                   title: '弹窗防护',
                   sub: '基于浏览器用户手势与 EasyList $popup 规则，不破坏正常登录与跳转'
                 })
                 Column() {
-                  Row({ space: 12 }) {
-                    Stack({ alignContent: Alignment.Center }) {
-                      Image($r('app.media.ic_lock')).width(18).height(18)
-                        .fillColor(this.settings.adBlockBlockPopups ? this.palette.accent : this.palette.iconPrimary)
-                    }.width(34).height(34).borderRadius(10)
-                      .backgroundColor(this.settings.adBlockBlockPopups ? this.palette.accentSoftBg : this.palette.chipBg)
-                      .animation({ duration: MOTION_MICRO, curve: Curve.FastOutSlowIn })
-                    Column({ space: 2 }) {
-                      Text('拦截广告与无手势弹窗').fontSize(15).fontWeight(FontWeight.Medium).fontColor(this.palette.textPrimary)
-                      Text('拦截非用户触发的脚本强弹及命中 EasyList $popup 规则的广告新窗口')
-                        .fontSize(12).lineHeight(17).fontColor(this.palette.textSecondary)
-                    }.alignItems(HorizontalAlign.Start).layoutWeight(1)
-                      .onClick(() => this.patch((d: BrowserSettings) => { d.adBlockBlockPopups = !this.settings.adBlockBlockPopups; }))
-                    Toggle({ type: ToggleType.Switch, isOn: this.settings.adBlockBlockPopups }).selectedColor(this.palette.accent)
-                      .onChange((v: boolean) => {
-                        if (v !== this.settings.adBlockBlockPopups) {
-                          this.patch((d: BrowserSettings) => { d.adBlockBlockPopups = v; });
-                        }
-                      })
-                  }.width('100%').padding({ left: 14, right: 14, top: 12, bottom: 12 }).alignItems(VerticalAlign.Center)
+                  SwitchSettingRow({
+                    palette: this.palette,
+                    icon: $r('app.media.ic_lock'),
+                    title: '拦截广告与无手势弹窗',
+                    sub: '拦截非用户触发的脚本强弹及命中 EasyList $popup 规则的广告新窗口',
+                    isOn: this.settings.adBlockBlockPopups,
+                    onToggle: (v: boolean) => {
+                      this.patch((d: BrowserSettings) => { d.adBlockBlockPopups = v; });
+                    }
+                  })
                 }.width('100%').borderRadius(RADIUS_CARD).backgroundColor(this.palette.cardBg)
                   .border({ width: 0.6, color: this.palette.divider }).clip(true)
-              }.width('100%').transition(fullPageTransition())
+              }.width('100%').transition(inlineRevealTransition())
             }
 
             // 3. Custom Rules (including Interactive Element Picker rules)
-            AdBlockSectionHeader({
+            SectionHeaderRow({
               palette: this.palette,
               title: this.isIncognito ? `无痕临时规则（${this.customRules.length}）` : `自定义规则（${this.customRules.length}）`,
               sub: this.isIncognito
@@ -368,9 +333,9 @@ export struct AdBlockRulesSheet {
             })
             Column({ space: 10 }) {
               Row({ space: 8 }) {
-                TextInput({ text: this.ruleDraft, placeholder: '如 ||ad.example.com^、/pop?*$popup 或 host##.ad' })
-                  .height(40).fontSize(13).fontColor(this.palette.textPrimary).placeholderColor(this.palette.textSecondary)
-                  .backgroundColor(this.palette.pageBg).borderRadius(12).padding({ left: 12, right: 12 }).layoutWeight(1)
+                TextInput({ text: this.ruleDraft, placeholder: '如 ||ad.example.com^ 或 ##.ad' })
+                  .height(40).fontSize(13).placeholderFont({ size: 13 }).fontColor(this.palette.textPrimary).placeholderColor(this.palette.textSecondary)
+                  .backgroundColor(this.palette.pageBg).borderRadius(RADIUS_INPUT).padding({ left: 12, right: 12 }).layoutWeight(1)
                   .onChange((v: string) => { this.ruleDraft = v; })
                   .onSubmit(() => this.submitRule())
                 Button('添加', { type: ButtonType.Capsule, stateEffect: true })
@@ -392,17 +357,26 @@ export struct AdBlockRulesSheet {
               .backgroundColor(this.palette.cardBg).border({ width: 0.6, color: this.palette.divider })
 
             // 4. Filter List Subscriptions (User-supplied EasyList URLs)
-            AdBlockSectionHeader({
-              palette: this.palette,
-              title: `规则订阅（${this.subscriptions.length}）`,
-              sub: `内置基础规则 ${this.summary.builtinRuleCount} 条 · 可自由添加外部 EasyList 规则源`,
-              rightLabel: this.subscriptions.length > 0 ? (this.hasAnyUpdating() ? '更新中...' : '全部更新') : '添加订阅',
-              rightEnabled: this.subscriptions.length === 0 || (this.hasEnabledSubs() && !this.hasAnyUpdating()),
-              onRightTap: () => {
-                if (this.subscriptions.length > 0) { this.onRefreshAllSubscriptions(); }
-                else { this.showAddSubDialog = true; }
-              }
-            })
+            Row({ space: 8 }) {
+              Column() {
+                SectionHeaderRow({
+                  palette: this.palette,
+                  title: `规则订阅（${this.subscriptions.length}）`,
+                  sub: `内置基础规则 ${this.summary.builtinRuleCount} 条 · 可自由添加外部 EasyList 规则源`,
+                  topPad: 0
+                })
+              }.layoutWeight(1)
+              Button(this.subscriptions.length > 0 ? (this.hasAnyUpdating() ? '更新中...' : '全部更新') : '添加订阅', { type: ButtonType.Capsule, stateEffect: true })
+                .height(28).fontSize(12).fontWeight(FontWeight.Medium)
+                .fontColor(this.palette.accent).backgroundColor(this.palette.accentSoftBg)
+                .padding({ left: 11, right: 11 })
+                .enabled(this.subscriptions.length === 0 || (this.hasEnabledSubs() && !this.hasAnyUpdating()))
+                .margin({ bottom: 7 })
+                .onClick(() => {
+                  if (this.subscriptions.length > 0) { this.onRefreshAllSubscriptions(); }
+                  else { this.showAddSubDialog = true; }
+                })
+            }.width('100%').padding({ right: 6, top: 16 }).alignItems(VerticalAlign.Center)
             Column({ space: 0 }) {
               if (this.subscriptions.length === 0) {
                 Row({ space: 12 }) {
@@ -435,7 +409,7 @@ export struct AdBlockRulesSheet {
             // 5. Whitelisted Sites
             if (this.whitelistHosts.length > 0) {
               Column() {
-                AdBlockSectionHeader({
+                SectionHeaderRow({
                   palette: this.palette,
                   title: this.isIncognito ? `无痕临时白名单（${this.whitelistHosts.length}）` : `站点白名单（${this.whitelistHosts.length}）`,
                   sub: this.isIncognito ? '仅本次无痕会话暂停防护，关闭无痕标签后自动清除' : '以下站点将暂停网络与元素净化防护'
@@ -458,7 +432,7 @@ export struct AdBlockRulesSheet {
                   }, (host: string) => host)
                 }.width('100%').borderRadius(RADIUS_CARD).backgroundColor(this.palette.cardBg)
                   .border({ width: 0.6, color: this.palette.divider }).clip(true)
-              }.width('100%').transition(fullPageTransition())
+              }.width('100%').transition(inlineRevealTransition())
             }
 
             Blank().height(28)
@@ -503,6 +477,8 @@ export struct AdBlockRulesSheet {
           }
         })
       }
-    }.width('100%').height('100%').backgroundColor(this.palette.pageBg).transition(fullPageTransition())
+    }.width('100%').height('100%').backgroundColor(this.palette.pageBg)
+      .expandSafeArea([SafeAreaType.SYSTEM], [SafeAreaEdge.TOP, SafeAreaEdge.BOTTOM])
+      .transition(fullPageTransition())
   }
 }

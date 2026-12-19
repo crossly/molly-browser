@@ -1,6 +1,6 @@
 import { BookmarkItem, QuickShortcut } from '../model/BrowserTypes';
 import { createDefaultLayoutMetrics, LayoutMetrics } from '../model/LayoutMetrics';
-import { BrowserPalette, fireHaptic, HAPTIC_TICK, MOTION_MICRO } from '../theme/BrowserTheme';
+import { BrowserPalette, fastMotion, fireHaptic, HAPTIC_TICK, MOTION_MICRO, RADIUS_ICON_BOX, RADIUS_INPUT, RADIUS_SUBCARD } from '../theme/BrowserTheme';
 import { UrlHelper } from '../engine/UrlHelper';
 import { ShortcutService } from '../services/ShortcutService';
 import { BookmarkFolderSummary, BookmarkPortabilityService } from '../services/BookmarkPortabilityService';
@@ -25,7 +25,7 @@ struct BookmarkFolderPickRow {
     Row({ space: 10 }) {
       Stack({ alignContent: Alignment.Center }) {
         Image($r('app.media.ic_folder')).width(19).height(19).fillColor(this.palette.accent)
-      }.width(36).height(36).borderRadius(11).backgroundColor(this.palette.accentSoftBg)
+      }.width(36).height(36).borderRadius(RADIUS_ICON_BOX).backgroundColor(this.palette.accentSoftBg)
 
       Column({ space: 2 }) {
         Text(this.folder.name)
@@ -38,7 +38,7 @@ struct BookmarkFolderPickRow {
 
       Image($r('app.media.ic_chevron_right')).width(18).height(18).fillColor(this.palette.textSecondary)
     }
-    .width('100%').padding({ left: 16, right: 14, top: 10, bottom: 10 }).alignItems(VerticalAlign.Center)
+    .width('100%').padding({ left: 16, right: 16, top: 10, bottom: 10 }).alignItems(VerticalAlign.Center)
     .onClick(() => {
       fireHaptic(HAPTIC_TICK);
       this.onOpenFolder(this.folder.path);
@@ -70,7 +70,7 @@ struct BookmarkPickRow {
 
   build() {
     Row({ space: 10 }) {
-      SiteFavicon({ palette: this.palette, url: this.item.url, title: this.item.title, boxSize: 36, iconSize: 22, radius: 18, solidMonogramBg: true })
+      SiteFavicon({ palette: this.palette, url: this.item.url, title: this.item.title, boxSize: 36, iconSize: 22, radius: RADIUS_ICON_BOX, solidMonogramBg: true })
       Column({ space: 2 }) {
         Text(UrlHelper.displayTitle(this.item.title, this.item.url, this.item.url))
           .fontSize(14.5).fontWeight(FontWeight.Medium).fontColor(this.palette.textPrimary)
@@ -84,8 +84,8 @@ struct BookmarkPickRow {
         .height(30).fontSize(12.5).fontWeight(FontWeight.Medium)
         .fontColor(this.isAdded() ? this.palette.success : this.palette.accent)
         .backgroundColor(this.isAdded() ? this.palette.successSoftBg : this.palette.accentSoftBg)
-        .padding({ left: 13, right: 13 })
-        .animation({ duration: MOTION_MICRO, curve: Curve.FastOutSlowIn })
+        .padding({ left: 13, right: 13 }).flexShrink(0)
+        .animation(fastMotion(MOTION_MICRO))
         .onClick(() => {
           fireHaptic(HAPTIC_TICK);
           this.onToggle(this.item, this.isAdded());
@@ -202,19 +202,21 @@ export struct AddShortcutSheet {
             Text(this.bookmarks.length > 0 ? `从收藏夹选择 (${this.bookmarks.length})` : '从收藏夹选择')
               .fontSize(13).fontWeight(this.mode === 'bookmarks' ? FontWeight.Medium : FontWeight.Normal)
               .fontColor(this.mode === 'bookmarks' ? this.palette.accent : this.palette.textPrimary)
-              .layoutWeight(1).height(34).textAlign(TextAlign.Center).borderRadius(17)
+              .layoutWeight(1).height(34).padding({ left: 6, right: 6 }).textAlign(TextAlign.Center).borderRadius(17)
+              .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
               .backgroundColor(this.mode === 'bookmarks' ? this.palette.accentSoftBg : Color.Transparent)
               .border({ width: this.mode === 'bookmarks' ? 1 : 0, color: this.palette.accent })
-              .animation({ duration: MOTION_MICRO, curve: Curve.FastOutSlowIn })
+              .animation(fastMotion(MOTION_MICRO))
               .onClick(() => { this.mode = 'bookmarks'; })
 
             Text('手动输入')
               .fontSize(13).fontWeight(this.mode === 'manual' ? FontWeight.Medium : FontWeight.Normal)
               .fontColor(this.mode === 'manual' ? this.palette.accent : this.palette.textPrimary)
-              .layoutWeight(1).height(34).textAlign(TextAlign.Center).borderRadius(17)
+              .layoutWeight(1).height(34).padding({ left: 6, right: 6 }).textAlign(TextAlign.Center).borderRadius(17)
+              .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
               .backgroundColor(this.mode === 'manual' ? this.palette.accentSoftBg : Color.Transparent)
               .border({ width: this.mode === 'manual' ? 1 : 0, color: this.palette.accent })
-              .animation({ duration: MOTION_MICRO, curve: Curve.FastOutSlowIn })
+              .animation(fastMotion(MOTION_MICRO))
               .onClick(() => { this.mode = 'manual'; })
           }.width('100%').padding(3).borderRadius(20).backgroundColor(this.palette.omniboxBg)
         }.width('100%').padding({ left: 16, right: 16, top: 10, bottom: 6 })
@@ -241,8 +243,9 @@ export struct AddShortcutSheet {
                       .fontWeight(crumb.isCurrent ? FontWeight.Medium : FontWeight.Normal)
                       .fontColor(crumb.isCurrent ? this.palette.accent : this.palette.textPrimary)
                       .padding({ left: 9, right: 9, top: 4, bottom: 4 })
-                      .borderRadius(12)
+                      .borderRadius(RADIUS_SUBCARD)
                       .backgroundColor(crumb.isCurrent ? this.palette.accentSoftBg : this.palette.chipBg)
+                      .animation(fastMotion(MOTION_MICRO))
                       .onClick(() => {
                         if (!crumb.isCurrent) {
                           fireHaptic(HAPTIC_TICK);
@@ -302,11 +305,11 @@ export struct AddShortcutSheet {
           Column({ space: 12 }) {
             TextInput({ text: this.titleDraft, placeholder: '名称（如：豆瓣）' })
               .height(44).fontSize(14.5).fontColor(this.palette.textPrimary).placeholderColor(this.palette.textSecondary)
-              .backgroundColor(this.palette.omniboxBg).border({ width: 0.6, color: this.palette.divider }).borderRadius(14).padding({ left: 14, right: 14 })
+              .backgroundColor(this.palette.omniboxBg).border({ width: 0.6, color: this.palette.divider }).borderRadius(RADIUS_INPUT).padding({ left: 14, right: 14 })
               .onChange((v: string) => { this.titleDraft = v; })
             TextInput({ text: this.urlDraft, placeholder: '网址（如：https://m.douban.com）' })
               .height(44).fontSize(14.5).fontColor(this.palette.textPrimary).placeholderColor(this.palette.textSecondary)
-              .backgroundColor(this.palette.omniboxBg).border({ width: 0.6, color: this.palette.divider }).borderRadius(14).padding({ left: 14, right: 14 })
+              .backgroundColor(this.palette.omniboxBg).border({ width: 0.6, color: this.palette.divider }).borderRadius(RADIUS_INPUT).padding({ left: 14, right: 14 })
               .enterKeyType(EnterKeyType.Done)
               .onChange((v: string) => { this.urlDraft = v; })
               .onSubmit(() => this.submitManual())

@@ -696,7 +696,7 @@ export struct LightweightMediaPlayer {
             }.width(40).height(40).backgroundColor('#4D000000').onClick(() => this.togglePlayPause())
             if (!this.isBuffering && this.isPlaying && this.durationMs <= 0 && MediaSniffer.isStreamKind(this.mediaItem.kind)) {
               Row({ space: 5 }) {
-                Row().width(6).height(6).borderRadius(3).backgroundColor('#FF4D4F')
+                Row().width(6).height(6).borderRadius(3).backgroundColor(this.palette.danger)
                 Text('流媒体直播').fontSize(12).fontColor('#E6FFFFFF')
               }.padding({ left: 10, right: 10, top: 5, bottom: 5 }).borderRadius(12).backgroundColor('#4D000000')
             }
@@ -808,11 +808,11 @@ export struct LightweightMediaPlayer {
             Row({ space: 8 }) {
               if (!this.isMiniMode) {
                 Button('刷新网页重获').height(34).fontSize(12).fontWeight(FontWeight.Medium)
-                  .fontColor('#FFFFFF').backgroundColor(this.palette.accent).borderRadius(17).padding({ left: 14, right: 14 })
+                  .fontColor(this.palette.onAccent).backgroundColor(this.palette.accent).borderRadius(17).padding({ left: 14, right: 14 })
                   .onClick(() => { fireHaptic(HAPTIC_TICK); this.onRefreshSource(); })
               }
               Button('重试').height(this.isMiniMode ? 28 : 34).fontSize(12).fontWeight(FontWeight.Medium)
-                .fontColor('#FFFFFF').backgroundColor(this.isMiniMode ? this.palette.accent : '#33FFFFFF').borderRadius(17).padding({ left: 14, right: 14 })
+                .fontColor(this.isMiniMode ? this.palette.onAccent : '#FFFFFF').backgroundColor(this.isMiniMode ? this.palette.accent : '#33FFFFFF').borderRadius(17).padding({ left: 14, right: 14 })
                 .onClick(() => this.startPlayback())
               if (!this.isMiniMode) {
                 Button('复制链接').height(34).fontSize(12).fontWeight(FontWeight.Medium)

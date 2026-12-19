@@ -1,10 +1,45 @@
 import { BrowserTab, FabPositionMode, RecentlyClosedTab } from '../model/BrowserTypes';
 import { buildGridColumnsTemplate, createDefaultLayoutMetrics, createDefaultWindowSafeInsets, LayoutMetrics, WindowSafeInsets } from '../model/LayoutMetrics';
-import { BrowserPalette, fireHaptic, fullPageTransition, HAPTIC_TICK, MOTION_EMPHASIS, MOTION_MICRO, MOTION_STANDARD, RADIUS_CARD } from '../theme/BrowserTheme';
+import {
+  BrowserPalette, fastMotion, fireHaptic, fullPageTransition, HAPTIC_TICK, inlineRevealTransition,
+  MOTION_EMPHASIS, MOTION_MICRO, MOTION_STANDARD, PREVIEW_BADGE_BG, PREVIEW_ON_SCRIM_TEXT,
+  PREVIEW_SCRIM_END, PREVIEW_SCRIM_START, RADIUS_CARD
+} from '../theme/BrowserTheme';
 import { UrlHelper } from '../engine/UrlHelper';
 import { GripAwarenessService, GripDetectionSource, GripHand } from '../services/GripAwarenessService';
 import { TabPreviewCache } from '../services/TabPreviewCache';
 import { CircleIconBtn, ConfirmDialog, EmptyStateView, SearchFilterBar, SiteFavicon } from './OverlayPrimitives';
+
+@Component
+struct TabStatusBadge {
+  @Consume('tsPalette') palette: BrowserPalette;
+  @Prop label: string = '';
+  @Prop tone: 'accentSolid' | 'accentSoft' | 'scrim' | 'successSoft' = 'accentSoft';
+  icon?: Resource = undefined;
+
+  private fgColor(): string {
+    if (this.tone === 'accentSolid') { return this.palette.onAccent; }
+    if (this.tone === 'scrim') { return PREVIEW_ON_SCRIM_TEXT; }
+    if (this.tone === 'successSoft') { return this.palette.success; }
+    return this.palette.accent;
+  }
+
+  private bgColor(): string {
+    if (this.tone === 'accentSolid') { return this.palette.accent; }
+    if (this.tone === 'scrim') { return PREVIEW_BADGE_BG; }
+    if (this.tone === 'successSoft') { return this.palette.successSoftBg; }
+    return this.palette.accentSoftBg;
+  }
+
+  build() {
+    Row({ space: 3 }) {
+      if (this.icon !== undefined) {
+        Image(this.icon).width(10).height(10).fillColor(this.fgColor())
+      }
+      Text(this.label).fontSize(9.5).fontWeight(FontWeight.Medium).fontColor(this.fgColor())
+    }.padding({ left: 6, right: 6, top: 2, bottom: 2 }).borderRadius(8).backgroundColor(this.bgColor()).alignItems(VerticalAlign.Center)
+  }
+}
 
 @Component
 struct SwipeableTabCard {
@@ -26,14 +61,6 @@ struct SwipeableTabCard {
   private curPreviewRev(): number { return this.uiRevision >= 0 ? TabPreviewCache.getRevision(this.tab.id) : 0; }
   private curIsActive(): boolean { return this.tab.id === this.activeTabId; }
   private hasLivePreview(): boolean { return this.curPreviewRev() >= 0 && !this.curIsNewTab() && !this.tab.isIncognito && TabPreviewCache.hasPreview(this.tab.id); }
-
-  @Builder private StatusBadge(label: string, fg: string, bg: string) {
-    Text(label).fontSize(9.5).fontWeight(FontWeight.Medium).fontColor(fg).padding({ left: 6, right: 6, top: 2, bottom: 2 }).borderRadius(8).backgroundColor(bg)
-  }
-  @Builder private StatusIconBadge(icon: Resource, label: string, fg: string, bg: string) {
-    Row({ space: 3 }) { Image(icon).width(10).height(10).fillColor(fg); Text(label).fontSize(9.5).fontWeight(FontWeight.Medium).fontColor(fg) }
-      .padding({ left: 6, right: 6, top: 2, bottom: 2 }).borderRadius(8).backgroundColor(bg).alignItems(VerticalAlign.Center)
-  }
 
   build() {
     Column() {
@@ -57,13 +84,13 @@ struct SwipeableTabCard {
         if (this.hasLivePreview()) {
           Image(this.curPreviewRev() >= 0 ? TabPreviewCache.getPreview(this.tab.id)! : TabPreviewCache.getPreview(this.tab.id)!)
             .width('100%').height('100%').objectFit(ImageFit.Cover).interpolation(ImageInterpolation.Medium).backgroundColor(this.palette.pageBg)
-          Column().width('100%').height(52).linearGradient({ direction: GradientDirection.Bottom, colors: [['#00000000', 0.0], ['#99000000', 1.0]] }).hitTestBehavior(HitTestMode.None)
+          Column().width('100%').height(52).linearGradient({ direction: GradientDirection.Bottom, colors: [[PREVIEW_SCRIM_START, 0.0], [PREVIEW_SCRIM_END, 1.0]] }).hitTestBehavior(HitTestMode.None)
           Row({ space: 5 }) {
-            Text(UrlHelper.formatDisplayHost(this.curUrl())).fontSize(10.5).fontWeight(FontWeight.Medium).fontColor('#F1F3F4').maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis }).layoutWeight(1)
-            if (this.curIsActive()) { this.StatusBadge('当前', this.palette.onAccent, this.palette.accent) }
-            if (this.curIsSleeping()) { this.StatusBadge('休眠', '#A8E6CF', '#991E2924') }
-            if (this.curIsDesktop()) { this.StatusBadge('桌面', '#D2E3FC', '#991E2A3A') }
-            if (this.curIsMuted()) { Image($r('app.media.ic_volume_off')).width(13).height(13).fillColor('#F1F3F4') }
+            Text(UrlHelper.formatDisplayHost(this.curUrl())).fontSize(10.5).fontWeight(FontWeight.Medium).fontColor(PREVIEW_ON_SCRIM_TEXT).maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis }).layoutWeight(1)
+            if (this.curIsActive()) { TabStatusBadge({ label: '当前', tone: 'accentSolid' }) }
+            if (this.curIsSleeping()) { TabStatusBadge({ label: '休眠', tone: 'scrim' }) }
+            if (this.curIsDesktop()) { TabStatusBadge({ label: '桌面', tone: 'scrim' }) }
+            if (this.curIsMuted()) { Image($r('app.media.ic_volume_off')).width(13).height(13).fillColor(PREVIEW_ON_SCRIM_TEXT) }
           }.width('100%').padding({ left: 8, right: 8, bottom: 7 }).alignItems(VerticalAlign.Center)
         } else if (this.curIsNewTab()) {
           Column({ space: 8 }) {
@@ -78,7 +105,7 @@ struct SwipeableTabCard {
                 Text('搜索或输入网址').fontSize(10).fontColor(this.palette.textSecondary)
               }.width('80%').height(24).padding({ left: 9, right: 9 }).borderRadius(12).backgroundColor(this.palette.omniboxBg).alignItems(VerticalAlign.Center)
             }
-            if (this.curIsActive()) { this.StatusBadge('当前', this.palette.accent, this.palette.accentSoftBg) }
+            if (this.curIsActive()) { TabStatusBadge({ label: '当前', tone: 'accentSoft' }) }
           }.width('100%').height('100%').justifyContent(FlexAlign.Center).alignItems(HorizontalAlign.Center).padding({ left: 8, right: 8, bottom: 8 }).backgroundColor(this.palette.pageBg)
         } else if (this.tab.isIncognito) {
           Column({ space: 8 }) {
@@ -92,9 +119,9 @@ struct SwipeableTabCard {
             SiteFavicon({ palette: this.palette, url: this.curUrl(), title: this.curTitle(), tabId: this.tab.id, previewRevision: this.curPreviewRev(), boxSize: 48, iconSize: 28, radius: 14 })
             Text(UrlHelper.formatDisplayHost(this.curUrl())).fontSize(11.5).fontColor(this.palette.textSecondary).maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
             Row({ space: 5 }) {
-              if (this.curIsActive()) { this.StatusBadge('当前', this.palette.accent, this.palette.accentSoftBg) }
-              if (this.curIsSleeping()) { this.StatusIconBadge($r('app.media.ic_bolt'), '已休眠', this.palette.success, this.palette.successSoftBg) }
-              if (this.curIsDesktop()) { this.StatusBadge('桌面版', this.palette.accent, this.palette.accentSoftBg) }
+              if (this.curIsActive()) { TabStatusBadge({ label: '当前', tone: 'accentSoft' }) }
+              if (this.curIsSleeping()) { TabStatusBadge({ icon: $r('app.media.ic_bolt'), label: '已休眠', tone: 'successSoft' }) }
+              if (this.curIsDesktop()) { TabStatusBadge({ label: '桌面版', tone: 'accentSoft' }) }
             }
           }.width('100%').height('100%').justifyContent(FlexAlign.Center).alignItems(HorizontalAlign.Center).padding({ left: 10, right: 10, bottom: 10 }).backgroundColor(this.palette.pageBg)
         }
@@ -104,7 +131,7 @@ struct SwipeableTabCard {
     .border({ width: this.curIsActive() ? 2.4 : 0.8, color: this.curIsActive() ? this.palette.accent : this.palette.cardBorder })
     .shadow({ radius: this.curIsActive() ? 14 : 6, color: this.palette.shadowColor, offsetX: 0, offsetY: 3 })
     .translate({ x: this.dragX }).rotate({ angle: Math.max(-8, Math.min(8, this.dragX * 0.04)) }).opacity(Math.max(0.22, 1 - Math.abs(this.dragX) / 185))
-    .animation(this.isSwiping ? { duration: 0 } : { duration: MOTION_STANDARD, curve: Curve.FastOutSlowIn })
+    .animation(this.isSwiping ? { duration: 0 } : fastMotion(MOTION_STANDARD))
     .onClick(() => { if (Math.abs(this.dragX) < 6) { this.onSelect(); } })
     .gesture(
       PanGesture({ direction: PanDirection.Horizontal, distance: 12 })
@@ -158,6 +185,9 @@ export struct TabSwitcherOverlay {
   @State showSearch: boolean = false; @State showRecentlyClosed: boolean = false;
   @State @Watch('syncTabs') searchText: string = '';
 
+  private gridScroller: Scroller = new Scroller();
+  private scrollTimerId: number = -1;
+
   onSelectTab: (tabId: string) => void = () => {}; onCloseTab: (tabId: string) => void = () => {};
   onNewTab: (incognito: boolean) => void = () => {}; onCloseAllInGroup: (incognito: boolean) => void = () => {};
   onSwitchGroup: (incognito: boolean) => void = () => {}; onChangeFabMode: (mode: FabPositionMode) => void = () => {};
@@ -165,7 +195,24 @@ export struct TabSwitcherOverlay {
   onDismiss: () => void = () => {}; onRegisterBack: (handler: (() => boolean) | undefined) => void = () => {};
 
   aboutToAppear(): void { this.syncProvides(); this.syncTabs(); this.onRegisterBack(() => this.handleInternalBack()); }
-  aboutToDisappear(): void { this.onRegisterBack(undefined); }
+  aboutToDisappear(): void {
+    if (this.scrollTimerId !== -1) { clearTimeout(this.scrollTimerId); this.scrollTimerId = -1; }
+    this.onRegisterBack(undefined);
+  }
+  private scrollToActiveTab(smooth: boolean = false): void {
+    if (this.searchText.trim().length > 0 || this.activeTabId.length === 0) { return; }
+    const idx = this.filteredTabs.findIndex((t: BrowserTab) => t.id === this.activeTabId);
+    if (idx < 0) { return; }
+    try { this.gridScroller.scrollToIndex(idx, smooth, ScrollAlign.CENTER); } catch (_e) {}
+  }
+  private scheduleScrollToActive(smooth: boolean = false): void {
+    this.scrollToActiveTab(smooth);
+    if (this.scrollTimerId !== -1) { clearTimeout(this.scrollTimerId); }
+    this.scrollTimerId = setTimeout(() => {
+      this.scrollTimerId = -1;
+      this.scrollToActiveTab(smooth);
+    }, 50);
+  }
   private syncProvides(): void {
     this.tsPalette = this.palette; this.tsUiRevision = this.uiRevision;
     this.tsActiveTabId = this.activeTabId; this.tsCardHeight = this.layout.tabCardHeight;
@@ -221,12 +268,12 @@ export struct TabSwitcherOverlay {
         Text(`${this.normalCount}`).fontSize(12).fontWeight(FontWeight.Bold).fontColor(!this.showingIncognito ? this.palette.accent : this.palette.textSecondary)
         Text('标签').fontSize(13).fontWeight(!this.showingIncognito ? FontWeight.Medium : FontWeight.Normal).fontColor(!this.showingIncognito ? this.palette.accent : this.palette.textSecondary)
       }.height(40).padding({ left: 14, right: 14 }).borderRadius(20).backgroundColor(!this.showingIncognito ? this.palette.accentSoftBg : Color.Transparent)
-        .animation({ duration: MOTION_MICRO, curve: Curve.FastOutSlowIn }).onClick(() => { this.searchText = ''; this.onSwitchGroup(false); })
+        .animation(fastMotion(MOTION_MICRO)).onClick(() => { this.searchText = ''; this.onSwitchGroup(false); this.scheduleScrollToActive(false); })
       Row({ space: 5 }) {
         Image($r('app.media.ic_incognito')).width(15).height(15).fillColor(this.showingIncognito ? this.palette.accent : this.palette.textSecondary)
         Text(`无痕 ${this.incognitoCount}`).fontSize(13).fontWeight(this.showingIncognito ? FontWeight.Medium : FontWeight.Normal).fontColor(this.showingIncognito ? this.palette.accent : this.palette.textSecondary)
       }.height(40).padding({ left: 12, right: 14 }).borderRadius(20).backgroundColor(this.showingIncognito ? this.palette.accentSoftBg : Color.Transparent)
-        .animation({ duration: MOTION_MICRO, curve: Curve.FastOutSlowIn }).onClick(() => { this.searchText = ''; this.onSwitchGroup(true); })
+        .animation(fastMotion(MOTION_MICRO)).onClick(() => { this.searchText = ''; this.onSwitchGroup(true); this.scheduleScrollToActive(false); })
       CircleIconBtn({ icon: $r('app.media.ic_close'), iconColor: this.palette.iconPrimary, btnSize: 40, iconSize: 18, onTap: () => this.onDismiss() })
     }.padding(6).height(52).borderRadius(26).backgroundColor(this.palette.floatingBarBg).backgroundBlurStyle(BlurStyle.Thin)
       .border({ width: 0.8, color: this.palette.floatingBorder }).shadow({ radius: 20, color: this.palette.shadowColor, offsetX: 0, offsetY: 6 })
@@ -238,10 +285,12 @@ export struct TabSwitcherOverlay {
         Row({ space: 8 }) {
           Column({ space: 2 }) {
             Text(this.showingIncognito ? '无痕标签页' : '标签页管理').fontSize(20).fontWeight(FontWeight.Bold).fontColor(this.palette.textPrimary)
+              .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
             Row({ space: 5 }) {
               Image($r('app.media.ic_bolt')).width(12).height(12).fillColor(this.palette.accent)
               Text(this.getGripBadgeText()).fontSize(11).fontColor(this.palette.textSecondary)
-            }.padding({ left: 8, right: 9, top: 3, bottom: 3 }).borderRadius(10).backgroundColor(this.palette.chipBg).onClick(() => this.cycleFabMode())
+                .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis }).flexShrink(1)
+            }.constraintSize({ maxWidth: '100%' }).padding({ left: 8, right: 9, top: 3, bottom: 3 }).borderRadius(10).backgroundColor(this.palette.chipBg).onClick(() => this.cycleFabMode())
           }.alignItems(HorizontalAlign.Start).layoutWeight(1)
 
           if (!this.showingIncognito && this.recentlyClosedTabs.length > 0) {
@@ -262,8 +311,8 @@ export struct TabSwitcherOverlay {
           }
           if (this.activeGroupCount() > 0) {
             Button({ type: ButtonType.Normal, stateEffect: true }) {
-              Row({ space: 4 }) { Image($r('app.media.ic_delete')).width(15).height(15).fillColor(this.palette.textSecondary); Text('清空').fontSize(12).fontColor(this.palette.textSecondary) }.padding({ left: 10, right: 12 })
-            }.height(34).borderRadius(17).backgroundColor(this.palette.chipBg).onClick(() => { this.confirmCloseAll = true; })
+              Row({ space: 4 }) { Image($r('app.media.ic_delete')).width(15).height(15).fillColor(this.palette.danger); Text('清空').fontSize(12).fontWeight(FontWeight.Medium).fontColor(this.palette.danger) }.padding({ left: 10, right: 12 })
+            }.height(34).borderRadius(17).backgroundColor(this.palette.dangerSoftBg).onClick(() => { this.confirmCloseAll = true; })
           }
         }.width('100%').constraintSize({ maxWidth: this.layout.settingsMaxWidth }).padding({ left: Math.max(16, this.windowSafeInsets.safeLeft), right: Math.max(16, this.windowSafeInsets.safeRight), top: 10, bottom: 10 }).alignItems(VerticalAlign.Center)
 
@@ -289,7 +338,7 @@ export struct TabSwitcherOverlay {
               }.scrollable(ScrollDirection.Horizontal).scrollBar(BarState.Off).width('100%')
             }.width('100%').constraintSize({ maxWidth: this.layout.settingsMaxWidth })
           }.width('100%').alignItems(HorizontalAlign.Center).backgroundColor(this.palette.surfaceElevated)
-            .border({ width: { bottom: 0.5 }, color: this.palette.divider }).transition(fullPageTransition())
+            .border({ width: { bottom: 0.5 }, color: this.palette.divider }).transition(inlineRevealTransition())
         }
 
         if (this.activeGroupCount() === 0) {
@@ -299,7 +348,7 @@ export struct TabSwitcherOverlay {
         } else if (this.filteredTabs.length === 0) {
           Column() { EmptyStateView({ palette: this.palette, icon: $r('app.media.ic_search'), title: '未找到匹配的标签页', subtitle: '换个关键词试试' }) }.width('100%').layoutWeight(1).padding({ bottom: 64 })
         } else {
-          Grid() {
+          Grid(this.gridScroller) {
             ForEach(this.filteredTabs, (tab: BrowserTab) => {
               GridItem() {
                 SwipeableTabCard({
@@ -309,6 +358,7 @@ export struct TabSwitcherOverlay {
               }
             }, (tab: BrowserTab) => tab.id)
           }.columnsTemplate(buildGridColumnsTemplate(this.layout.tabGridColumns)).columnsGap(12).rowsGap(12)
+            .onAppear(() => this.scheduleScrollToActive(false))
             .padding({
               left: Math.max(this.layout.horizontalPadding, this.windowSafeInsets.safeLeft),
               right: Math.max(this.layout.horizontalPadding, this.windowSafeInsets.safeRight),
@@ -325,7 +375,7 @@ export struct TabSwitcherOverlay {
         else { this.GroupSegmentDock(); Blank(); this.NewTabFab() }
       }.width('100%').constraintSize({ maxWidth: this.layout.settingsMaxWidth })
         .padding({ left: Math.max(14, this.windowSafeInsets.safeLeft), right: Math.max(14, this.windowSafeInsets.safeRight), bottom: this.windowSafeInsets.isPortraitThreeButton ? 12 : 10 })
-        .alignItems(VerticalAlign.Center).animation({ duration: MOTION_EMPHASIS, curve: Curve.FastOutSlowIn })
+        .alignItems(VerticalAlign.Center).animation(fastMotion(MOTION_EMPHASIS))
 
       if (this.confirmCloseAll) {
         ConfirmDialog({

@@ -32,6 +32,7 @@ export interface LayoutMetrics {
 }
 
 export interface ChromeViewportMetrics {
+  effectiveToolbarPosition: ToolbarPosition;
   effectiveToolbarVisible: boolean;
   fixedToolbarHeight: number;
   floatingBottomPad: number;
@@ -60,6 +61,11 @@ export interface ChromeViewportMetrics {
   toolbarLeftPad: number;
   toolbarRightPad: number;
   toolbarHideTranslateY: number;
+  sideDockEdgeMargin: number;
+  sideDockLeftMargin: number;
+  sideDockRightMargin: number;
+  sideDockExpandedMaxWidth: number;
+  sideDockSafeVerticalInset: number;
 }
 
 interface FormFactorSpec {
@@ -163,9 +169,16 @@ export function createDefaultLayoutMetrics(): LayoutMetrics { return resolveLayo
 // Pure window-geometry immersion rule: wide phones / square covers / landscape phones stay top-immersive;
 // tall candybar phones, folded narrow outer screens, expanded foldables/tablets (with top multi-window handle),
 // and split/floating windows avoid the top status/window bar cleanly.
-export function shouldImmersiveTopForFormFactor(formFactor: ScreenFormFactor, isMultiWindow: boolean): boolean {
-  if (isMultiWindow) { return false; }
-  return formFactor === 'wide_phone' || formFactor === 'cover_square' || formFactor === 'phone_landscape';
+export function isSideFloatingSupported(formFactor: ScreenFormFactor): boolean {
+  return formFactor === 'wide_phone' || formFactor === 'fold_expanded' || formFactor === 'fold_half' || formFactor === 'tablet_wide';
+}
+
+// Unified Safari-style status-bar color fusion rule (1A):
+// Web content never invades the system status bar during normal browsing (ensuring top web controls are always
+// 100% clickable across compact, wide, foldable, and tablet screens); instead the status bar background seamlessly
+// fuses with the active page's live top color while only fullscreen video expands into the status bar.
+export function shouldImmersiveTopForFormFactor(_formFactor: ScreenFormFactor, _isMultiWindow: boolean): boolean {
+  return false;
 }
 
 export function resolveChromeViewportMetrics(
@@ -176,25 +189,28 @@ export function resolveChromeViewportMetrics(
   isToolbarVisible: boolean,
   activeIsNewTab: boolean,
   isFullScreenVideo: boolean,
-  showFindBar: boolean
+  showFindBar: boolean,
+  sideFloatingToolbar: boolean = false
 ): ChromeViewportMetrics {
+  const effectiveToolbarPosition: ToolbarPosition =
+    ((sideFloatingToolbar || toolbarPosition === ToolbarPosition.SIDE_FLOATING) && isSideFloatingSupported(layout.formFactor))
+      ? ToolbarPosition.SIDE_FLOATING
+      : (toolbarPosition === ToolbarPosition.SIDE_FLOATING ? ToolbarPosition.BOTTOM : toolbarPosition);
+  const isSideDock = effectiveToolbarPosition === ToolbarPosition.SIDE_FLOATING;
   const effectiveToolbarVisible = !isFullScreenVideo && !showFindBar && (isToolbarVisible || activeIsNewTab || !autoHideToolbar);
   const fixedToolbarHeight = Math.max(46, layout.toolbarHeight - 4);
   const floatingCapHeight = layout.toolbarHeight + 2;
   const floatingBottomPad = insets.navMode === 'gesture' ? 4 : 8;
-  const toolbarExpandBottom = toolbarPosition === ToolbarPosition.BOTTOM_FIXED && !insets.isPortraitThreeButton;
+  const toolbarExpandBottom = effectiveToolbarPosition === ToolbarPosition.BOTTOM_FIXED && !insets.isPortraitThreeButton;
 
-  const topBarOccupying = toolbarPosition === ToolbarPosition.TOP && (effectiveToolbarVisible || showFindBar);
-  const shouldExpandWebTop = isFullScreenVideo
-    ? true
-    : (topBarOccupying ? false : shouldImmersiveTopForFormFactor(layout.formFactor, insets.isMultiWindow));
+  const shouldExpandWebTop = isFullScreenVideo;
 
   let shouldExpandWebBottom = false;
   if (isFullScreenVideo) {
     shouldExpandWebBottom = true;
   } else if (insets.isPortraitThreeButton) {
     shouldExpandWebBottom = false;
-  } else if (toolbarPosition === ToolbarPosition.BOTTOM_FIXED) {
+  } else if (effectiveToolbarPosition === ToolbarPosition.BOTTOM_FIXED) {
     shouldExpandWebBottom = !effectiveToolbarVisible;
   } else {
     shouldExpandWebBottom = true;
@@ -205,42 +221,52 @@ export function resolveChromeViewportMetrics(
   if (shouldExpandWebBottom) { webSafeAreaEdges.push(SafeAreaEdge.BOTTOM); }
 
   const findBarClearance = 58;
-  const webPadTop = (!isFullScreenVideo && toolbarPosition === ToolbarPosition.TOP)
+  const webPadTop = (!isFullScreenVideo && effectiveToolbarPosition === ToolbarPosition.TOP)
     ? (showFindBar ? findBarClearance : (effectiveToolbarVisible ? layout.toolbarHeight : 0))
     : 0;
 
-  const webPadBottom = (!isFullScreenVideo && !activeIsNewTab && toolbarPosition === ToolbarPosition.BOTTOM_FIXED)
+  const webPadBottom = (!isFullScreenVideo && !activeIsNewTab && effectiveToolbarPosition === ToolbarPosition.BOTTOM_FIXED)
     ? (showFindBar ? findBarClearance : (effectiveToolbarVisible ? fixedToolbarHeight : 0))
     : 0;
 
-  const chromeTopBelowSafe = isFullScreenVideo ? 0 : (toolbarPosition === ToolbarPosition.TOP
+  const chromeTopBelowSafe = isFullScreenVideo ? 0 : (effectiveToolbarPosition === ToolbarPosition.TOP
     ? (showFindBar ? findBarClearance : (effectiveToolbarVisible ? layout.toolbarHeight : 0))
     : 0);
 
   let chromeBottomAboveSafe = 0;
-  if (!isFullScreenVideo && isBottomToolbar(toolbarPosition)) {
+  if (!isFullScreenVideo && isBottomToolbar(effectiveToolbarPosition)) {
     if (showFindBar) {
       chromeBottomAboveSafe = findBarClearance;
     } else if (effectiveToolbarVisible) {
-      chromeBottomAboveSafe = toolbarPosition === ToolbarPosition.BOTTOM_FIXED
+      chromeBottomAboveSafe = effectiveToolbarPosition === ToolbarPosition.BOTTOM_FIXED
         ? fixedToolbarHeight
         : (floatingCapHeight + floatingBottomPad);
     }
+  } else if (!isFullScreenVideo && isSideDock && showFindBar) {
+    chromeBottomAboveSafe = findBarClearance;
   }
 
   let toolbarHideTranslateY = 0;
-  if (toolbarPosition === ToolbarPosition.TOP) {
+  if (effectiveToolbarPosition === ToolbarPosition.TOP) {
     toolbarHideTranslateY = -(insets.safeTop + layout.toolbarHeight + 8);
-  } else if (toolbarPosition === ToolbarPosition.BOTTOM_FIXED) {
+  } else if (effectiveToolbarPosition === ToolbarPosition.BOTTOM_FIXED) {
     toolbarHideTranslateY = fixedToolbarHeight + insets.safeBottom + 12;
+  } else if (isSideDock) {
+    toolbarHideTranslateY = 0;
   } else {
     toolbarHideTranslateY = floatingCapHeight + insets.safeBottom + 16;
   }
 
   const sheetExpandBottom = !insets.isPortraitThreeButton;
   const listTailPad = 20;
+  const sideDockEdgeMargin = 14;
+  const sideDockLeftMargin = sideDockEdgeMargin + insets.safeLeft;
+  const sideDockRightMargin = sideDockEdgeMargin + insets.safeRight;
+  const sideDockExpandedMaxWidth = Math.min(layout.floatingBarMaxWidth, Math.max(300, layout.widthVp - sideDockLeftMargin - sideDockRightMargin));
+  const sideDockSafeVerticalInset = insets.safeTop + insets.safeBottom;
 
   return {
+    effectiveToolbarPosition,
     effectiveToolbarVisible,
     fixedToolbarHeight,
     floatingBottomPad,
@@ -252,8 +278,8 @@ export function resolveChromeViewportMetrics(
     webPadBottom,
     chromeTopBelowSafe,
     chromeBottomAboveSafe,
-    menuTopMargin: toolbarPosition === ToolbarPosition.TOP ? chromeTopBelowSafe + 8 : 0,
-    menuBottomMargin: isBottomToolbar(toolbarPosition) ? chromeBottomAboveSafe + 10 : 0,
+    menuTopMargin: effectiveToolbarPosition === ToolbarPosition.TOP ? chromeTopBelowSafe + 8 : 0,
+    menuBottomMargin: isBottomToolbar(effectiveToolbarPosition) ? chromeBottomAboveSafe + 10 : (isSideDock ? 16 : 0),
     menuStartPad: Math.max(10, insets.safeLeft + 6),
     menuEndPad: Math.max(10, insets.safeRight + 6),
     pullRefreshTopOffset: chromeTopBelowSafe + 10,
@@ -266,9 +292,14 @@ export function resolveChromeViewportMetrics(
     scrollListBottomPad: listTailPad,
     tabDockBottomPad: insets.isPortraitThreeButton ? 12 : 10,
     tabGridBottomPad: 84,
-    toolbarLeftPad: Math.max(toolbarPosition === ToolbarPosition.BOTTOM ? 10 : 8, insets.safeLeft),
-    toolbarRightPad: Math.max(toolbarPosition === ToolbarPosition.BOTTOM ? 10 : 8, insets.safeRight),
-    toolbarHideTranslateY
+    toolbarLeftPad: Math.max(effectiveToolbarPosition === ToolbarPosition.BOTTOM ? 10 : 8, insets.safeLeft),
+    toolbarRightPad: Math.max(effectiveToolbarPosition === ToolbarPosition.BOTTOM ? 10 : 8, insets.safeRight),
+    toolbarHideTranslateY,
+    sideDockEdgeMargin,
+    sideDockLeftMargin,
+    sideDockRightMargin,
+    sideDockExpandedMaxWidth,
+    sideDockSafeVerticalInset
   };
 }
 

@@ -1,6 +1,7 @@
 import { webview } from '@kit.ArkWeb';
 import { BrowserTab, RenderModeSetting } from '../model/BrowserTypes';
 import { UserAgentManager } from './UserAgentManager';
+import { PerformanceMonitor } from './PerformanceMonitor';
 
 export class KernelOptimizer {
   private static initialized: boolean = false;
@@ -82,6 +83,7 @@ export class KernelOptimizer {
       const c = live[i]; if (c.id === activeTabId) { continue; }
       if (c.isControllerAttached) { KernelOptimizer.runSafe(() => { c.controller.onInactive(); c.controller.stopAllMedia(); }); }
       c.isSleeping = true; c.isControllerAttached = false; c.isWebActive = null; c.isLoading = false;
+      PerformanceMonitor.clearTabTiming(c.id);
       c.controller = new webview.WebviewController(); hibernated++; remaining--;
     }
     return hibernated;

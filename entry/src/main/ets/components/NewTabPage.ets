@@ -1,6 +1,6 @@
 import { DEFAULT_SHORTCUTS, getSearchEngineOption, isBottomToolbar, QuickShortcut, SearchEngineId, ToolbarPosition } from '../model/BrowserTypes';
 import { buildGridColumnsTemplate, createDefaultLayoutMetrics, LayoutMetrics } from '../model/LayoutMetrics';
-import { BrowserPalette, fireHaptic, HAPTIC_LONG_PRESS, MOTION_MICRO } from '../theme/BrowserTheme';
+import { BrowserPalette, fastMotion, fireHaptic, HAPTIC_LONG_PRESS, MOTION_MICRO } from '../theme/BrowserTheme';
 import { SiteFavicon } from './OverlayPrimitives';
 
 @Component
@@ -37,7 +37,8 @@ struct ShortcutGridTile {
           Image($r('app.media.ic_close')).width(12).height(12).fillColor(this.palette.onDanger)
         }
         .width(24).height(24).backgroundColor(this.palette.danger).margin({ top: 0, right: 4 })
-        .transition(TransitionEffect.OPACITY.animation({ duration: MOTION_MICRO, curve: Curve.FastOutSlowIn }))
+        .responseRegion({ x: -4, y: -4, width: 32, height: 32 })
+        .transition(TransitionEffect.OPACITY.animation(fastMotion(MOTION_MICRO)))
         .onClick(() => this.onRemove())
       }
     }
@@ -98,6 +99,9 @@ export struct NewTabPage {
   }
 
   private getToolbarHintText(): string {
+    if (this.toolbarPosition === ToolbarPosition.SIDE_FLOATING) {
+      return '侧边悬浮胶囊 · 全屏沉浸阅读 · 点此切回常规栏';
+    }
     if (this.toolbarPosition === ToolbarPosition.BOTTOM) {
       return '底部悬浮工具栏 · 左右滑切标签 · 点此切底部固定';
     }
@@ -164,7 +168,7 @@ export struct NewTabPage {
           .onClick(() => { this.isEditingShortcuts = false; })
         }
         .width('100%').padding({ left: 4, right: 4 }).alignItems(VerticalAlign.Center)
-        .transition(TransitionEffect.OPACITY.animation({ duration: MOTION_MICRO, curve: Curve.FastOutSlowIn }))
+        .transition(TransitionEffect.OPACITY.animation(fastMotion(MOTION_MICRO)))
       }
 
       Grid() {
@@ -194,7 +198,9 @@ export struct NewTabPage {
 
       Column({ space: 10 }) {
         Row({ space: 8 }) {
-          Image(isBottomToolbar(this.toolbarPosition) ? $r('app.media.ic_dock_bottom') : $r('app.media.ic_dock_top'))
+          Image(this.toolbarPosition === ToolbarPosition.SIDE_FLOATING
+            ? $r('app.media.ic_desktop')
+            : (isBottomToolbar(this.toolbarPosition) ? $r('app.media.ic_dock_bottom') : $r('app.media.ic_dock_top')))
             .width(16).height(16).fillColor(this.palette.accent)
           Text(this.getToolbarHintText())
             .fontSize(12).fontColor(this.palette.textSecondary).maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
@@ -205,7 +211,8 @@ export struct NewTabPage {
           Image($r('app.media.ic_shield')).width(15).height(15).fillColor(this.palette.success)
           Text(`内核优化运行中 · 已防护 ${this.totalBlockedRequests} 次追踪 · 约省 ${this.estimatedMemorySavedMb.toFixed(1)} MB`)
             .fontSize(11).fontColor(this.palette.textSecondary)
-        }.padding({ left: 12, right: 12, top: 6, bottom: 6 }).borderRadius(14).backgroundColor(this.palette.cardBg)
+            .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis }).flexShrink(1)
+        }.constraintSize({ maxWidth: '100%' }).padding({ left: 12, right: 12, top: 6, bottom: 6 }).borderRadius(14).backgroundColor(this.palette.cardBg)
           .border({ width: 0.5, color: this.palette.divider }).onClick(() => this.onOpenPerformanceCenter())
       }.alignItems(HorizontalAlign.Center)
     }.width('100%').alignItems(HorizontalAlign.Center)

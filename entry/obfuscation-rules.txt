@@ -1,3 +1,8 @@
 -enable-toplevel-obfuscation
 -enable-filename-obfuscation
 -enable-export-obfuscation
+-compact
+-remove-log
+-remove-comments
+-keep-property-name
+report

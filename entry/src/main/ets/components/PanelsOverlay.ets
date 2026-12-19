@@ -1,6 +1,6 @@
 import { BookmarkItem, BrowserSettings, createDefaultSettings, HistoryItem, OfflinePageItem } from '../model/BrowserTypes';
 import { createDefaultLayoutMetrics, createDefaultWindowSafeInsets, LayoutMetrics, WindowSafeInsets } from '../model/LayoutMetrics';
-import { BrowserPalette, fireHaptic, formatShortDateTime, fullPageTransition, getTodayStartMs, HAPTIC_TICK, MOTION_MICRO } from '../theme/BrowserTheme';
+import { BrowserPalette, fastMotion, fireHaptic, formatShortDateTime, fullPageTransition, getTodayStartMs, HAPTIC_TICK, MOTION_MICRO, RADIUS_ICON_BOX } from '../theme/BrowserTheme';
 import { UrlHelper } from '../engine/UrlHelper';
 import { SettingsPanel } from './SettingsPanel';
 import { GripDetectionSource, GripHand } from '../services/GripAwarenessService';
@@ -32,10 +32,10 @@ struct BookmarkFolderRow {
   }
 
   build() {
-    Row({ space: 12 }) {
+    Row({ space: 10 }) {
       Stack({ alignContent: Alignment.Center }) {
         Image($r('app.media.ic_folder')).width(20).height(20).fillColor(this.palette.accent)
-      }.width(36).height(36).borderRadius(11).backgroundColor(this.palette.accentSoftBg)
+      }.width(36).height(36).borderRadius(RADIUS_ICON_BOX).backgroundColor(this.palette.accentSoftBg)
 
       Column({ space: 2 }) {
         Text(this.folder.name)
@@ -76,9 +76,9 @@ struct BookmarkRow {
 
   build() {
     Row({ space: 10 }) {
-      SiteFavicon({ palette: this.palette, url: this.item.url, title: this.item.title, boxSize: 36, iconSize: 22, radius: 18, solidMonogramBg: true })
+      SiteFavicon({ palette: this.palette, url: this.item.url, title: this.item.title, boxSize: 36, iconSize: 22, radius: RADIUS_ICON_BOX, solidMonogramBg: true })
       Column({ space: 2 }) {
-        Text(UrlHelper.displayTitle(this.item.title, this.item.url, this.item.url)).fontSize(15).fontColor(this.palette.textPrimary).maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
+        Text(UrlHelper.displayTitle(this.item.title, this.item.url, this.item.url)).fontSize(15).fontWeight(FontWeight.Medium).fontColor(this.palette.textPrimary).maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
         Text(this.subtitleText()).fontSize(12).fontColor(this.palette.textSecondary).maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
       }.alignItems(HorizontalAlign.Start).layoutWeight(1)
       Button('编辑').height(32).fontSize(12).fontWeight(FontWeight.Medium).fontColor(this.palette.accent).backgroundColor(this.palette.accentSoftBg).borderRadius(16).padding({ left: 12, right: 12 }).onClick(() => this.onEdit(this.item))
@@ -93,10 +93,10 @@ struct HistoryRow {
   onOpen: (url: string) => void = () => {}; onOpenNewTab: (url: string) => void = () => {};
   onCopy: (url: string) => void = () => {}; onDelete: (id: string) => void = () => {};
   build() {
-    Row({ space: 8 }) {
-      SiteFavicon({ palette: this.palette, url: this.item.url, title: this.item.title, boxSize: 36, iconSize: 22, radius: 11, solidMonogramBg: true })
+    Row({ space: 10 }) {
+      SiteFavicon({ palette: this.palette, url: this.item.url, title: this.item.title, boxSize: 36, iconSize: 22, radius: RADIUS_ICON_BOX, solidMonogramBg: true })
       Column({ space: 2 }) {
-        Text(UrlHelper.displayTitle(this.item.title, this.item.url, this.item.url)).fontSize(14.5).fontWeight(FontWeight.Medium).fontColor(this.palette.textPrimary).maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
+        Text(UrlHelper.displayTitle(this.item.title, this.item.url, this.item.url)).fontSize(15).fontWeight(FontWeight.Medium).fontColor(this.palette.textPrimary).maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
         Text(`${formatShortDateTime(this.item.visitedAt, this.timeOnly)} · ${UrlHelper.formatDisplayHost(this.item.url) || this.item.url}`).fontSize(11.5).fontColor(this.palette.textSecondary).maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
       }.alignItems(HorizontalAlign.Start).layoutWeight(1)
       CircleIconBtn({ icon: $r('app.media.ic_add'), iconColor: this.palette.accent, btnBg: this.palette.accentSoftBg, btnSize: 34, iconSize: 16, onTap: () => this.onOpenNewTab(this.item.url) })
@@ -111,10 +111,10 @@ struct OfflineRow {
   @Consume('panelPalette') palette: BrowserPalette; @Prop item: OfflinePageItem;
   onOpen: (item: OfflinePageItem) => void = () => {}; onDelete: (item: OfflinePageItem) => void = () => {};
   build() {
-    Row({ space: 12 }) {
-      SiteFavicon({ palette: this.palette, url: this.item.url, title: this.item.title, boxSize: 36, iconSize: 22, radius: 11 })
+    Row({ space: 10 }) {
+      SiteFavicon({ palette: this.palette, url: this.item.url, title: this.item.title, boxSize: 36, iconSize: 22, radius: RADIUS_ICON_BOX, solidMonogramBg: true })
       Column({ space: 2 }) {
-        Text(UrlHelper.displayTitle(this.item.title, this.item.url, this.item.url)).fontSize(15).fontColor(this.palette.textPrimary).maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
+        Text(UrlHelper.displayTitle(this.item.title, this.item.url, this.item.url)).fontSize(15).fontWeight(FontWeight.Medium).fontColor(this.palette.textPrimary).maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
         Text(`离线归档 · ${UrlHelper.formatDisplayHost(this.item.url) || this.item.url}`).fontSize(12).fontColor(this.palette.textSecondary).maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
       }.alignItems(HorizontalAlign.Start).layoutWeight(1)
       CircleIconBtn({ icon: $r('app.media.ic_delete'), iconColor: this.palette.textSecondary, btnSize: 36, iconSize: 16, onTap: () => this.onDelete(this.item) })
@@ -133,6 +133,7 @@ export struct PanelsOverlay {
   @Prop gripSource: GripDetectionSource = 'default'; @Prop layout: LayoutMetrics = createDefaultLayoutMetrics();
   @Prop bookmarkPortingMode: '' | 'import' | 'export' = '';
   @Prop adBlockRuleCount: number = 0;
+  @Prop sitePermissionOverrideCount: number = 0;
 
   @Provide('panelPalette') panelPalette: BrowserPalette = this.palette;
 
@@ -161,6 +162,7 @@ export struct PanelsOverlay {
   onDeleteOfflinePage: (id: string) => void = () => {}; onClearCacheAndCookies: () => void = () => {};
   onCopyUserAgent: (ua: string) => void = () => {}; onOpenPerformanceCenter: () => void = () => {};
   onOpenAdBlockRules: () => void = () => {};
+  onOpenSiteSettings: () => void = () => {};
   onOpenPrivacyPolicy: () => void = () => {}; onUpdateSettings: (next: BrowserSettings) => void = () => {};
 
   aboutToAppear(): void { this.syncPalette(); this.rebuildLists(); this.onRegisterBack(() => this.handleInternalBack()); }
@@ -330,7 +332,7 @@ export struct PanelsOverlay {
 
         if (this.panelType === ActivePanelType.BOOKMARKS) {
           Column() {
-            SearchFilterBar({ palette: this.palette, value: this.searchQuery, placeholder: '搜索书签（标题、网址或文件夹）...', maxWidth: this.layout.settingsMaxWidth, onChange: (v: string) => { this.searchQuery = v; } })
+            SearchFilterBar({ palette: this.palette, value: this.searchQuery, placeholder: '搜索书签、网址或文件夹', maxWidth: this.layout.settingsMaxWidth, onChange: (v: string) => { this.searchQuery = v; } })
 
             if (this.bookmarkBreadcrumbs.length > 0) {
               Scroll() {
@@ -347,7 +349,7 @@ export struct PanelsOverlay {
                         .padding({ left: 10, right: 10, top: 5, bottom: 5 })
                         .borderRadius(14)
                         .backgroundColor(crumb.isCurrent ? this.palette.accentSoftBg : this.palette.chipBg)
-                        .animation({ duration: MOTION_MICRO, curve: Curve.FastOutSlowIn })
+                        .animation(fastMotion(MOTION_MICRO))
                         .onClick(() => {
                           if (!crumb.isCurrent) {
                             fireHaptic(HAPTIC_TICK);
@@ -407,7 +409,7 @@ export struct PanelsOverlay {
               }.cachedCount(6).layoutWeight(1).width('100%').constraintSize({ maxWidth: this.layout.settingsMaxWidth })
                 .padding({ left: this.windowSafeInsets.safeLeft, right: this.windowSafeInsets.safeRight }).contentEndOffset(20)
                 .expandSafeArea([SafeAreaType.SYSTEM], this.windowSafeInsets.isPortraitThreeButton ? [] : [SafeAreaEdge.BOTTOM])
-                .divider({ strokeWidth: 0.5, color: this.palette.divider, startMargin: 64, endMargin: 16 })
+                .divider({ strokeWidth: 0.5, color: this.palette.divider, startMargin: 62, endMargin: 16 })
             }
           }.layoutWeight(1).width('100%').alignItems(HorizontalAlign.Center)
         } else if (this.panelType === ActivePanelType.OFFLINE) {
@@ -428,7 +430,7 @@ export struct PanelsOverlay {
               }.cachedCount(6).layoutWeight(1).width('100%').constraintSize({ maxWidth: this.layout.settingsMaxWidth })
                 .padding({ left: this.windowSafeInsets.safeLeft, right: this.windowSafeInsets.safeRight }).contentEndOffset(20)
                 .expandSafeArea([SafeAreaType.SYSTEM], this.windowSafeInsets.isPortraitThreeButton ? [] : [SafeAreaEdge.BOTTOM])
-                .divider({ strokeWidth: 0.5, color: this.palette.divider, startMargin: 64, endMargin: 16 })
+                .divider({ strokeWidth: 0.5, color: this.palette.divider, startMargin: 62, endMargin: 16 })
             }
           }.layoutWeight(1).width('100%').alignItems(HorizontalAlign.Center)
         } else if (this.panelType === ActivePanelType.HISTORY) {
@@ -455,7 +457,7 @@ export struct PanelsOverlay {
               }.cachedCount(6).layoutWeight(1).width('100%').constraintSize({ maxWidth: this.layout.settingsMaxWidth })
                 .padding({ left: this.windowSafeInsets.safeLeft, right: this.windowSafeInsets.safeRight }).contentEndOffset(20)
                 .expandSafeArea([SafeAreaType.SYSTEM], this.windowSafeInsets.isPortraitThreeButton ? [] : [SafeAreaEdge.BOTTOM])
-                .sticky(StickyStyle.Header).divider({ strokeWidth: 0.5, color: this.palette.divider, startMargin: 60, endMargin: 16 })
+                .sticky(StickyStyle.Header).divider({ strokeWidth: 0.5, color: this.palette.divider, startMargin: 62, endMargin: 16 })
             }
           }.layoutWeight(1).width('100%').alignItems(HorizontalAlign.Center)
         } else if (this.panelType === ActivePanelType.SETTINGS) {
@@ -463,9 +465,11 @@ export struct PanelsOverlay {
             palette: this.palette, settings: this.settings,
             detectedHand: this.detectedHand, gripSource: this.gripSource, layout: this.layout,
             adBlockRuleCount: this.adBlockRuleCount,
+            sitePermissionOverrideCount: this.sitePermissionOverrideCount,
             onUpdateSettings: (next: BrowserSettings) => this.onUpdateSettings(next),
             onOpenPerformanceCenter: () => { this.onDismiss(); this.onOpenPerformanceCenter(); },
             onOpenAdBlockRules: () => { this.onOpenAdBlockRules(); },
+            onOpenSiteSettings: () => { this.onOpenSiteSettings(); },
             onOpenPrivacyPolicy: () => { this.onOpenPrivacyPolicy(); },
             onCopyUserAgent: (ua: string) => this.onCopyUserAgent(ua),
             onRequestClearCache: () => { this.confirmAction = 'clear_cache'; }

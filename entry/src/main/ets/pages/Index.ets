@@ -5,7 +5,7 @@ import { common } from '@kit.AbilityKit';
 import { picker } from '@kit.CoreFileKit';
 import {
   AdBlockSubscription, BookmarkItem, BrowserSettings, BrowserTab, cloneSettings, createDefaultSettings, DEFAULT_SHORTCUTS,
-  FabPositionMode, getSearchEngineOption, HistoryItem, OfflinePageItem, PersistedTabSnapshot, QuickShortcut,
+  FabPositionMode, getSearchEngineOption, HistoryItem, OfflinePageItem, OmniboxRecentEntry, PersistedTabSnapshot, QuickShortcut,
   RecentlyClosedTab, ToolbarPosition
 } from '../model/BrowserTypes';
 import {
@@ -13,20 +13,24 @@ import {
   LayoutMetrics, layoutMetricsEqual, resolveChromeViewportMetrics, resolveLayoutMetrics, WindowSafeInsets
 } from '../model/LayoutMetrics';
 import {
-  applySystemBarStyle, BrowserPalette, fireHaptic, fullPageTransition, getTodayStartMs,
-  HAPTIC_LONG_PRESS, HAPTIC_THRESHOLD, HAPTIC_TICK, MOTION_MICRO, MOTION_SHEET, MOTION_STANDARD,
+  applySystemBarStyle, BrowserPalette, fastMotion, fireHaptic, fullPageTransition, getTodayStartMs,
+  HAPTIC_LONG_PRESS, HAPTIC_THRESHOLD, HAPTIC_TICK, inlineRevealTransition, MOTION_MICRO, MOTION_SHEET, MOTION_STANDARD,
   resolvePalette, snackbarTransition
 } from '../theme/BrowserTheme';
 import { KernelOptimizer } from '../engine/KernelOptimizer';
 import { UserAgentManager } from '../engine/UserAgentManager';
 import { UrlHelper } from '../engine/UrlHelper';
-import { AdBlockBridgeProxy, AdBlocker, AdBlockSummary } from '../engine/AdBlocker';
+import { AdBlockBridgeProxy, AdBlocker, AdBlockSummary, NavBlockReason } from '../engine/AdBlocker';
 import { AdBlockRuleEngine, MOLLY_ADBLOCK_BRIDGE_NAME } from '../engine/AdBlockRuleEngine';
 import { ResourceAccelerator } from '../engine/ResourceAccelerator';
 import { DEFAULT_READER_FONT_PX, READER_EXIT_SIGNAL, ReaderModeEngine } from '../engine/ReaderModeEngine';
 import { GestureController } from '../engine/GestureController';
 import { PerformanceMonitor, PerformanceSnapshot } from '../engine/PerformanceMonitor';
 import { MediaBridgeProxy, MediaSniffer, MOLLY_MEDIA_BRIDGE_NAME, SniffedMediaItem } from '../engine/MediaSniffer';
+import {
+  BlockedPopupRecord, SitePermissionDecision, SitePermissionEntry, SitePermissionManager, SitePermissionType
+} from '../engine/SitePermissionManager';
+import { SystemPermissionService } from '../services/SystemPermissionService';
 import { StorageService } from '../services/StorageService';
 import { ShortcutService } from '../services/ShortcutService';
 import { ShareService } from '../services/ShareService';
@@ -51,8 +55,12 @@ import { AddShortcutSheet } from '../components/AddShortcutSheet';
 import { MediaSniffSheet } from '../components/MediaSniffSheet';
 import { LightweightMediaPlayer } from '../components/LightweightMediaPlayer';
 import { AdBlockRulesSheet } from '../components/AdBlockRulesSheet';
+import { BlockedPopupsSheet, SiteSettingsOverlay } from '../components/SiteSettingsOverlay';
 import { PullToRefreshIndicator } from '../components/PullToRefreshIndicator';
+import { MOLLY_PTR_BRIDGE_NAME, PullRefreshGuard } from '../engine/PullRefreshGuard';
+import { MOLLY_THEME_COLOR_BRIDGE, StatusBarColorEngine } from '../engine/StatusBarColorEngine';
 import { PrivacyDialog } from '../components/PrivacyDialog';
+import { EmptyStateView } from '../components/OverlayPrimitives';
 import {
   TabHistoryEntry, TabHistorySheet, TabQuickActionSheet, WebContextMenuData, WebContextMenuSheet,
   WebJsDialogData, WebJsDialogOverlay, WebPermissionDialogData, WebPermissionOverlay
@@ -60,7 +68,23 @@ import {
 
 interface UndoPayload { message: string; actionLabel: string; restore: () => void; isDestructive: boolean; }
 interface NamedUrlItem { id: string; title: string; url: string; }
-const DEEP_PULL_THRESHOLD_VP = 108;
+interface PendingWebPermission {
+  kind: 'resource' | 'geolocation' | 'screen_capture';
+  tabId: string;
+  isIncognito: boolean;
+  origin: string;
+  types: SitePermissionType[];
+  rawResources: string[];
+  permReq?: PermissionRequest;
+  geoHandler?: JsGeolocation;
+  geoOrigin?: string;
+  screenHandler?: ScreenCaptureHandler;
+}
+interface PtrBridgeProxy { report: (payload: string) => void; }
+interface ThemeColorBridgeProxy { report: (payload: string) => void; }
+const DEEP_PULL_DEADZONE_VP = 28;
+const DEEP_PULL_THRESHOLD_VP = 152;
+const DEEP_PULL_MAX_VP = 260;
 
 @Component
 struct PassThroughLayer {
@@ -95,14 +119,25 @@ struct Index {
   @State activeIsIncognito: boolean = false; @State activeIsLoading: boolean = false; @State activeProgress: number = 0;
   @State activeCanGoBack: boolean = false; @State activeCanGoForward: boolean = false; @State activeIsDesktopMode: boolean = false;
   @State activeIsReaderMode: boolean = false; @State activeIsMuted: boolean = false; @State activeBlockedCount: number = 0;
+  @State activeBlockedPopupCount: number = 0;
+  @State activeBlockedPopups: BlockedPopupRecord[] = [];
+  @State activeSitePermissions: SitePermissionEntry[] = [];
+  @State activeSiteOverrideCount: number = 0;
+  @State activeSitePopupDecision: SitePermissionDecision | null = null;
+  @State sitePermissionRevision: number = 0;
+  @State totalSitePermissionOverrides: number = 0;
+  @State @Watch('syncSystemStatusBar') showSiteSettingsOverlay: boolean = false;
+  @State siteSettingsInitialOrigin: string = '';
+  @State siteSettingsInitialPerm: SitePermissionType | '' = '';
+  @State showBlockedPopupsSheet: boolean = false;
   @State activeSiteLocked: boolean = false; @State activeLockedSiteName: string = '';
   @State activeLoadError: string = ''; @State activeGroupTabCount: number = 1; @State sleepingTabCount: number = 0;
 
-  @State @Watch('syncViewport') isToolbarVisible: boolean = true; @State showOmnibox: boolean = false; @State showTabSwitcher: boolean = false;
+  @State @Watch('syncViewport') isToolbarVisible: boolean = true; @State @Watch('syncSystemStatusBar') showOmnibox: boolean = false; @State @Watch('syncSystemStatusBar') showTabSwitcher: boolean = false;
   @State tabSwitcherIncognito: boolean = false; @State showOverflowMenu: boolean = false; @State @Watch('syncViewport') showFindBar: boolean = false;
-  @State showSiteInfo: boolean = false; @State showDownloads: boolean = false; @State showPerformanceSheet: boolean = false;
+  @State showSiteInfo: boolean = false; @State @Watch('syncSystemStatusBar') showDownloads: boolean = false; @State showPerformanceSheet: boolean = false;
   @State showAddShortcutSheet: boolean = false;
-  @State showAdBlockRulesSheet: boolean = false;
+  @State @Watch('syncSystemStatusBar') showAdBlockRulesSheet: boolean = false;
   @State adBlockRevision: number = 0;
   @State adBlockSummary: AdBlockSummary = AdBlocker.getSummary();
   @State adBlockCustomRules: string[] = [];
@@ -113,19 +148,22 @@ struct Index {
   @State showMediaSniffSheet: boolean = false;
   @State activeSniffedMediaCount: number = 0;
   @State activeSniffedItems: SniffedMediaItem[] = [];
-  @State activePlayingMedia: SniffedMediaItem | null = null;
+  @State @Watch('syncSystemStatusBar') activePlayingMedia: SniffedMediaItem | null = null;
   @State activePlayingHeaderCandidates: Array<Record<string, string>> = [];
-  @State isMediaPlayerMini: boolean = false;
+  @State @Watch('syncSystemStatusBar') isMediaPlayerMini: boolean = false;
   @State isMediaPlayerFullscreen: boolean = false;
-  @State showPrivacySheet: boolean = false; @State privacyAccepted: boolean = false; @State activePanel: ActivePanelType = ActivePanelType.NONE;
+  @State @Watch('syncSystemStatusBar') showPrivacySheet: boolean = false; @State @Watch('syncSystemStatusBar') privacyAccepted: boolean = false; @State @Watch('syncSystemStatusBar') activePanel: ActivePanelType = ActivePanelType.NONE;
   @State showContextMenu: boolean = false; @State contextMenuData: WebContextMenuData = { linkUrl: '', imageUrl: '', linkText: '' };
   @State showJsDialog: boolean = false; @State jsDialogData: WebJsDialogData = { kind: 'alert', url: '', message: '', defaultValue: '' };
   @State showTabHistorySheet: boolean = false; @State tabHistoryTitle: string = '返回历史'; @State tabHistoryEntries: TabHistoryEntry[] = [];
   @State showTabQuickActions: boolean = false; @State showPermissionDialog: boolean = false;
-  @State permissionDialogData: WebPermissionDialogData = { origin: '', resourceDesc: '' }; @State undoBannerText: string = ''; @State undoActionLabel: string = '撤销';
+  @State permissionDialogData: WebPermissionDialogData = {
+    origin: '', resourceDesc: '', canRememberAllow: true, isIncognito: false, isSecure: true, queueTotal: 1
+  }; @State undoBannerText: string = ''; @State undoActionLabel: string = '撤销';
 
   @State findActiveOrdinal: number = 0; @State findTotalMatches: number = 0;
   @State bookmarks: BookmarkItem[] = []; @State history: HistoryItem[] = []; @State offlinePages: OfflinePageItem[] = [];
+  @State omniboxRecent: OmniboxRecentEntry[] = [];
   @State bookmarkPortingMode: '' | 'import' | 'export' = '';
   @State recentlyClosedTabs: RecentlyClosedTab[] = []; @State shortcuts: QuickShortcut[] = DEFAULT_SHORTCUTS;
   @State downloads: DownloadRecord[] = []; @State activeDownloadCount: number = 0;
@@ -137,25 +175,40 @@ struct Index {
     createDefaultLayoutMetrics(), createDefaultWindowSafeInsets(), ToolbarPosition.BOTTOM, true, true, true, false, false
   );
   @State isPageScrolled: boolean = false;
+  @State sideDockExpanded: boolean = false;
+  @State activePageThemeColor: string = '';
+  @State activePageThemeNativeDark: boolean = false;
+  private sideLockedHand: GripHand | null = null;
   @State pullDistanceVp: number = 0; @State isPullRefreshing: boolean = false; @State showScrollTopFab: boolean = false;
   @State tabAddedPulseSeq: number = 0;
 
   private fullScreenHandler: FullScreenExitHandler | null = null;
   private contextMenuResult: WebContextMenuResult | null = null;
   private jsDialogResult: JsResult | null = null;
-  private pendingPermReq: PermissionRequest | null = null;
+  private jsDialogTabId: string = '';
+  private activePermItem: PendingWebPermission | null = null;
+  private permissionQueue: PendingWebPermission[] = [];
   private pendingUndo: UndoPayload | null = null;
   private downloadManager: DownloadManager = new DownloadManager();
   private gripService: GripAwarenessService = new GripAwarenessService();
   private backHandlers: Map<string, () => boolean> = new Map<string, () => boolean>();
   private cachedWin: window.Window | null = null;
-  private lastSystemBarDark: boolean | null = null;
+  private lastSystemBarKey: string = '';
   private pullEligible: boolean = false; private pullHapticFired: boolean = false;
+  private webPtrTouchDecision: 'pending' | 'allow' | 'deny' = 'pending';
   private undoTimerId: number = -1; private pullTimerId: number = -1; private blockedTimerId: number = -1;
   private previewTimerId: number = -1; private hydrateTimerId: number = -1; private mediaSyncTimerId: number = -1;
+  private webSelectionPulseTimerId: number = -1; private renderRecoverTimerId: number = -1;
+  private themeColorTimerId: number = -1; private themeLateTimerId: number = -1; private themeScrollTimerId: number = -1;
   private activePlayingTabId: string = ''; private activePlayingIsIncognito: boolean = false;
   private boundMediaControllers: WeakSet<webview.WebviewController> = new WeakSet<webview.WebviewController>();
   private boundAdBlockControllers: WeakSet<webview.WebviewController> = new WeakSet<webview.WebviewController>();
+  private boundPtrControllers: WeakSet<webview.WebviewController> = new WeakSet<webview.WebviewController>();
+  private boundThemeColorControllers: WeakSet<webview.WebviewController> = new WeakSet<webview.WebviewController>();
+  private livePtrBridgeTabs: Set<string> = new Set<string>();
+  private liveThemeBridgeTabs: Set<string> = new Set<string>();
+  private lastThemeScrollSampleAt: number = 0;
+  private ptrPullGestureSeq: number = 0;
   private cachedDocStartNormal: Array<ScriptItem> = [];
   private cachedDocStartNormalKey: string = '';
   private cachedDocStartIncognito: Array<ScriptItem> = [];
@@ -179,7 +232,7 @@ struct Index {
   aboutToDisappear(): void {
     if (this.isFullScreenVideo || this.isMediaPlayerFullscreen) { this.setFullScreenWindowMode(false); }
     this.gripService.stop(); this.clearTimers(); this.dismissContextMenu();
-    this.resolveJsDialog(false, ''); this.resolvePermissionRequest(false); this.persistSession();
+    this.resolveJsDialog(false, '', false); this.clearAllPendingPermissions(); this.persistSession();
     TabPreviewCache.clearAll(); StorageService.flushNow(); ShortcutService.flushNow();
   }
 
@@ -200,22 +253,25 @@ struct Index {
   onBackPress(): boolean {
     if (!this.privacyAccepted) { return true; }
     if (this.showPrivacySheet) { this.showPrivacySheet = false; return true; }
-    if (this.showPermissionDialog) { this.resolvePermissionRequest(false); return true; }
-    if (this.showJsDialog) { this.resolveJsDialog(false, ''); return true; }
+    if (this.showPermissionDialog) { this.resolveActivePermission('deny'); return true; }
+    if (this.showJsDialog) { this.resolveJsDialog(false, '', false); return true; }
     if (this.showContextMenu) { this.dismissContextMenu(); return true; }
+    if (this.showBlockedPopupsSheet) { this.showBlockedPopupsSheet = false; return true; }
     if (this.showTabQuickActions) { this.showTabQuickActions = false; return true; }
     if (this.showTabHistorySheet) { this.showTabHistorySheet = false; return true; }
     if (this.showAddShortcutSheet) { this.showAddShortcutSheet = false; return true; }
     if (this.activePlayingMedia !== null && this.runBack('mediaPlayer')) { return true; }
     if (this.showMediaSniffSheet) { this.showMediaSniffSheet = false; return true; }
     if (this.showPerformanceSheet) { this.showPerformanceSheet = false; return true; }
+    if (this.showSiteSettingsOverlay) { if (this.runBack('siteSettings')) { return true; } this.showSiteSettingsOverlay = false; return true; }
     if (this.showAdBlockRulesSheet) { if (this.runBack('adBlockRules')) { return true; } this.showAdBlockRulesSheet = false; return true; }
     if (this.activePanel !== ActivePanelType.NONE) { if (this.runBack('panels')) { return true; } this.activePanel = ActivePanelType.NONE; return true; }
     if (this.showDownloads) { if (this.runBack('downloads')) { return true; } this.showDownloads = false; return true; }
     if (this.showTabSwitcher) { if (this.runBack('tabSwitcher')) { return true; } this.showTabSwitcher = false; return true; }
-    if (this.showOmnibox) { this.showOmnibox = false; return true; }
+    if (this.showOmnibox) { if (this.runBack('omnibox')) { return true; } this.dismissOmnibox(); return true; }
     if (this.showOverflowMenu) { this.showOverflowMenu = false; return true; }
     if (this.showSiteInfo) { if (this.runBack('siteInfo')) { return true; } this.showSiteInfo = false; return true; }
+    if (this.sideDockExpanded) { this.setSideDockExpanded(false); return true; }
     if (this.isElementPickerActive) { this.closeElementPicker(); return true; }
     if (this.showFindBar) { this.closeFind(); return true; }
     if (this.isFullScreenVideo && this.fullScreenHandler !== null) { this.fullScreenHandler.exitFullScreen(); return true; }
@@ -231,7 +287,8 @@ struct Index {
   private hasBlockingOverlay(): boolean {
     return this.showOmnibox || this.showOverflowMenu || this.showSiteInfo ||
       this.showTabSwitcher || this.showDownloads || this.activePanel !== ActivePanelType.NONE ||
-      this.showPerformanceSheet || this.showAdBlockRulesSheet || this.showAddShortcutSheet || this.showMediaSniffSheet ||
+      this.showPerformanceSheet || this.showAdBlockRulesSheet || this.showSiteSettingsOverlay || this.showBlockedPopupsSheet ||
+      this.showAddShortcutSheet || this.showMediaSniffSheet ||
       (this.activePlayingMedia !== null && !this.isMediaPlayerMini) ||
       this.showContextMenu || this.showJsDialog || this.showTabHistorySheet ||
       this.showTabQuickActions || this.showPermissionDialog || this.showPrivacySheet || !this.privacyAccepted;
@@ -255,11 +312,26 @@ struct Index {
     if (title.length > 0) { tab.title = title; }
     return tab;
   }
+  private setSideDockExpanded(expanded: boolean): void {
+    if (expanded) {
+      this.sideLockedHand = this.effectiveHand();
+      this.isToolbarVisible = true;
+      this.sideDockExpanded = true;
+    } else {
+      this.sideDockExpanded = false;
+      this.sideLockedHand = null;
+    }
+  }
+
   private syncViewport(): void {
     this.viewport = resolveChromeViewportMetrics(
       this.layout, this.windowSafeInsets, this.settings.toolbarPosition, this.settings.autoHideToolbar,
-      this.isToolbarVisible, this.activeIsNewTab, this.isFullScreenVideo, this.showFindBar
+      this.isToolbarVisible, this.activeIsNewTab, this.isFullScreenVideo, this.showFindBar, this.settings.sideFloatingToolbar
     );
+    if (this.viewport.effectiveToolbarPosition !== ToolbarPosition.SIDE_FLOATING && this.sideDockExpanded) {
+      this.setSideDockExpanded(false);
+    }
+    this.syncSystemStatusBar();
   }
   private recomputeLayout(w: number, h: number): void {
     if (w <= 0 || h <= 0) { return; }
@@ -278,6 +350,11 @@ struct Index {
     if (this.detectedHand !== s.hand) { this.detectedHand = s.hand; }
     if (this.gripSource !== s.source) { this.gripSource = s.source; }
   }
+  private clearThemeSampleTimers(): void {
+    if (this.themeColorTimerId !== -1) { clearTimeout(this.themeColorTimerId); this.themeColorTimerId = -1; }
+    if (this.themeLateTimerId !== -1) { clearTimeout(this.themeLateTimerId); this.themeLateTimerId = -1; }
+    if (this.themeScrollTimerId !== -1) { clearTimeout(this.themeScrollTimerId); this.themeScrollTimerId = -1; }
+  }
   private clearTimers(): void {
     if (this.pullTimerId !== -1) { clearTimeout(this.pullTimerId); this.pullTimerId = -1; }
     if (this.blockedTimerId !== -1) { clearTimeout(this.blockedTimerId); this.blockedTimerId = -1; }
@@ -285,6 +362,9 @@ struct Index {
     if (this.previewTimerId !== -1) { clearTimeout(this.previewTimerId); this.previewTimerId = -1; }
     if (this.hydrateTimerId !== -1) { clearTimeout(this.hydrateTimerId); this.hydrateTimerId = -1; }
     if (this.mediaSyncTimerId !== -1) { clearTimeout(this.mediaSyncTimerId); this.mediaSyncTimerId = -1; }
+    if (this.webSelectionPulseTimerId !== -1) { clearTimeout(this.webSelectionPulseTimerId); this.webSelectionPulseTimerId = -1; }
+    if (this.renderRecoverTimerId !== -1) { clearTimeout(this.renderRecoverTimerId); this.renderRecoverTimerId = -1; }
+    this.clearThemeSampleTimers();
   }
   private showUndo(
     message: string,
@@ -323,11 +403,52 @@ struct Index {
     if (this.previewTimerId !== -1) { clearTimeout(this.previewTimerId); }
     this.previewTimerId = setTimeout(() => { this.previewTimerId = -1; this.captureTabPreview(this.activeTab(), false); }, delayMs);
   }
-  private openOmnibox(): void { this.ensureSecondaryHydrated(); this.showOmnibox = true; }
-  private openDownloads(): void { this.ensureSecondaryHydrated(); this.showDownloads = true; }
-  private openPanel(panel: ActivePanelType): void { this.ensureSecondaryHydrated(); this.activePanel = panel; }
-  private openPerformanceCenter(): void { this.uiRevision++; this.showPerformanceSheet = true; }
+  /**
+   * Dismisses ArkWeb's native text-selection handles & floating system menu (复制/全选/翻译/问问小艺)
+   * so they never bleed through above menus, settings, or overlays.
+   */
+  private restoreActiveWebIfNeeded(): void {
+    const active = this.activeTab();
+    if (active !== null && !active.isNewTab && !active.isSleeping && active.isControllerAttached && active.isWebActive === false) {
+      try { active.controller.onActive(); active.isWebActive = true; } catch (_e) {}
+    }
+  }
+
+  private clearActiveWebSelection(deferReactivate: boolean = false): void {
+    try { this.getUIContext().getFocusController().clearFocus(); } catch (_e) {}
+    const active = this.activeTab();
+    if (active === null || active.isNewTab || active.isSleeping || !active.isControllerAttached) { return; }
+    try {
+      active.controller.runJavaScript(
+        '(function(){try{var s=window.getSelection&&window.getSelection();if(s&&s.removeAllRanges){s.removeAllRanges();}var ae=document.activeElement;if(ae&&ae.blur){ae.blur();}var fs=document.querySelectorAll("iframe");for(var i=0;i<fs.length;i++){try{var w=fs[i].contentWindow;var fsel=w&&w.getSelection&&w.getSelection();if(fsel&&fsel.removeAllRanges){fsel.removeAllRanges();}}catch(_e){}}}catch(_e){}})()'
+      ).catch(() => {});
+    } catch (_e) {}
+    // Pulse onInactive to tear down Chromium's native TouchSelectionController & floating handles immediately
+    try {
+      const targetTab = active;
+      targetTab.controller.onInactive();
+      targetTab.isWebActive = false;
+      if (this.webSelectionPulseTimerId !== -1) { clearTimeout(this.webSelectionPulseTimerId); this.webSelectionPulseTimerId = -1; }
+      if (!deferReactivate) {
+        this.webSelectionPulseTimerId = setTimeout(() => {
+          this.webSelectionPulseTimerId = -1;
+          if (!this.showOmnibox && !this.showFindBar && targetTab.id === this.activeTabId &&
+            !targetTab.isNewTab && !targetTab.isSleeping && targetTab.isControllerAttached) {
+            try { targetTab.controller.onActive(); targetTab.isWebActive = true; } catch (_err) {}
+          }
+        }, 45);
+      }
+    } catch (_e) {}
+  }
+
+  private openOmnibox(): void { this.setSideDockExpanded(false); this.ensureSecondaryHydrated(); this.clearActiveWebSelection(true); this.showOmnibox = true; }
+  private dismissOmnibox(): void { this.showOmnibox = false; this.restoreActiveWebIfNeeded(); }
+  private openDownloads(): void { this.setSideDockExpanded(false); this.ensureSecondaryHydrated(); this.clearActiveWebSelection(); this.showDownloads = true; }
+  private openPanel(panel: ActivePanelType): void { this.setSideDockExpanded(false); this.ensureSecondaryHydrated(); this.clearActiveWebSelection(); this.activePanel = panel; }
+  private openPerformanceCenter(): void { this.setSideDockExpanded(false); this.clearActiveWebSelection(); this.uiRevision++; this.showPerformanceSheet = true; }
   private openTabSwitcher(): void {
+    this.setSideDockExpanded(false);
+    this.clearActiveWebSelection();
     this.captureTabPreview(this.activeTab(), false);
     for (let i = 0; i < this.mountedWebTabs.length; i++) {
       const t = this.mountedWebTabs[i];
@@ -336,19 +457,334 @@ struct Index {
     this.tabSwitcherIncognito = this.activeIsIncognito; this.uiRevision++; this.showTabSwitcher = true;
   }
 
-  private openPermissionRequest(req: PermissionRequest | undefined): void {
-    if (!req) { return; }
-    if (this.pendingPermReq !== null) { try { this.pendingPermReq.deny(); } catch (_e) {} this.pendingPermReq = null; }
-    this.pendingPermReq = req;
-    const origin = req.getOrigin ? (req.getOrigin() || this.activeUrl) : this.activeUrl;
-    const res = req.getAccessibleResource ? req.getAccessibleResource() : [];
-    this.permissionDialogData = { origin, resourceDesc: OfflineArchiveService.describeWebResources(res) };
-    this.showPermissionDialog = true;
+  private syncSitePermissionUiState(bumpRevision: boolean = true, forceHydrateLists: boolean = false): void {
+    if (bumpRevision) { this.sitePermissionRevision++; }
+    this.totalSitePermissionOverrides = SitePermissionManager.getTotalOverrideCount();
+    const active = this.activeTab();
+    if (active === null || active.isNewTab || active.url.length === 0) {
+      this.activeBlockedPopupCount = 0;
+      if (this.activeBlockedPopups.length > 0) { this.activeBlockedPopups = []; }
+      if (this.activeSitePermissions.length > 0) { this.activeSitePermissions = []; }
+      this.activeSiteOverrideCount = 0;
+      this.activeSitePopupDecision = null;
+      return;
+    }
+    const popupCount = SitePermissionManager.getBlockedPopupCount(active.id);
+    active.blockedPopupCount = popupCount;
+    this.activeBlockedPopupCount = popupCount;
+    this.activeSiteOverrideCount = SitePermissionManager.getOriginOverrideCount(active.url, active.isIncognito);
+    this.activeSitePopupDecision = SitePermissionManager.getSiteOverride(active.url, 'popups', active.isIncognito);
+    if (forceHydrateLists || this.showSiteInfo || this.showBlockedPopupsSheet) {
+      this.activeBlockedPopups = SitePermissionManager.getBlockedPopups(active.id);
+      this.activeSitePermissions = SitePermissionManager.getRelevantPermissionsForTab(active.id, active.url, active.isIncognito);
+    }
   }
-  private resolvePermissionRequest(allow: boolean): void {
-    const req = this.pendingPermReq; this.pendingPermReq = null; this.showPermissionDialog = false;
-    if (req === null) { return; }
-    try { if (allow) { req.grant(req.getAccessibleResource()); } else { req.deny(); } } catch (_e) {}
+
+  private denyPendingPermission(item: PendingWebPermission): void {
+    try {
+      if (item.kind === 'resource' && item.permReq) { item.permReq.deny(); }
+      else if (item.kind === 'geolocation' && item.geoHandler) { item.geoHandler.invoke(item.geoOrigin || item.origin, false, false); }
+      else if (item.kind === 'screen_capture' && item.screenHandler) { item.screenHandler.deny(); }
+    } catch (_e) {}
+  }
+
+  private grantPendingPermission(item: PendingWebPermission): void {
+    try {
+      if (item.kind === 'resource' && item.permReq) { item.permReq.grant(item.rawResources); }
+      else if (item.kind === 'geolocation' && item.geoHandler) { item.geoHandler.invoke(item.geoOrigin || item.origin, true, false); }
+      else if (item.kind === 'screen_capture' && item.screenHandler) {
+        item.screenHandler.grant({ captureMode: WebCaptureMode.HOME_SCREEN });
+      }
+    } catch (_e) {}
+  }
+
+  private clearAllPendingPermissions(): void {
+    if (this.activePermItem !== null) {
+      this.denyPendingPermission(this.activePermItem);
+      this.activePermItem = null;
+    }
+    while (this.permissionQueue.length > 0) {
+      const next = this.permissionQueue.shift();
+      if (next) { this.denyPendingPermission(next); }
+    }
+    this.showPermissionDialog = false;
+  }
+
+  private cancelPendingPermissionsForTab(tabId: string): void {
+    if (!tabId) { return; }
+    const remaining: PendingWebPermission[] = [];
+    for (let i = 0; i < this.permissionQueue.length; i++) {
+      const q = this.permissionQueue[i];
+      if (q.tabId === tabId) { this.denyPendingPermission(q); }
+      else { remaining.push(q); }
+    }
+    this.permissionQueue = remaining;
+    if (this.activePermItem !== null && this.activePermItem.tabId === tabId) {
+      this.denyPendingPermission(this.activePermItem);
+      this.activePermItem = null;
+      this.showPermissionDialog = false;
+      this.presentNextPermission();
+    }
+  }
+
+  private enqueuePermissionRequest(item: PendingWebPermission): void {
+    const decision = item.kind === 'screen_capture'
+      ? (SitePermissionManager.resolveDecision(item.origin, 'screen_capture', item.isIncognito) === 'block' ? 'block' : 'ask')
+      : SitePermissionManager.resolveMultiDecision(item.origin, item.types, item.isIncognito);
+
+    if (decision === 'block') {
+      for (let i = 0; i < item.types.length; i++) {
+        SitePermissionManager.markTabPermissionObserved(item.tabId, item.types[i], 'block');
+      }
+      this.denyPendingPermission(item);
+      if (item.tabId === this.activeTabId) { this.syncSitePermissionUiState(false); }
+      return;
+    }
+
+    if (decision === 'allow' && item.kind !== 'screen_capture') {
+      SystemPermissionService.ensureSystemPermissions(this.hostContext() ?? null, item.types).then((res) => {
+        if (res.granted) {
+          for (let i = 0; i < item.types.length; i++) {
+            SitePermissionManager.markTabPermissionObserved(item.tabId, item.types[i], 'allow');
+          }
+          this.grantPendingPermission(item);
+        } else {
+          this.denyPendingPermission(item);
+          const desc = SitePermissionManager.describePermissionTypes(item.types);
+          if (res.permanentlyDenied && res.deniedPermissions.length > 0) {
+            const perms = res.deniedPermissions.slice();
+            this.showUndo(`系统未授予${desc}权限`, () => {
+              SystemPermissionService.requestPermissionInSettings(this.hostContext() ?? null, perms);
+            }, '去开启', 4500, false);
+          } else {
+            this.toast(`需要系统${desc}权限才能使用此功能`);
+          }
+        }
+        if (item.tabId === this.activeTabId) { this.syncSitePermissionUiState(false); }
+      });
+      return;
+    }
+
+    // Only prompt interactively for active tab (background tabs denied safely)
+    if (item.tabId !== this.activeTabId) {
+      this.denyPendingPermission(item);
+      return;
+    }
+    this.permissionQueue.push(item);
+    if (this.activePermItem === null) {
+      this.presentNextPermission();
+    } else {
+      this.permissionDialogData = {
+        origin: this.permissionDialogData.origin,
+        resourceDesc: this.permissionDialogData.resourceDesc,
+        canRememberAllow: this.permissionDialogData.canRememberAllow,
+        isIncognito: this.permissionDialogData.isIncognito,
+        isSecure: this.permissionDialogData.isSecure,
+        queueTotal: this.permissionQueue.length + 1
+      };
+    }
+  }
+
+  private presentNextPermission(): void {
+    while (this.permissionQueue.length > 0) {
+      const next = this.permissionQueue.shift();
+      if (!next) { continue; }
+      if (next.tabId !== this.activeTabId) {
+        this.denyPendingPermission(next);
+        continue;
+      }
+      this.activePermItem = next;
+      let canRemember = !next.isIncognito && next.kind !== 'screen_capture' && next.types.length > 0;
+      if (canRemember) {
+        for (let i = 0; i < next.types.length; i++) {
+          if (!SitePermissionManager.canRememberAllow(next.origin, next.types[i], next.isIncognito)) {
+            canRemember = false;
+            break;
+          }
+        }
+      }
+      const desc = next.types.length > 0
+        ? SitePermissionManager.describePermissionTypes(next.types)
+        : OfflineArchiveService.describeWebResources(next.rawResources);
+      this.permissionDialogData = {
+        origin: next.origin,
+        resourceDesc: desc,
+        canRememberAllow: canRemember,
+        isIncognito: next.isIncognito,
+        isSecure: SitePermissionManager.isSecureOrigin(next.origin),
+        queueTotal: this.permissionQueue.length + 1
+      };
+      this.showPermissionDialog = true;
+      return;
+    }
+    this.activePermItem = null;
+    this.showPermissionDialog = false;
+  }
+
+  private handleWebPermissionRequest(tab: BrowserTab, req: PermissionRequest): void {
+    const rawOrigin = req.getOrigin ? (req.getOrigin() || tab.url) : tab.url;
+    const origin = SitePermissionManager.normalizeOrigin(rawOrigin) || SitePermissionManager.normalizeOrigin(tab.url) || rawOrigin;
+    const res = req.getAccessibleResource ? req.getAccessibleResource() : [];
+    const types = SitePermissionManager.mapArkWebResources(res);
+    this.enqueuePermissionRequest({
+      kind: 'resource', tabId: tab.id, isIncognito: tab.isIncognito, origin, types, rawResources: res, permReq: req
+    });
+  }
+
+  private handleWebGeolocationRequest(tab: BrowserTab, rawOrigin: string, geo: JsGeolocation): void {
+    const origin = SitePermissionManager.normalizeOrigin(rawOrigin) || SitePermissionManager.normalizeOrigin(tab.url) || rawOrigin;
+    this.enqueuePermissionRequest({
+      kind: 'geolocation', tabId: tab.id, isIncognito: tab.isIncognito, origin, types: ['location'],
+      rawResources: [], geoHandler: geo, geoOrigin: rawOrigin || origin
+    });
+  }
+
+  private handleWebScreenCaptureRequest(tab: BrowserTab, handler: ScreenCaptureHandler): void {
+    const rawOrigin = handler.getOrigin ? (handler.getOrigin() || tab.url) : tab.url;
+    const origin = SitePermissionManager.normalizeOrigin(rawOrigin) || SitePermissionManager.normalizeOrigin(tab.url) || rawOrigin;
+    this.enqueuePermissionRequest({
+      kind: 'screen_capture', tabId: tab.id, isIncognito: tab.isIncognito, origin, types: ['screen_capture'],
+      rawResources: [], screenHandler: handler
+    });
+  }
+
+  private resolveActivePermission(mode: 'allow_always' | 'allow_once' | 'deny'): void {
+    const item = this.activePermItem;
+    this.activePermItem = null;
+    this.showPermissionDialog = false;
+    if (item === null) {
+      this.presentNextPermission();
+      return;
+    }
+
+    if (mode === 'deny') {
+      for (let i = 0; i < item.types.length; i++) {
+        SitePermissionManager.setSiteOverride(item.origin, item.types[i], 'block', item.isIncognito);
+        SitePermissionManager.markTabPermissionObserved(item.tabId, item.types[i], 'block');
+      }
+      this.denyPendingPermission(item);
+      this.syncSitePermissionUiState();
+      this.presentNextPermission();
+      return;
+    }
+
+    SystemPermissionService.ensureSystemPermissions(this.hostContext() ?? null, item.types).then((res) => {
+      if (res.granted) {
+        for (let i = 0; i < item.types.length; i++) {
+          if (mode === 'allow_always' && SitePermissionManager.canRememberAllow(item.origin, item.types[i], item.isIncognito)) {
+            SitePermissionManager.setSiteOverride(item.origin, item.types[i], 'allow', item.isIncognito);
+          }
+          SitePermissionManager.markTabPermissionObserved(item.tabId, item.types[i], 'allow');
+        }
+        this.grantPendingPermission(item);
+      } else {
+        this.denyPendingPermission(item);
+        const desc = SitePermissionManager.describePermissionTypes(item.types);
+        if (res.permanentlyDenied && res.deniedPermissions.length > 0) {
+          const perms = res.deniedPermissions.slice();
+          this.showUndo(`系统未授予${desc}权限`, () => {
+            SystemPermissionService.requestPermissionInSettings(this.hostContext() ?? null, perms);
+          }, '去开启', 4500, false);
+        } else {
+          this.toast(`系统未授予${desc}权限`);
+        }
+      }
+      this.syncSitePermissionUiState();
+      this.presentNextPermission();
+    });
+  }
+
+  private openSiteSettings(initialOrigin: string = '', initialPerm: SitePermissionType | '' = ''): void {
+    this.clearActiveWebSelection();
+    this.siteSettingsInitialOrigin = initialOrigin;
+    this.siteSettingsInitialPerm = initialPerm;
+    this.syncSitePermissionUiState(false);
+    this.showSiteSettingsOverlay = true;
+  }
+
+  private openBlockedPopupsSheet(): void {
+    this.setSideDockExpanded(false);
+    this.clearActiveWebSelection();
+    this.syncSitePermissionUiState(false, true);
+    this.showBlockedPopupsSheet = true;
+  }
+
+  private handleGlobalPermissionDefaultChanged(type: SitePermissionType, decision: SitePermissionDecision): void {
+    SitePermissionManager.setGlobalDefault(type, decision);
+    if (type === 'popups') {
+      const nextBlock = decision === 'block';
+      if (this.settings.adBlockBlockPopups !== nextBlock) {
+        const d = cloneSettings(this.settings);
+        d.adBlockBlockPopups = nextBlock;
+        this.settings = d;
+        AdBlocker.setPopupGuardEnabled(nextBlock);
+        StorageService.saveSettings(d);
+      }
+    } else if (type === 'app_launch') {
+      const nextBlock = decision === 'block';
+      if (this.settings.blockAppSchemes !== nextBlock) {
+        const d = cloneSettings(this.settings);
+        d.blockAppSchemes = nextBlock;
+        this.settings = d;
+        StorageService.saveSettings(d);
+      }
+    }
+    this.syncSitePermissionUiState();
+    this.toast(`${SitePermissionManager.getMeta(type).label}默认策略：${SitePermissionManager.decisionLabel(type, decision)}`);
+  }
+
+  private handleSitePermissionOverrideChanged(
+    origin: string,
+    type: SitePermissionType,
+    decision: SitePermissionDecision | null,
+    isIncognito: boolean = false
+  ): void {
+    SitePermissionManager.setSiteOverride(origin, type, decision, isIncognito);
+    this.syncSitePermissionUiState();
+    const label = SitePermissionManager.getMeta(type).label;
+    if (decision === null) {
+      this.toast(`已恢复 ${SitePermissionManager.extractDisplayHost(origin)} 的${label}为默认`);
+    } else {
+      this.toast(`${SitePermissionManager.extractDisplayHost(origin)} · ${label}：${SitePermissionManager.siteDecisionBadge(type, decision)}`);
+    }
+  }
+
+  private cycleActiveSitePermission(type: SitePermissionType): void {
+    const active = this.activeTab();
+    if (active === null || active.url.length === 0) { return; }
+    const origin = SitePermissionManager.normalizeOrigin(active.url);
+    if (origin.length === 0) { return; }
+    const meta = SitePermissionManager.getMeta(type);
+    const cur = SitePermissionManager.getSiteOverride(origin, type, active.isIncognito);
+    const cycle: Array<SitePermissionDecision | null> = [null];
+    for (let i = 0; i < meta.siteOptions.length; i++) {
+      const opt = meta.siteOptions[i];
+      if (opt === 'allow' && !SitePermissionManager.canRememberAllow(origin, type, active.isIncognito)) {
+        if (!active.isIncognito || !meta.allowPersistentGrant) { continue; }
+      }
+      cycle.push(opt);
+    }
+    const idx = cycle.indexOf(cur);
+    const next = cycle[(idx + 1) % cycle.length];
+    this.handleSitePermissionOverrideChanged(origin, type, next, active.isIncognito);
+  }
+
+  private openBlockedPopupOnce(rec: BlockedPopupRecord): void {
+    const active = this.activeTab();
+    if (active !== null) {
+      SitePermissionManager.removeBlockedPopup(active.id, rec.id);
+      AdBlocker.allowSiteTemporarily(active.id, rec.targetUrl);
+    }
+    const inc = active !== null ? active.isIncognito : this.activeIsIncognito;
+    const originTabId = active !== null ? active.id : this.activeTabId;
+    this.showBlockedPopupsSheet = false;
+    const spawned = this.makeTab(rec.targetUrl, inc, this.settings.desktopModeDefault);
+    AdBlocker.allowSiteTemporarily(spawned.id, rec.targetUrl);
+    this.tabs = [...this.tabs, spawned];
+    this.tabAddedPulseSeq++;
+    this.activateTab(spawned.id);
+    this.notifyNewTabOpened(spawned, originTabId, false);
+    this.syncSitePermissionUiState(false);
   }
 
   private saveCurrentPageOffline(): void {
@@ -376,12 +812,32 @@ struct Index {
     if (this.contextMenuResult !== null) { try { this.contextMenuResult.closeContextMenu(); } catch (_e) {} this.contextMenuResult = null; }
     this.showContextMenu = false;
   }
-  private openJsDialog(kind: 'alert' | 'confirm' | 'prompt', url: string, msg: string, defVal: string, res: JsResult | undefined): void {
+  private openJsDialog(
+    tabId: string,
+    kind: 'alert' | 'confirm' | 'prompt',
+    url: string,
+    msg: string,
+    defVal: string,
+    res: JsResult | undefined
+  ): void {
+    if (SitePermissionManager.isJsDialogsSuppressed(tabId)) {
+      if (res) { try { res.handleCancel(); } catch (_e) {} }
+      return;
+    }
     if (this.jsDialogResult !== null) { try { this.jsDialogResult.handleCancel(); } catch (_e) {} this.jsDialogResult = null; }
-    this.jsDialogResult = res ? res : null; this.jsDialogData = { kind, url, message: msg, defaultValue: defVal }; this.showJsDialog = true;
+    const stats = SitePermissionManager.recordJsDialogShown(tabId);
+    this.jsDialogTabId = tabId;
+    this.jsDialogResult = res ? res : null;
+    this.jsDialogData = { kind, url, message: msg, defaultValue: defVal, canSuppress: stats.canSuppress };
+    this.showJsDialog = true;
   }
-  private resolveJsDialog(confirmed: boolean, promptVal: string): void {
-    const res = this.jsDialogResult; const kind = this.jsDialogData.kind; this.jsDialogResult = null; this.showJsDialog = false;
+  private resolveJsDialog(confirmed: boolean, promptVal: string, suppress: boolean = false): void {
+    const res = this.jsDialogResult; const kind = this.jsDialogData.kind; const tabId = this.jsDialogTabId;
+    this.jsDialogResult = null; this.jsDialogTabId = ''; this.showJsDialog = false;
+    if (suppress && tabId.length > 0) {
+      SitePermissionManager.suppressJsDialogsForTab(tabId);
+      this.toast('已阻止此页面继续弹出对话框');
+    }
     if (res === null) { return; }
     try {
       if (kind === 'prompt') { if (confirmed) { res.handlePromptConfirm(promptVal); } else { res.handleCancel(); } }
@@ -390,7 +846,12 @@ struct Index {
   }
   private setFullScreenWindowMode(enter: boolean, preferLandscape: boolean = true): void {
     this.withMainWindow((win: window.Window) => {
-      win.setWindowSystemBarEnable(enter ? [] : ['status', 'navigation']).catch(() => {});
+      win.setWindowSystemBarEnable(enter ? [] : ['status', 'navigation']).then(() => {
+        if (!enter) {
+          this.lastSystemBarKey = '';
+          this.syncSystemStatusBar();
+        }
+      }).catch(() => {});
       const orient = enter
         ? (preferLandscape ? window.Orientation.AUTO_ROTATION_LANDSCAPE_RESTRICTED : window.Orientation.UNSPECIFIED)
         : window.Orientation.UNSPECIFIED;
@@ -451,6 +912,7 @@ struct Index {
     if (this.secondaryHydrated || !this.storageReady) { return; }
     this.secondaryHydrated = true;
     this.bookmarks = StorageService.loadBookmarks(); this.history = StorageService.loadHistory(); this.offlinePages = StorageService.loadOfflinePages();
+    this.omniboxRecent = StorageService.loadOmniboxRecent();
     this.downloadManager.initStorage(this.hostContext(), this.appSubDir('downloads'), (isSys: boolean) => {
       this.usingSystemDownloadDir = isSys; this.downloadDirLabel = this.downloadManager.getDisplayDownloadDir();
     });
@@ -480,6 +942,8 @@ struct Index {
       () => { this.syncAdBlockUiState(); }
     );
     this.syncAdBlockUiState();
+    SitePermissionManager.init(this.settings.adBlockBlockPopups, this.settings.blockAppSchemes);
+    this.syncSitePermissionUiState();
     MediaSniffer.setEnabled(this.settings.mediaSnifferEnabled);
     this.totalBlockedRequests = AdBlocker.getTotalBlockedCount();
     if (this.privacyAccepted) {
@@ -498,13 +962,56 @@ struct Index {
   private consumeIncoming(): void {
     if (this.incomingUrl && this.incomingUrl.length > 0) { const target = this.incomingUrl; this.incomingUrl = ''; this.createTab(target, false, true); }
   }
+  private hasFullScreenOverlay(): boolean {
+    return !this.privacyAccepted || this.showPrivacySheet || this.showOmnibox || this.showTabSwitcher ||
+      this.showDownloads || this.activePanel !== ActivePanelType.NONE ||
+      this.showAdBlockRulesSheet || this.showSiteSettingsOverlay;
+  }
+
+  private effectiveStatusBarBg(): string {
+    if (this.isFullScreenVideo) { return '#000000'; }
+    const topBarOccupyingStatus = this.viewport.effectiveToolbarPosition === ToolbarPosition.TOP && this.viewport.effectiveToolbarVisible;
+    const topFindBar = this.showFindBar && this.viewport.effectiveToolbarPosition === ToolbarPosition.TOP;
+    if (this.activeIsNewTab || this.activeLoadError.length > 0 || this.hasFullScreenOverlay() ||
+      topBarOccupyingStatus || topFindBar) {
+      return this.palette.pageBg;
+    }
+    return StatusBarColorEngine.resolveEffectiveStatusBarColor(
+      this.activePageThemeColor, this.activePageThemeNativeDark, this.palette, this.settings.forceWebDark
+    );
+  }
+
+  private syncSystemStatusBar(): void {
+    const mediaOverlayActive = this.activePlayingMedia !== null && !this.isMediaPlayerMini;
+    const topBarOccupyingStatus = this.viewport.effectiveToolbarPosition === ToolbarPosition.TOP && this.viewport.effectiveToolbarVisible;
+    const topFindBar = this.showFindBar && this.viewport.effectiveToolbarPosition === ToolbarPosition.TOP;
+    let darkStatusBar: boolean;
+    let contentColor: string;
+    if (mediaOverlayActive || this.isFullScreenVideo) {
+      darkStatusBar = true;
+      contentColor = '#FFFFFF';
+    } else if (this.activeIsNewTab || this.activeLoadError.length > 0 || this.hasFullScreenOverlay() ||
+      topBarOccupyingStatus || topFindBar) {
+      darkStatusBar = this.palette.isDark;
+      contentColor = this.palette.textPrimary;
+    } else {
+      const bg = this.effectiveStatusBarBg();
+      const light = StatusBarColorEngine.isLightColor(bg);
+      darkStatusBar = !light;
+      contentColor = light ? '#1F1F1F' : '#FFFFFF';
+    }
+    const navDark = (mediaOverlayActive || this.isFullScreenVideo) ? true : this.palette.isDark;
+    const navFg = (mediaOverlayActive || this.isFullScreenVideo) ? '#FFFFFF' : this.palette.textPrimary;
+    const barKey = `${darkStatusBar ? '1' : '0'}_${contentColor}_${navDark ? '1' : '0'}_${navFg}`;
+    if (this.lastSystemBarKey === barKey) { return; }
+    this.lastSystemBarKey = barKey;
+    this.withMainWindow((win: window.Window) => { applySystemBarStyle(win, darkStatusBar, contentColor, navDark, navFg); });
+  }
+
   private refreshPalette(): void {
     const next = resolvePalette(this.settings.themeMode, this.systemDarkMode, this.activeIsIncognito);
     if (next !== this.palette) { this.palette = next; }
-    const darkStatusBar = next.isDark || (this.activePlayingMedia !== null && !this.isMediaPlayerMini);
-    if (this.lastSystemBarDark === darkStatusBar) { return; }
-    this.lastSystemBarDark = darkStatusBar;
-    this.withMainWindow((win: window.Window) => { applySystemBarStyle(win, darkStatusBar, darkStatusBar ? '#FFFFFF' : next.textPrimary); });
+    this.syncSystemStatusBar();
   }
   private activeTab(): BrowserTab | null {
     for (let i = 0; i < this.tabs.length; i++) { if (this.tabs[i].id === this.activeTabId) { return this.tabs[i]; } }
@@ -529,6 +1036,7 @@ struct Index {
       this.activeIsLoading = false; this.activeProgress = 0; this.activeCanGoBack = false; this.activeCanGoForward = false;
       this.activeIsDesktopMode = false; this.activeIsReaderMode = false; this.activeIsMuted = false; this.activeBlockedCount = 0; this.activeLoadError = '';
       this.activeSiteLocked = false; this.activeLockedSiteName = '';
+      this.activePageThemeColor = ''; this.activePageThemeNativeDark = false;
     } else {
       this.activeIsNewTab = active.isNewTab; this.activeUrl = active.url; this.activeTitle = active.title; this.activeIsIncognito = active.isIncognito;
       this.activeIsLoading = active.isLoading; this.activeProgress = active.progress; this.activeCanGoBack = active.canGoBack; this.activeCanGoForward = active.canGoForward;
@@ -536,9 +1044,12 @@ struct Index {
       this.activeBlockedCount = active.blockedCount; this.activeLoadError = active.loadError;
       this.activeLockedSiteName = AdBlocker.getTabLockedSite(active.id);
       this.activeSiteLocked = this.activeLockedSiteName.length > 0;
+      this.activePageThemeColor = active.isNewTab ? '' : active.themeColor;
+      this.activePageThemeNativeDark = active.isNewTab ? false : active.themeColorNativeDark;
     }
     this.activeGroupTabCount = Math.max(1, groupCount); this.sleepingTabCount = sleeping;
     if (this.mountedChanged(this.mountedWebTabs, mounted)) { this.mountedWebTabs = mounted; }
+    this.syncSitePermissionUiState(false);
     this.refreshPalette(); this.bumpUiRevisionIfNeeded();
   }
   private mountedChanged(a: BrowserTab[], b: BrowserTab[]): boolean {
@@ -572,7 +1083,9 @@ struct Index {
       }
       KernelOptimizer.clearIncognitoSession();
       AdBlocker.clearIncognitoSession();
+      SitePermissionManager.clearIncognitoSession();
       this.syncAdBlockUiState();
+      this.syncSitePermissionUiState();
     }
     if (this.tabs.length === 0) { this.createTab('', false, true); return; }
     if (originTabId.length > 0 && this.tabs.some((t: BrowserTab) => t.id === originTabId)) {
@@ -625,16 +1138,27 @@ struct Index {
     }
     return tab;
   }
-  private activateTab(id: string): void {
+  private activateTab(id: string, keepTabSwitcher: boolean = false): void {
     const target = this.tabs.find((t: BrowserTab) => t.id === id); if (!target) { return; }
     if (this.isElementPickerActive && this.activeTabId !== id) { this.closeElementPicker(); }
-    if (this.activeTabId.length > 0 && this.activeTabId !== id) { this.captureTabPreview(this.activeTab(), false); }
+    if (this.activeTabId.length > 0 && this.activeTabId !== id) {
+      this.captureTabPreview(this.activeTab(), false);
+      this.cancelPendingPermissionsForTab(this.activeTabId);
+    }
     TabPreviewCache.touch(id); KernelOptimizer.wakeTab(target);
-    this.activeTabId = id; this.tabSwitcherIncognito = target.isIncognito; this.isToolbarVisible = true;
-    this.showScrollTopFab = false; this.isPullRefreshing = false; this.pullDistanceVp = 0; this.lastScrollY = target.lastScrollY;
+    this.activeTabId = id;
+    if (!keepTabSwitcher) { this.tabSwitcherIncognito = target.isIncognito; }
+    this.isToolbarVisible = true;
+    this.showScrollTopFab = false; this.isPullRefreshing = false; this.pullDistanceVp = 0; this.webPtrTouchDecision = 'pending'; this.setSideDockExpanded(false); this.lastScrollY = target.lastScrollY;
     this.isPageScrolled = target.lastScrollY > 16; this.scrollFreezeUntil = 0;
-    this.scrollAccum = 0; this.showTabSwitcher = false; this.showFindBar = false; this.showSiteInfo = false; this.showMediaSniffSheet = false;
+    this.scrollAccum = 0;
+    if (!keepTabSwitcher) { this.showTabSwitcher = false; }
+    this.showFindBar = false; this.showSiteInfo = false;
+    this.showMediaSniffSheet = false; this.showBlockedPopupsSheet = false;
     this.applyMemory(); KernelOptimizer.syncTabActivity(this.tabs, id); this.syncState(); this.syncActiveSniffedMedia(); this.persistSession();
+    if (!target.isNewTab && !target.isSleeping && target.isControllerAttached && target.themeColor.length === 0) {
+      this.scheduleThemeColorSample(target, 60);
+    }
   }
   private swipeTab(delta: number): void {
     const nextId = GestureController.findAdjacentTabId(this.tabs, this.activeTabId, delta); if (nextId.length === 0) { return; }
@@ -644,10 +1168,23 @@ struct Index {
   private disposeTab(t: BrowserTab): void {
     if (t.isControllerAttached) { try { t.controller.onInactive(); t.controller.stopAllMedia(); } catch (_e) {} }
     t.isWebActive = null; TabPreviewCache.removeTab(t.id); AdBlocker.removeTab(t.id);
-    MediaSniffer.removeTab(t.id); this.boundMediaControllers.delete(t.controller); this.boundAdBlockControllers.delete(t.controller);
+    SitePermissionManager.clearTabVolatileState(t.id); this.cancelPendingPermissionsForTab(t.id);
+    MediaSniffer.removeTab(t.id); this.boundMediaControllers.delete(t.controller); this.boundAdBlockControllers.delete(t.controller); this.boundPtrControllers.delete(t.controller); this.boundThemeColorControllers.delete(t.controller); this.livePtrBridgeTabs.delete(t.id); this.liveThemeBridgeTabs.delete(t.id);
     PerformanceMonitor.clearTabTiming(t.id);
   }
+  private pickFallbackTabIdAfterClose(closedIdx: number, closedIncognito: boolean): string {
+    if (this.tabs.length === 0) { return ''; }
+    // Prefer the previous tab in the same group (normal/incognito), then next in the same group, else last remaining tab.
+    for (let i = Math.min(closedIdx - 1, this.tabs.length - 1); i >= 0; i--) {
+      if (this.tabs[i].isIncognito === closedIncognito) { return this.tabs[i].id; }
+    }
+    for (let i = Math.max(0, closedIdx); i < this.tabs.length; i++) {
+      if (this.tabs[i].isIncognito === closedIncognito) { return this.tabs[i].id; }
+    }
+    return this.tabs[this.tabs.length - 1].id;
+  }
   private closeTab(id: string): void {
+    const wasInSwitcher = this.showTabSwitcher;
     const closedIdx = this.tabs.findIndex((t: BrowserTab) => t.id === id);
     const closed = closedIdx >= 0 ? this.tabs[closedIdx] : undefined;
     if (closed) {
@@ -657,7 +1194,8 @@ struct Index {
         this.showUndo(`已关闭「${snapTitle}」`, () => {
           const restored = this.makeTab(snapUrl, false, snapDesktop, snapTitle);
           const idx = Math.max(0, Math.min(this.tabs.length, closedIdx));
-          this.tabs = [...this.tabs.slice(0, idx), restored, ...this.tabs.slice(idx)]; this.activateTab(restored.id);
+          this.tabs = [...this.tabs.slice(0, idx), restored, ...this.tabs.slice(idx)];
+          this.activateTab(restored.id, this.showTabSwitcher);
         });
       }
       if (this.activePlayingMedia !== null && this.activePlayingTabId === closed.id && closed.isIncognito) {
@@ -672,10 +1210,17 @@ struct Index {
       }
       KernelOptimizer.clearIncognitoSession();
       AdBlocker.clearIncognitoSession();
+      SitePermissionManager.clearIncognitoSession();
       this.syncAdBlockUiState();
+      this.syncSitePermissionUiState();
     }
     if (this.tabs.length === 0) { this.createTab('', false, true); return; }
-    if (this.activeTabId === id) { this.activateTab(this.tabs[this.tabs.length - 1].id); } else { this.syncState(); this.persistSession(); }
+    if (this.activeTabId === id) {
+      const nextId = this.pickFallbackTabIdAfterClose(closedIdx, closed ? closed.isIncognito : false);
+      this.activateTab(nextId, wasInSwitcher);
+    } else {
+      this.syncState(); this.persistSession();
+    }
   }
   private closeGroup(incognito: boolean): void {
     const keep: BrowserTab[] = [];
@@ -689,21 +1234,80 @@ struct Index {
       }
       KernelOptimizer.clearIncognitoSession();
       AdBlocker.clearIncognitoSession();
+      SitePermissionManager.clearIncognitoSession();
       this.syncAdBlockUiState();
+      this.syncSitePermissionUiState();
     }
     this.tabs = keep;
     if (keep.length === 0) { this.createTab('', false, true); }
-    else if (!keep.some((t: BrowserTab) => t.id === this.activeTabId)) { this.activateTab(keep[keep.length - 1].id); }
+    else if (!keep.some((t: BrowserTab) => t.id === this.activeTabId)) { this.activateTab(keep[keep.length - 1].id, this.showTabSwitcher); }
     else { this.syncState(); this.persistSession(); }
     this.toast(incognito ? '已关闭全部无痕标签页' : '已关闭全部标签页');
   }
   private applyMemory(): number { return KernelOptimizer.applyMemorySaver(this.tabs, this.activeTabId, this.settings.memorySaverEnabled, this.settings.maxLiveTabs); }
 
+  private recordOmniboxRecent(rawInput: string, resolvedUrl: string, queryHint?: string): void {
+    const active = this.activeTab();
+    if (active !== null && active.isIncognito) { return; }
+    const trimmed = (rawInput || '').trim();
+    if (trimmed.length === 0 || resolvedUrl.length === 0) { return; }
+    const hasSearchHint = typeof queryHint === 'string' && queryHint.trim().length > 0;
+    const isUrl = !hasSearchHint && UrlHelper.looksLikeUrl(trimmed);
+    const kind: 'search' | 'url' = isUrl ? 'url' : 'search';
+    const label = hasSearchHint ? queryHint!.trim() : (isUrl ? (UrlHelper.formatDisplayHost(resolvedUrl) || trimmed) : trimmed);
+    const dedupeKey = kind === 'search' ? label.toLowerCase() : resolvedUrl;
+    const filtered = this.omniboxRecent.filter((item: OmniboxRecentEntry) => {
+      if (item.kind !== kind) { return true; }
+      return (kind === 'search' ? item.query.toLowerCase() : item.targetUrl) !== dedupeKey;
+    });
+    const entry: OmniboxRecentEntry = {
+      id: `ob_${Date.now()}_${Math.floor(Math.random() * 999)}`,
+      kind,
+      query: label,
+      targetUrl: resolvedUrl,
+      visitedAt: Date.now()
+    };
+    this.omniboxRecent = [entry, ...filtered].slice(0, 30);
+    StorageService.saveOmniboxRecent(this.omniboxRecent);
+  }
+
+  private deleteOmniboxRecent(id: string): void {
+    this.omniboxRecent = this.omniboxRecent.filter((e: OmniboxRecentEntry) => e.id !== id);
+    StorageService.saveOmniboxRecent(this.omniboxRecent);
+  }
+
+  private clearOmniboxRecent(): void {
+    if (this.omniboxRecent.length === 0) { return; }
+    const prev = this.omniboxRecent.slice();
+    this.omniboxRecent = [];
+    StorageService.saveOmniboxRecent([]);
+    this.showUndo('已清空最近搜索与访问记录', () => {
+      this.omniboxRecent = prev;
+      StorageService.saveOmniboxRecent(prev);
+    });
+  }
+
+  private navigateFromOmnibox(raw: string, queryHint?: string): void {
+    const url = UrlHelper.resolveInput(raw, this.settings.searchEngine);
+    if (url.length === 0) { return; }
+    this.recordOmniboxRecent(raw, url, queryHint);
+    this.navigate(raw);
+  }
+
   private navigate(raw: string): void {
     const url = UrlHelper.resolveInput(raw, this.settings.searchEngine); if (url.length === 0) { return; }
     const active = this.activeTab(); if (active === null) { this.createTab(url, false, true); return; }
-    this.showOmnibox = false; this.isToolbarVisible = true; this.showScrollTopFab = false; this.lastScrollY = 0; this.scrollAccum = 0;
-    active.isReaderMode = false; active.url = url; active.title = UrlHelper.formatDisplayHost(url);
+    this.showOmnibox = false; this.restoreActiveWebIfNeeded(); this.isToolbarVisible = true; this.showScrollTopFab = false; this.lastScrollY = 0; this.scrollAccum = 0;
+    const prevHost = active.committedHost.length > 0 ? active.committedHost : UrlHelper.formatDisplayHost(active.url);
+    const nextDisplayHost = UrlHelper.formatDisplayHost(url);
+    active.navSeq++;
+    if (prevHost !== nextDisplayHost) {
+      active.themeColor = '';
+      active.themeColorNativeDark = false;
+      this.clearThemeSampleTimers();
+    }
+    active.committedHost = nextDisplayHost;
+    active.isReaderMode = false; active.url = url; active.title = nextDisplayHost;
     active.isLoading = true; active.progress = 12; active.loadError = ''; active.lastActiveTime = Date.now();
     // Explicit omnibox/bookmark/shortcut navigation unlocks any previous site-lock if navigating to a different site
     const prevLocked = AdBlocker.getTabLockedSite(active.id);
@@ -734,6 +1338,15 @@ struct Index {
     this.pullTimerId = setTimeout(() => { this.pullTimerId = -1; this.isPullRefreshing = false; }, 1200);
   }
   private toggleToolbarPos(): void {
+    if (this.viewport.effectiveToolbarPosition === ToolbarPosition.SIDE_FLOATING) {
+      this.setSideDockExpanded(false);
+      this.patchSettings((d: BrowserSettings) => { d.sideFloatingToolbar = false; });
+      this.isToolbarVisible = true;
+      const cur = this.settings.toolbarPosition;
+      const fallbackLabel = cur === ToolbarPosition.TOP ? '顶部固定' : (cur === ToolbarPosition.BOTTOM_FIXED ? '底部固定' : '底部悬浮');
+      this.toast(`已切回${fallbackLabel}工具栏`);
+      return;
+    }
     const cur = this.settings.toolbarPosition;
     const nextPos = cur === ToolbarPosition.BOTTOM
       ? ToolbarPosition.BOTTOM_FIXED
@@ -754,6 +1367,7 @@ struct Index {
     this.withCtrl((c: webview.WebviewController, t: BrowserTab) => {
       ReaderModeEngine.toggleReaderMode(c, this.palette.isDark, DEFAULT_READER_FONT_PX).then((on: boolean) => {
         t.isReaderMode = on; this.syncState(); this.toast(on ? '已开启阅读模式' : '已退出阅读模式');
+        this.scheduleThemeColorSample(t, 80);
       });
     });
   }
@@ -918,12 +1532,18 @@ struct Index {
     const engineChanged = next.searchEngine !== this.settings.searchEngine;
     const renderChanged = next.renderMode !== this.settings.renderMode;
     const snifferChanged = next.mediaSnifferEnabled !== this.settings.mediaSnifferEnabled;
+    const ptrChanged = next.pullToRefreshEnabled !== this.settings.pullToRefreshEnabled;
     const adBlockChanged = next.adBlockEnabled !== this.settings.adBlockEnabled ||
       next.adBlockBlockPopups !== this.settings.adBlockBlockPopups;
+    const popupsChanged = next.adBlockBlockPopups !== this.settings.adBlockBlockPopups;
+    const appLaunchChanged = next.blockAppSchemes !== this.settings.blockAppSchemes;
     this.settings = next;
     UserAgentManager.setGlobalPreset(next.userAgentPreset, next.customUserAgent);
     AdBlocker.setEnabled(next.adBlockEnabled);
     AdBlocker.setPopupGuardEnabled(next.adBlockBlockPopups);
+    if (popupsChanged) { SitePermissionManager.setGlobalDefault('popups', next.adBlockBlockPopups ? 'block' : 'allow'); }
+    if (appLaunchChanged) { SitePermissionManager.setGlobalDefault('app_launch', next.blockAppSchemes ? 'block' : 'allow'); }
+    if (popupsChanged || appLaunchChanged) { this.syncSitePermissionUiState(); }
     MediaSniffer.setEnabled(next.mediaSnifferEnabled);
     StorageService.saveSettings(next); this.syncGripRunning();
     if (!next.autoHideToolbar) { this.isToolbarVisible = true; }
@@ -932,6 +1552,9 @@ struct Index {
     }
     if (snifferChanged) {
       this.applyMediaSnifferSetting(next.mediaSnifferEnabled);
+    }
+    if (ptrChanged) {
+      this.applyPullToRefreshSetting(next.pullToRefreshEnabled);
     }
     if (engineChanged && this.privacyAccepted) {
       KernelOptimizer.preconnectUrl(getSearchEngineOption(next.searchEngine).origin);
@@ -977,7 +1600,7 @@ struct Index {
   }
 
   private getDocumentStartScripts(isIncognito: boolean): Array<ScriptItem> {
-    const key = `${isIncognito ? '1' : '0'}_${this.settings.adBlockEnabled}_${this.adBlockRevision}_${this.settings.mediaSnifferEnabled}`;
+    const key = `${isIncognito ? '1' : '0'}_${this.settings.adBlockEnabled}_${this.adBlockRevision}_${this.settings.mediaSnifferEnabled}_${this.settings.pullToRefreshEnabled}`;
     if (!isIncognito && key === this.cachedDocStartNormalKey) {
       return this.cachedDocStartNormal;
     }
@@ -993,6 +1616,10 @@ struct Index {
       const msScripts = MediaSniffer.getDocumentStartScripts();
       for (let i = 0; i < msScripts.length; i++) { list.push(msScripts[i]); }
     }
+    if (this.settings.pullToRefreshEnabled) {
+      list.push({ script: PullRefreshGuard.getDocumentStartScript(), scriptRules: ['*'] });
+    }
+    list.push({ script: StatusBarColorEngine.getDocumentStartScript(), scriptRules: ['*'] });
     if (isIncognito) {
       this.cachedDocStartIncognitoKey = key;
       this.cachedDocStartIncognito = list;
@@ -1155,6 +1782,7 @@ struct Index {
   }
 
   private openAdBlockRulesSheet(): void {
+    this.clearActiveWebSelection();
     this.syncAdBlockUiState();
     this.showAdBlockRulesSheet = true;
   }
@@ -1376,6 +2004,118 @@ struct Index {
     });
   }
 
+  private applySampledThemeColor(tab: BrowserTab, payload: string): void {
+    const parsed = StatusBarColorEngine.parseBridgePayload(payload);
+    if (!parsed.valid) { return; }
+    tab.themeColor = parsed.hex;
+    tab.themeColorNativeDark = parsed.pageNativeDark;
+    if (tab.id === this.activeTabId) {
+      if (this.activePageThemeColor !== parsed.hex || this.activePageThemeNativeDark !== parsed.pageNativeDark) {
+        this.activePageThemeColor = parsed.hex;
+        this.activePageThemeNativeDark = parsed.pageNativeDark;
+        this.syncSystemStatusBar();
+      }
+    }
+  }
+
+  private sampleTabThemeColor(tab: BrowserTab): void {
+    if (!tab.isControllerAttached || tab.isNewTab || tab.isSleeping) { return; }
+    const seq = tab.navSeq;
+    try {
+      tab.controller.runJavaScript(StatusBarColorEngine.getSampleOnceExpression()).then((res: string) => {
+        if (tab.navSeq !== seq) { return; }
+        this.applySampledThemeColor(tab, res);
+      }).catch(() => {});
+    } catch (_e) {}
+  }
+
+  private scheduleThemeColorSample(tab: BrowserTab, delayMs: number, lateDelayMs: number = 0): void {
+    if (tab.id !== this.activeTabId) { return; }
+    if (this.themeColorTimerId !== -1) { clearTimeout(this.themeColorTimerId); this.themeColorTimerId = -1; }
+    const tabId = tab.id;
+    const seq = tab.navSeq;
+    this.themeColorTimerId = setTimeout(() => {
+      this.themeColorTimerId = -1;
+      const target = this.tabs.find((x: BrowserTab) => x.id === tabId);
+      if (target && target.navSeq === seq) { this.sampleTabThemeColor(target); }
+    }, delayMs);
+    if (lateDelayMs > delayMs) {
+      if (this.themeLateTimerId !== -1) { clearTimeout(this.themeLateTimerId); this.themeLateTimerId = -1; }
+      this.themeLateTimerId = setTimeout(() => {
+        this.themeLateTimerId = -1;
+        const target = this.tabs.find((x: BrowserTab) => x.id === tabId);
+        if (target && target.navSeq === seq) { this.sampleTabThemeColor(target); }
+      }, lateDelayMs);
+    }
+  }
+
+  private attachThemeColorBridge(tab: BrowserTab): void {
+    if (!tab.isControllerAttached || this.boundThemeColorControllers.has(tab.controller)) { return; }
+    const proxy: ThemeColorBridgeProxy = {
+      report: (payload: string): void => {
+        this.liveThemeBridgeTabs.add(tab.id);
+        this.applySampledThemeColor(tab, payload);
+      }
+    };
+    try {
+      tab.controller.registerJavaScriptProxy(proxy, MOLLY_THEME_COLOR_BRIDGE, [], ['report']);
+      this.boundThemeColorControllers.add(tab.controller);
+    } catch (_e) {}
+  }
+
+  private attachPtrBridge(tab: BrowserTab): void {
+    if (!this.settings.pullToRefreshEnabled || !tab.isControllerAttached || this.boundPtrControllers.has(tab.controller)) { return; }
+    const proxy: PtrBridgeProxy = {
+      report: (payload: string): void => {
+        if (payload === 'ready') {
+          this.livePtrBridgeTabs.add(tab.id);
+          return;
+        }
+        this.livePtrBridgeTabs.add(tab.id);
+        if (tab.id !== this.activeTabId) { return; }
+        const allowed = PullRefreshGuard.parseBridgeDecision(payload);
+        this.webPtrTouchDecision = allowed ? 'allow' : 'deny';
+        if (!allowed) {
+          this.pullEligible = false;
+          this.pullHapticFired = false;
+          if (this.pullDistanceVp !== 0) { this.pullDistanceVp = 0; }
+        }
+      }
+    };
+    try {
+      tab.controller.registerJavaScriptProxy(proxy, MOLLY_PTR_BRIDGE_NAME, [], ['report']);
+      this.boundPtrControllers.add(tab.controller);
+    } catch (_e) {}
+  }
+
+  private detachPtrBridge(tab: BrowserTab): void {
+    if (tab.isControllerAttached) {
+      try { tab.controller.runJavaScript(PullRefreshGuard.getStopScript()).catch(() => {}); } catch (_e) {}
+      if (this.boundPtrControllers.has(tab.controller)) {
+        try { tab.controller.deleteJavaScriptRegister(MOLLY_PTR_BRIDGE_NAME); } catch (_e) {}
+      }
+    }
+    this.boundPtrControllers.delete(tab.controller);
+    this.livePtrBridgeTabs.delete(tab.id);
+  }
+
+  private applyPullToRefreshSetting(enabled: boolean): void {
+    this.pullEligible = false;
+    this.pullHapticFired = false;
+    this.webPtrTouchDecision = 'pending';
+    if (this.pullDistanceVp !== 0) { this.pullDistanceVp = 0; }
+    for (let i = 0; i < this.tabs.length; i++) {
+      const t = this.tabs[i];
+      if (!t.isControllerAttached || t.isSleeping || t.isNewTab) { continue; }
+      if (enabled) {
+        this.attachPtrBridge(t);
+        try { t.controller.runJavaScript(PullRefreshGuard.getDocumentStartScript()).catch(() => {}); } catch (_e) {}
+      } else {
+        this.detachPtrBridge(t);
+      }
+    }
+  }
+
   private attachMediaBridge(tab: BrowserTab): void {
     if (!this.settings.mediaSnifferEnabled || !tab.isControllerAttached || this.boundMediaControllers.has(tab.controller)) { return; }
     const proxy: MediaBridgeProxy = {
@@ -1485,6 +2225,8 @@ struct Index {
 
   private openMediaSniffSheet(): void {
     if (!this.settings.mediaSnifferEnabled) { return; }
+    this.setSideDockExpanded(false);
+    this.clearActiveWebSelection();
     const items = MediaSniffer.getItemsForTab(this.activeTabId);
     this.activeSniffedItems = items;
     this.showMediaSniffSheet = true;
@@ -1581,8 +2323,24 @@ struct Index {
   private onWebScroll(t: BrowserTab, y: number): void {
     if (t.id !== this.activeTabId) { return; }
     t.lastScrollY = y; const delta = y - this.lastScrollY; const blocked = this.hasBlockingOverlay();
+    if (this.sideDockExpanded && Math.abs(delta) > 8) { this.setSideDockExpanded(false); }
     const scrolled = y > 16;
     if (this.isPageScrolled !== scrolled) { this.isPageScrolled = scrolled; }
+    // When JS bridge is already active, in-page passive scroll listener reports color changes with zero host IPC churn
+    if (!this.liveThemeBridgeTabs.has(t.id) && this.themeScrollTimerId === -1) {
+      const nowScroll = Date.now();
+      const delay = nowScroll - this.lastThemeScrollSampleAt >= 280 ? 180 : 320;
+      const scrollTabId = t.id;
+      const scrollSeq = t.navSeq;
+      this.themeScrollTimerId = setTimeout(() => {
+        this.themeScrollTimerId = -1;
+        this.lastThemeScrollSampleAt = Date.now();
+        const active = this.activeTab();
+        if (active !== null && active.id === scrollTabId && active.navSeq === scrollSeq) {
+          this.sampleTabThemeColor(active);
+        }
+      }, delay);
+    }
     if (y <= 180 || blocked) { if (this.showScrollTopFab) { this.showScrollTopFab = false; } }
     else if (y > 680 && delta < -6 && !this.showScrollTopFab) { this.showScrollTopFab = true; }
     else if (delta > 16 && this.showScrollTopFab) { this.showScrollTopFab = false; }
@@ -1612,7 +2370,15 @@ struct Index {
   }
 
   build() {
-    Stack({ alignContent: this.settings.toolbarPosition === ToolbarPosition.TOP ? Alignment.Top : Alignment.Bottom }) {
+    Stack({ alignContent: this.viewport.effectiveToolbarPosition === ToolbarPosition.TOP ? Alignment.Top : Alignment.Bottom }) {
+      // 0. Dedicated Top Status-Bar Color Fusion Backdrop (direct leaf child of root Stack; expands TOP only, zero WebView relayout, zero bottom 3-button nav bleed)
+      Column()
+        .width('100%').height('100%')
+        .backgroundColor(this.effectiveStatusBarBg())
+        .animation(fastMotion(MOTION_SHEET, this.reducedMotion))
+        .expandSafeArea([SafeAreaType.SYSTEM], [SafeAreaEdge.TOP])
+        .hitTestBehavior(HitTestMode.None)
+
       // 1. Web Viewport + New Tab Page + Network Error
       Stack({ alignContent: Alignment.Center }) {
         Stack() {
@@ -1625,7 +2391,10 @@ struct Index {
               .multiWindowAccess(true).allowWindowOpenMethod(true)
               .imageAccess(!this.settings.noImageMode).onlineImageAccess(!this.settings.noImageMode)
               .zoomAccess(true).overviewModeAccess(true).mixedMode(MixedMode.None).textZoomRatio(this.settings.textZoom)
-              .cacheMode(CacheMode.Default).mediaPlayGestureAccess(true)
+              .geolocationAccess(true)
+              .cacheMode(CacheMode.Default)
+              .mediaPlayGestureAccess(this.sitePermissionRevision >= 0 &&
+                SitePermissionManager.resolveDecision(tab.url, 'autoplay', tab.isIncognito) !== 'allow')
               .javaScriptOnDocumentStart(this.getDocumentStartScripts(tab.isIncognito))
               .darkMode(this.palette.isDark ? WebDarkMode.On : WebDarkMode.Off).forceDarkAccess(this.palette.isDark && this.settings.forceWebDark)
               .onControllerAttached(() => {
@@ -1635,6 +2404,8 @@ struct Index {
                 if (tab.isMuted) { try { tab.controller.setAudioMuted(true); } catch (_e) {} }
                 if (this.settings.adBlockEnabled) { this.attachAdBlockBridge(tab); }
                 if (this.settings.mediaSnifferEnabled) { this.attachMediaBridge(tab); }
+                if (this.settings.pullToRefreshEnabled) { this.attachPtrBridge(tab); }
+                this.attachThemeColorBridge(tab);
                 this.downloadManager.attachToController(tab.controller, this.appSubDir('downloads'), (recs: DownloadRecord[]) => {
                   this.handleDownloadsUpdated(recs);
                 });
@@ -1654,19 +2425,29 @@ struct Index {
                 tab.isControllerAttached = false; tab.isWebActive = null; tab.isLoading = false;
                 this.boundMediaControllers.delete(tab.controller);
                 this.boundAdBlockControllers.delete(tab.controller);
+                this.boundPtrControllers.delete(tab.controller);
+                this.boundThemeColorControllers.delete(tab.controller);
+                this.livePtrBridgeTabs.delete(tab.id);
+                this.liveThemeBridgeTabs.delete(tab.id);
                 if (tab.id === this.activeTabId && tab.url.length > 0) {
                   tab.controller = new webview.WebviewController();
                   this.mountedWebTabs = this.mountedWebTabs.filter((x: BrowserTab) => x.id !== tab.id);
-                  setTimeout(() => { this.syncState(); }, 60);
+                  if (this.renderRecoverTimerId !== -1) { clearTimeout(this.renderRecoverTimerId); }
+                  this.renderRecoverTimerId = setTimeout(() => { this.renderRecoverTimerId = -1; this.syncState(); }, 60);
                 }
               })
               .onLoadIntercept((e) => {
                 const req = e?.data;
                 const u = req ? req.getRequestUrl() : '';
                 if (!u || u.length === 0) { return false; }
-                if (this.settings.blockAppSchemes && !ResourceAccelerator.isSafeNavigationScheme(u)) {
-                  this.toast('已拦截外部应用唤起');
-                  return true;
+                if (!ResourceAccelerator.isSafeNavigationScheme(u)) {
+                  const appLaunchDecision = SitePermissionManager.resolveDecision(tab.url, 'app_launch', tab.isIncognito);
+                  SitePermissionManager.markTabPermissionObserved(tab.id, 'app_launch', appLaunchDecision);
+                  if (appLaunchDecision === 'block') {
+                    if (tab.id === this.activeTabId) { this.syncSitePermissionUiState(false); }
+                    this.toast('已拦截外部应用唤起');
+                    return true;
+                  }
                 }
                 if (req && req.isMainFrame()) {
                   const decision = AdBlocker.evaluateMainFrameRedirect(tab.id, u);
@@ -1710,12 +2491,26 @@ struct Index {
               })
               .onConsole((e) => {
                 if (!tab.isReaderMode) { return false; }
-                if ((e?.message ? e.message.getMessage() : '') === READER_EXIT_SIGNAL) { tab.isReaderMode = false; this.syncState(); return true; }
+                if ((e?.message ? e.message.getMessage() : '') === READER_EXIT_SIGNAL) {
+                  tab.isReaderMode = false; this.syncState(); this.scheduleThemeColorSample(tab, 80); return true;
+                }
                 return false;
               })
               .onPageBegin((e) => {
+                const prevHost = tab.committedHost.length > 0 ? tab.committedHost : UrlHelper.formatDisplayHost(tab.url);
                 if (e?.url) { tab.url = e.url; }
-                tab.isLoading = true; tab.isReaderMode = false; tab.progress = 15; tab.loadError = ''; tab.blockedCount = 0;
+                const nextHost = UrlHelper.formatDisplayHost(tab.url);
+                tab.navSeq++;
+                this.liveThemeBridgeTabs.delete(tab.id);
+                if (prevHost !== nextHost) {
+                  tab.themeColor = '';
+                  tab.themeColorNativeDark = false;
+                  if (tab.id === this.activeTabId) { this.clearThemeSampleTimers(); }
+                }
+                tab.committedHost = nextHost;
+                tab.isLoading = true; tab.isReaderMode = false; tab.progress = 15; tab.loadError = ''; tab.blockedCount = 0; tab.blockedPopupCount = 0;
+                SitePermissionManager.clearTabVolatileState(tab.id);
+                this.cancelPendingPermissionsForTab(tab.id);
                 if (tab.id === this.activeTabId) { this.isElementPickerActive = false; }
                 if (tab.isControllerAttached) {
                   AdBlocker.applyControllerAdsBlock(tab.controller, tab.url, tab.isIncognito);
@@ -1726,7 +2521,8 @@ struct Index {
                   MediaSniffer.resetTab(tab.id, tab.url);
                   if (tab.id === this.activeTabId) { this.activeSniffedMediaCount = 0; this.activeSniffedItems = []; }
                 }
-                if (tab.id === this.activeTabId) { this.isPageScrolled = false; this.lastScrollY = 0; this.scrollAccum = 0; }
+                this.livePtrBridgeTabs.delete(tab.id);
+                if (tab.id === this.activeTabId) { this.isPageScrolled = false; this.lastScrollY = 0; this.scrollAccum = 0; this.webPtrTouchDecision = 'pending'; }
                 AdBlocker.resetTabCount(tab.id); PerformanceMonitor.recordPageStart(tab.id); this.syncState();
               })
               .onProgressChange((e) => {
@@ -1751,6 +2547,9 @@ struct Index {
                   this.bumpUiRevisionIfNeeded();
                 }
               })
+              .onPageVisible(() => {
+                this.sampleTabThemeColor(tab);
+              })
               .onPageEnd((e) => {
                 if (e?.url) { tab.url = e.url; }
                 tab.isLoading = false; tab.progress = 100; if (tab.id === this.activeTabId) { this.isPullRefreshing = false; }
@@ -1758,6 +2557,8 @@ struct Index {
                 if (tab.isControllerAttached) {
                   const hostCss = AdBlocker.getHostCosmeticInjectScript(tab.url, tab.isIncognito);
                   if (hostCss.length > 0) { try { tab.controller.runJavaScript(hostCss).catch(() => {}); } catch (_err) {} }
+                  this.sampleTabThemeColor(tab);
+                  this.scheduleThemeColorSample(tab, 450, 3200);
                 }
                 try {
                   tab.canGoBack = tab.controller.accessBackward(); tab.canGoForward = tab.controller.accessForward();
@@ -1786,6 +2587,7 @@ struct Index {
                       if (tab.id === this.activeTabId) { this.syncActiveSniffedMedia(); }
                     }
                   }
+                  if (tab.id === this.activeTabId) { this.scheduleThemeColorSample(tab, 200); }
                   this.syncState();
                 } catch (_e) {}
               })
@@ -1802,21 +2604,69 @@ struct Index {
                 if (rawTarget.length === 0 || lowTarget === 'about:blank' || lowTarget.startsWith('javascript:')) {
                   return;
                 }
-                if (this.settings.blockAppSchemes && !ResourceAccelerator.isSafeNavigationScheme(rawTarget)) {
-                  this.toast('已拦截外部应用唤起');
-                  return;
+                if (!ResourceAccelerator.isSafeNavigationScheme(rawTarget)) {
+                  const appDecision = SitePermissionManager.resolveDecision(tab.url, 'app_launch', tab.isIncognito);
+                  SitePermissionManager.markTabPermissionObserved(tab.id, 'app_launch', appDecision);
+                  if (appDecision === 'block') {
+                    if (tab.id === this.activeTabId) { this.syncSitePermissionUiState(false); }
+                    this.toast('已拦截外部应用唤起');
+                    return;
+                  }
                 }
-                const popDecision = AdBlocker.evaluatePopup(tab.id, rawTarget, tab.url, e.isUserTrigger, tab.isIncognito);
-                if (popDecision.blocked) {
+
+                // Layered popup evaluation: Site Lock -> Per-site popup override -> Global popups + EasyList $popup
+                const sitePopupOverride = SitePermissionManager.getSiteOverride(tab.url, 'popups', tab.isIncognito);
+                const globalPopupDefault = SitePermissionManager.getGlobalDefault('popups');
+                const tempAllowed = AdBlocker.isPopupTemporarilyAllowed(tab.id, rawTarget);
+                let blocked = false;
+                let blockReason: NavBlockReason | 'site_popup_block' = '';
+
+                if (!tempAllowed) {
+                  // 1. Explicit per-tab Site Lock takes top precedence
+                  const lockedSite = AdBlocker.getTabLockedSite(tab.id);
+                  const targetHost = AdBlockRuleEngine.extractHost(rawTarget);
+                  if (lockedSite.length > 0 && targetHost.length > 0 &&
+                    AdBlockRuleEngine.extractRegistrableDomain(targetHost) !== lockedSite) {
+                    blocked = true;
+                    blockReason = 'site_lock';
+                  } else if (sitePopupOverride === 'block') {
+                    // 2. User explicitly set this site to strictly block all popups
+                    blocked = true;
+                    blockReason = 'site_popup_block';
+                  } else if (sitePopupOverride === 'allow') {
+                    // 3. User explicitly allowed popups for this site: only block explicit EasyList $popup ads (unless whitelisted)
+                    if (AdBlocker.shouldBlockPopupByAdRulesOnly(rawTarget, tab.url, tab.isIncognito)) {
+                      blocked = true;
+                      blockReason = 'ad_popup';
+                    }
+                  } else if (globalPopupDefault === 'allow') {
+                    if (AdBlocker.shouldBlockPopupByAdRulesOnly(rawTarget, tab.url, tab.isIncognito)) {
+                      blocked = true;
+                      blockReason = 'ad_popup';
+                    }
+                  } else {
+                    const popDecision = AdBlocker.evaluatePopup(tab.id, rawTarget, tab.url, e.isUserTrigger, tab.isIncognito);
+                    if (popDecision.blocked) {
+                      blocked = true;
+                      blockReason = popDecision.reason;
+                    }
+                  }
+                }
+
+                if (blocked) {
                   tab.blockedCount = AdBlocker.recordBlocked(tab.id, 1);
                   this.scheduleBlockedSync();
-                  // Only show actionable notice for explicit user-enabled Site Lock;
-                  // ad/untriggered popups increment shield count silently without clobbering user Undo bars.
-                  if (popDecision.reason === 'site_lock') {
+                  const popHost = UrlHelper.formatDisplayHost(rawTarget) || '新窗口';
+                  const ledger = SitePermissionManager.recordBlockedPopup(
+                    tab.id, tab.url, rawTarget, popHost, blockReason, !!e.isAlert, !!e.isUserTrigger
+                  );
+                  tab.blockedPopupCount = ledger.count;
+                  if (tab.id === this.activeTabId) { this.syncSitePermissionUiState(false); }
+
+                  if (blockReason === 'site_lock') {
                     const popUrl = rawTarget;
                     const inc = tab.isIncognito;
                     const sourceTab = tab;
-                    const popHost = UrlHelper.formatDisplayHost(popUrl) || '新窗口';
                     this.showUndo(`已锁定本站（拦截新窗口 ${popHost}）`, () => {
                       AdBlocker.allowSiteTemporarily(sourceTab.id, popUrl);
                       const allowedTab = this.makeTab(popUrl, inc, this.settings.desktopModeDefault);
@@ -1825,9 +2675,15 @@ struct Index {
                       this.tabAddedPulseSeq++;
                       this.activateTab(allowedTab.id);
                     }, '放行一次', 4500, false);
+                  } else if (ledger.shouldNotifyBanner && tab.id === this.activeTabId) {
+                    // 3A policy: non-ad-rule popups show one restrained banner per page load; ad_popup stays silent in badge/list
+                    this.showUndo(`已拦截弹出式窗口（${popHost}）`, () => {
+                      this.openBlockedPopupsSheet();
+                    }, '查看', 4200, false);
                   }
                   return;
                 }
+
                 const spawned = this.makeTab(rawTarget, tab.isIncognito, this.settings.desktopModeDefault);
                 this.tabs = [...this.tabs, spawned];
                 this.tabAddedPulseSeq++;
@@ -1838,7 +2694,9 @@ struct Index {
               .onFullScreenEnter((e) => { this.isFullScreenVideo = true; this.fullScreenHandler = e ? e.handler : null; this.setFullScreenWindowMode(true); })
               .onFullScreenExit(() => { this.isFullScreenVideo = false; this.fullScreenHandler = null; this.setFullScreenWindowMode(false); })
               .onShowFileSelector((e) => e ? this.openFileSelector(e.fileSelector, e.result) : false)
-              .onPermissionRequest((e) => { if (e?.request) { this.openPermissionRequest(e.request); } })
+              .onPermissionRequest((e) => { if (e?.request) { this.handleWebPermissionRequest(tab, e.request); } })
+              .onGeolocationShow((e) => { if (e?.geolocation) { this.handleWebGeolocationRequest(tab, e.origin || tab.url, e.geolocation); } })
+              .onScreenCaptureRequest((e) => { if (e?.handler) { this.handleWebScreenCaptureRequest(tab, e.handler); } })
               .onSslErrorEventReceive((e) => {
                 if (e?.handler) { e.handler.handleCancel(); }
                 tab.isLoading = false; tab.loadError = '此网站安全证书校验未通过，Molly 已阻止连接以保护您的隐私安全。'; this.syncState();
@@ -1853,9 +2711,9 @@ struct Index {
                 this.contextMenuData = { linkUrl, imageUrl, linkText: e.param ? (e.param.getSelectionText() || '') : '' };
                 fireHaptic(HAPTIC_LONG_PRESS); this.showContextMenu = true; return true;
               })
-              .onAlert((e) => { if (!e) { return false; } this.openJsDialog('alert', e.url || tab.url, e.message || '', '', e.result); return true; })
-              .onConfirm((e) => { if (!e) { return false; } this.openJsDialog('confirm', e.url || tab.url, e.message || '', '', e.result); return true; })
-              .onPrompt((e) => { if (!e) { return false; } this.openJsDialog('prompt', e.url || tab.url, e.message || '', e.value || '', e.result); return true; })
+              .onAlert((e) => { if (!e) { return false; } this.openJsDialog(tab.id, 'alert', e.url || tab.url, e.message || '', '', e.result); return true; })
+              .onConfirm((e) => { if (!e) { return false; } this.openJsDialog(tab.id, 'confirm', e.url || tab.url, e.message || '', '', e.result); return true; })
+              .onPrompt((e) => { if (!e) { return false; } this.openJsDialog(tab.id, 'prompt', e.url || tab.url, e.message || '', e.value || '', e.result); return true; })
               .onErrorReceive((e) => {
                 if (!e?.request?.isMainFrame()) { return; }
                 const code = e.error ? e.error.getErrorCode() : 0; const info = e.error ? e.error.getErrorInfo() : '网页加载失败';
@@ -1870,7 +2728,7 @@ struct Index {
           Column() {
             NewTabPage({
               palette: this.palette, isIncognito: this.activeIsIncognito, searchEngine: this.settings.searchEngine,
-              toolbarPosition: this.settings.toolbarPosition, autoHideToolbar: this.settings.autoHideToolbar,
+              toolbarPosition: this.viewport.effectiveToolbarPosition, autoHideToolbar: this.settings.autoHideToolbar,
               shortcuts: this.shortcuts, totalBlockedRequests: this.totalBlockedRequests,
               estimatedMemorySavedMb: PerformanceMonitor.estimateMemorySavedMb(this.sleepingTabCount, this.totalBlockedRequests),
               bottomClearance: this.viewport.chromeBottomAboveSafe,
@@ -1884,61 +2742,88 @@ struct Index {
             })
           }.width('100%').height('100%')
             .transition(
-              TransitionEffect.OPACITY.animation({ duration: MOTION_STANDARD, curve: Curve.FastOutSlowIn })
-                .combine(TransitionEffect.scale({ x: 0.96, y: 0.96 }).animation({ duration: MOTION_STANDARD, curve: Curve.FastOutSlowIn }))
+              TransitionEffect.OPACITY.animation(fastMotion(MOTION_STANDARD, this.reducedMotion))
+                .combine(TransitionEffect.scale({ x: 0.96, y: 0.96 }).animation(fastMotion(MOTION_STANDARD, this.reducedMotion)))
             )
         }
 
         if (!this.activeIsNewTab && this.activeLoadError.length > 0 && !this.activeIsLoading) {
-          Column({ space: 14 }) {
-            Stack({ alignContent: Alignment.Center }) { Image($r('app.media.ic_globe')).width(28).height(28).fillColor(this.palette.textSecondary) }.width(64).height(64).borderRadius(32).backgroundColor(this.palette.chipBg)
-            Text('无法访问此网站').fontSize(18).fontWeight(FontWeight.Medium).fontColor(this.palette.textPrimary)
-            Text(this.activeLoadError).fontSize(13).fontColor(this.palette.textSecondary).textAlign(TextAlign.Center).lineHeight(19)
-            Button('重新加载').height(40).fontSize(14).fontWeight(FontWeight.Medium).fontColor(this.palette.onAccent).backgroundColor(this.palette.accent).borderRadius(20).padding({ left: 24, right: 24 }).onClick(() => this.reloadOrStop())
-          }.width('100%').height('100%').padding(28).justifyContent(FlexAlign.Center).alignItems(HorizontalAlign.Center).backgroundColor(this.palette.pageBg).transition(fullPageTransition())
+          Column() {
+            EmptyStateView({
+              palette: this.palette,
+              icon: $r('app.media.ic_globe'),
+              title: '无法访问此网页',
+              subtitle: this.activeLoadError,
+              actionLabel: '重新加载',
+              onAction: () => this.reloadOrStop()
+            })
+          }.width('100%').height('100%').backgroundColor(this.palette.pageBg).transition(fullPageTransition(this.reducedMotion))
         }
       }.width('100%').height('100%').padding({ top: this.viewport.webPadTop, bottom: this.viewport.webPadBottom }).clip(true)
-        .animation({ duration: MOTION_SHEET, curve: Curve.FastOutSlowIn })
-        .backgroundColor(this.palette.pageBg).expandSafeArea([SafeAreaType.SYSTEM], [SafeAreaEdge.TOP, SafeAreaEdge.BOTTOM])
+        .backgroundColor(this.palette.pageBg)
+        .expandSafeArea([SafeAreaType.SYSTEM], this.viewport.webSafeAreaEdges)
+        .onTouch((e: TouchEvent) => {
+          if (e?.type === TouchType.Down && this.sideDockExpanded) {
+            this.setSideDockExpanded(false);
+          }
+        })
         .parallelGesture(
-          PanGesture({ direction: PanDirection.Down, distance: 14 })
+          PanGesture({ direction: PanDirection.Down, distance: 18 })
             .onActionStart(() => {
               this.pullHapticFired = false;
-              this.pullEligible = this.settings.pullToRefreshEnabled && !this.activeIsNewTab && !this.activeIsLoading && !this.isFullScreenVideo && !this.hasBlockingOverlay() && this.lastScrollY <= 2;
+              this.pullEligible = this.settings.pullToRefreshEnabled && !this.activeIsNewTab && !this.activeIsLoading &&
+                !this.isFullScreenVideo && !this.hasBlockingOverlay() && this.lastScrollY <= 2 &&
+                this.webPtrTouchDecision !== 'deny';
+              if (this.pullEligible && !this.livePtrBridgeTabs.has(this.activeTabId) && this.webPtrTouchDecision === 'pending') {
+                const active = this.activeTab();
+                if (active !== null && active.isControllerAttached && !active.isNewTab) {
+                  const gSeq = ++this.ptrPullGestureSeq;
+                  const tabId = active.id;
+                  try {
+                    active.controller.runJavaScript(PullRefreshGuard.getLastDecisionExpression()).then((res: string) => {
+                      if (this.ptrPullGestureSeq !== gSeq || this.activeTabId !== tabId) { return; }
+                      const allowed = PullRefreshGuard.parseBridgeDecision(res);
+                      this.webPtrTouchDecision = allowed ? 'allow' : 'deny';
+                      if (!allowed) {
+                        this.pullEligible = false;
+                        this.pullHapticFired = false;
+                        if (this.pullDistanceVp !== 0) { this.pullDistanceVp = 0; }
+                      }
+                    }).catch(() => {});
+                  } catch (_err) {}
+                }
+              }
             })
             .onActionUpdate((e: GestureEvent) => {
               if (!this.pullEligible || !e) { return; }
-              if (this.lastScrollY > 2) { this.pullEligible = false; if (this.pullDistanceVp !== 0) { this.pullDistanceVp = 0; } return; }
+              if (this.lastScrollY > 2 || this.webPtrTouchDecision === 'deny') {
+                this.pullEligible = false; this.pullHapticFired = false;
+                if (this.pullDistanceVp !== 0) { this.pullDistanceVp = 0; }
+                return;
+              }
+              if (this.webPtrTouchDecision !== 'allow') { return; }
               const dy = e.offsetY;
-              if (dy > 0) {
-                const quantized = Math.round(Math.min(220, dy) * 2) / 2;
+              const absX = Math.abs(e.offsetX);
+              if (this.pullDistanceVp === 0 && absX > Math.max(24, dy * 0.55)) {
+                this.pullEligible = false;
+                return;
+              }
+              const effectivePull = dy - DEEP_PULL_DEADZONE_VP;
+              if (effectivePull > 0) {
+                const quantized = Math.round(Math.min(DEEP_PULL_MAX_VP, effectivePull) * 2) / 2;
                 if (this.pullDistanceVp !== quantized) { this.pullDistanceVp = quantized; }
-                if (dy >= DEEP_PULL_THRESHOLD_VP && !this.pullHapticFired) { this.pullHapticFired = true; fireHaptic(HAPTIC_THRESHOLD); }
-                else if (dy < DEEP_PULL_THRESHOLD_VP - 12 && this.pullHapticFired) { this.pullHapticFired = false; }
+                if (effectivePull >= DEEP_PULL_THRESHOLD_VP && !this.pullHapticFired) { this.pullHapticFired = true; fireHaptic(HAPTIC_THRESHOLD); }
+                else if (effectivePull < DEEP_PULL_THRESHOLD_VP - 16 && this.pullHapticFired) { this.pullHapticFired = false; }
               } else if (this.pullDistanceVp !== 0) { this.pullDistanceVp = 0; }
             })
             .onActionEnd(() => {
-              if (this.pullEligible && this.pullDistanceVp >= DEEP_PULL_THRESHOLD_VP) { this.isPullRefreshing = true; this.pullDistanceVp = 0; this.triggerPullRefresh(); }
-              else if (this.pullDistanceVp !== 0) { this.pullDistanceVp = 0; }
+              if (this.pullEligible && this.webPtrTouchDecision !== 'deny' && this.pullDistanceVp >= DEEP_PULL_THRESHOLD_VP) {
+                this.isPullRefreshing = true; this.pullDistanceVp = 0; this.triggerPullRefresh();
+              } else if (this.pullDistanceVp !== 0) { this.pullDistanceVp = 0; }
               this.pullEligible = false; this.pullHapticFired = false;
             })
             .onActionCancel(() => { this.pullEligible = false; this.pullHapticFired = false; this.pullDistanceVp = 0; })
         )
-
-      // 1.5 Subtle Top Status-Bar Readability Scrim for Scrolled Immersive Modes (wide phone / square / landscape)
-      if (this.viewport.showImmersiveTopScrim && this.isPageScrolled) {
-        PassThroughLayer({ alignContent: Alignment.Top, hitMode: HitTestMode.None }) {
-          Row()
-            .width('100%').height(this.windowSafeInsets.safeTop)
-            .expandSafeArea([SafeAreaType.SYSTEM], [SafeAreaEdge.TOP])
-            .linearGradient({
-              direction: GradientDirection.Bottom,
-              colors: [[this.palette.isDark ? '#61202124' : '#61FFFFFF', 0.0], ['#00000000', 1.0]]
-            })
-            .hitTestBehavior(HitTestMode.None)
-            .transition(TransitionEffect.OPACITY.animation({ duration: MOTION_MICRO, curve: Curve.FastOutSlowIn }))
-        }
-      }
 
       // 2. Deep Pull-to-Refresh Puck
       if (!this.isFullScreenVideo && !this.activeIsNewTab && (this.pullDistanceVp > 0 || this.isPullRefreshing)) {
@@ -1957,40 +2842,48 @@ struct Index {
             .width(42).height(42).backgroundColor(this.palette.floatingBarBg).backgroundBlurStyle(BlurStyle.Thin).border({ width: 0.7, color: this.palette.floatingBorder })
             .shadow({ radius: 16, color: this.palette.shadowColor, offsetX: 0, offsetY: 4 })
             .margin({
-              left: Math.max(16, this.windowSafeInsets.safeLeft + 8),
-              right: Math.max(16, this.windowSafeInsets.safeRight + 8),
+              left: this.viewport.effectiveToolbarPosition === ToolbarPosition.SIDE_FLOATING && this.settings.smartAdaptiveLayout && this.effectiveHand() === 'left'
+                ? 70 : Math.max(16, this.windowSafeInsets.safeLeft + 8),
+              right: this.viewport.effectiveToolbarPosition === ToolbarPosition.SIDE_FLOATING && (!this.settings.smartAdaptiveLayout || this.effectiveHand() !== 'left')
+                ? 70 : Math.max(16, this.windowSafeInsets.safeRight + 8),
               bottom: this.viewport.scrollFabBottomMargin
             })
             .onClick(() => { this.showScrollTopFab = false; this.withCtrl((c: webview.WebviewController) => { ReaderModeEngine.scrollToTop(c); }); })
-            .transition(TransitionEffect.OPACITY.animation({ duration: MOTION_MICRO, curve: Curve.FastOutSlowIn }).combine(TransitionEffect.scale({ x: 0.86, y: 0.86 }).animation({ duration: MOTION_MICRO, curve: Curve.FastOutSlowIn })))
+            .transition(TransitionEffect.OPACITY.animation(fastMotion(MOTION_MICRO, this.reducedMotion)).combine(TransitionEffect.scale({ x: 0.86, y: 0.86 }).animation(fastMotion(MOTION_MICRO, this.reducedMotion))))
         }
       }
 
       // 4. Chrome Single-Row Toolbar (direct sibling in root Stack — zero .position() so expandSafeArea & sibling hit-blocking both work 100% natively)
       if (!this.isFullScreenVideo) {
         ChromeToolbar({
-          palette: this.palette, toolbarPosition: this.settings.toolbarPosition, isVisible: this.viewport.effectiveToolbarVisible,
+          palette: this.palette, toolbarPosition: this.viewport.effectiveToolbarPosition, isVisible: this.viewport.effectiveToolbarVisible,
           viewport: this.viewport, reducedMotion: this.reducedMotion, currentUrl: this.activeUrl, isNewTab: this.activeIsNewTab,
           isLoading: this.activeIsLoading, progress: this.activeProgress, canGoBack: this.activeCanGoBack, canGoForward: this.activeCanGoForward,
           tabCount: this.activeGroupTabCount, tabAddedPulseSeq: this.tabAddedPulseSeq, isIncognito: this.activeIsIncognito, isDesktopMode: this.activeIsDesktopMode, isReaderMode: this.activeIsReaderMode,
           isMuted: this.activeIsMuted, blockedCount: this.activeBlockedCount,
+          blockedPopupCount: this.activeBlockedPopupCount,
           sniffedMediaCount: this.settings.mediaSnifferEnabled ? this.activeSniffedMediaCount : 0,
           activeDownloadCount: this.activeDownloadCount,
-          effectiveHand: this.effectiveHand(), smartAdaptiveLayout: this.settings.smartAdaptiveLayout, layout: this.layout,
+          effectiveHand: this.sideLockedHand !== null ? this.sideLockedHand : this.effectiveHand(),
+          smartAdaptiveLayout: this.settings.smartAdaptiveLayout, layout: this.layout,
+          sideExpanded: this.sideDockExpanded, sideDockRatioY: this.settings.sideDockRatioY,
+          onToggleSideExpanded: (exp: boolean) => this.setSideDockExpanded(exp),
+          onSideDockRatioYChange: (ratioY: number) => this.patchSettings((d: BrowserSettings) => { d.sideDockRatioY = ratioY; }),
           onBack: () => this.withCtrl((c: webview.WebviewController) => { if (c.accessBackward()) { c.backward(); this.isToolbarVisible = true; } }),
           onForward: () => this.withCtrl((c: webview.WebviewController) => { if (c.accessForward()) { c.forward(); this.isToolbarVisible = true; } }),
           onBackLongPress: () => this.openTabHistory(false), onForwardLongPress: () => this.openTabHistory(true),
-          onReloadOrStop: () => this.reloadOrStop(), onOmniboxTap: () => this.openOmnibox(), onSiteInfoTap: () => { this.showSiteInfo = true; },
+          onReloadOrStop: () => this.reloadOrStop(), onOmniboxTap: () => this.openOmnibox(), onSiteInfoTap: () => { this.setSideDockExpanded(false); this.clearActiveWebSelection(); this.syncSitePermissionUiState(false, true); this.showSiteInfo = true; },
+          onBlockedPopupTap: () => this.openBlockedPopupsSheet(),
           onMediaSniffTap: () => this.openMediaSniffSheet(),
-          onTabSwitcherTap: () => this.openTabSwitcher(), onTabCounterLongPress: () => { this.showTabQuickActions = true; },
-          onSwipeSwitchTab: (d: number) => this.swipeTab(d), onMenuTap: () => { this.ensureSecondaryHydrated(); this.showOverflowMenu = true; }
+          onTabSwitcherTap: () => this.openTabSwitcher(), onTabCounterLongPress: () => { this.setSideDockExpanded(false); this.clearActiveWebSelection(); this.showTabQuickActions = true; },
+          onSwipeSwitchTab: (d: number) => this.swipeTab(d), onMenuTap: () => { this.setSideDockExpanded(false); this.ensureSecondaryHydrated(); this.clearActiveWebSelection(); this.showOverflowMenu = true; }
         })
       }
 
       // 5. Find-in-Page Bar (direct sibling at same anchor edge as ChromeToolbar)
       if (this.showFindBar) {
         FindInPageBar({
-          palette: this.palette, toolbarPosition: this.settings.toolbarPosition, layout: this.layout,
+          palette: this.palette, toolbarPosition: this.viewport.effectiveToolbarPosition, layout: this.layout,
           safeLeft: this.windowSafeInsets.safeLeft, safeRight: this.windowSafeInsets.safeRight,
           activeMatchOrdinal: this.findActiveOrdinal, totalMatches: this.findTotalMatches,
           onSearch: (kw: string) => this.withCtrl((c: webview.WebviewController) => { if (kw.trim().length === 0) { c.clearMatches(); this.findActiveOrdinal = 0; this.findTotalMatches = 0; } else { c.searchAllAsync(kw); } }),
@@ -2001,7 +2894,7 @@ struct Index {
       // 6. Site Info Sheet
       if (this.showSiteInfo && !this.activeIsNewTab) {
         SiteInfoSheet({
-          palette: this.palette, toolbarPosition: this.settings.toolbarPosition,
+          palette: this.palette, toolbarPosition: this.viewport.effectiveToolbarPosition,
           topMargin: this.viewport.menuTopMargin, bottomMargin: this.viewport.menuBottomMargin,
           safeLeft: this.windowSafeInsets.safeLeft, safeRight: this.windowSafeInsets.safeRight,
           currentUrl: this.activeUrl, pageTitle: this.activeTitle,
@@ -2009,10 +2902,43 @@ struct Index {
           isSiteWhitelisted: AdBlocker.isWhitelisted(this.activeUrl, this.activeIsIncognito),
           isSiteLocked: this.activeSiteLocked, lockedSiteName: this.activeLockedSiteName,
           isReaderModeActive: this.activeIsReaderMode,
-          isDesktopMode: this.activeIsDesktopMode, isMuted: this.activeIsMuted, isIncognito: this.activeIsIncognito, textZoom: this.settings.textZoom, layout: this.layout,
+          isDesktopMode: this.activeIsDesktopMode, isMuted: this.activeIsMuted, isIncognito: this.activeIsIncognito, textZoom: this.settings.textZoom,
+          blockedPopupCount: this.activeBlockedPopupCount,
+          sitePopupDecision: this.activeSitePopupDecision,
+          sitePermissions: this.activeSitePermissions,
+          siteOverrideCount: this.activeSiteOverrideCount,
+          layout: this.layout,
+          sideAnchor: (this.settings.smartAdaptiveLayout &&
+            (this.viewport.effectiveToolbarPosition === ToolbarPosition.SIDE_FLOATING ||
+              (this.layout.floatingBarSideAnchor && this.viewport.effectiveToolbarPosition === ToolbarPosition.BOTTOM)))
+            ? (this.effectiveHand() === 'left' ? 'left' : 'right') : 'center',
           onDismiss: () => { this.showSiteInfo = false; }, onToggleSiteWhitelist: () => this.toggleWhitelist(),
           onToggleSiteLock: () => this.toggleActiveTabSiteLock(),
           onStartElementPicker: () => this.startElementPicker(), onOpenAdBlockRules: () => this.openAdBlockRulesSheet(),
+          onOpenBlockedPopups: () => this.openBlockedPopupsSheet(),
+          onOpenSitePermissions: () => this.openSiteSettings(this.activeIsIncognito ? '' : this.activeUrl, ''),
+          onCycleSitePermission: (t: SitePermissionType) => this.cycleActiveSitePermission(t),
+          onResetSitePermissions: () => {
+            const origin = SitePermissionManager.normalizeOrigin(this.activeUrl);
+            if (origin.length > 0) {
+              const inc = this.activeIsIncognito;
+              const snap = SitePermissionManager.getEntriesForOrigin(origin, inc);
+              const host = SitePermissionManager.extractDisplayHost(origin);
+              SitePermissionManager.resetOriginOverrides(origin, inc);
+              this.syncSitePermissionUiState(true);
+              if (snap.length > 0) {
+                this.showUndo(`已重置 ${host} 的权限`, () => {
+                  for (let i = 0; i < snap.length; i++) {
+                    const e = snap[i];
+                    SitePermissionManager.setSiteOverride(e.origin, e.type, e.decision, inc);
+                  }
+                  this.syncSitePermissionUiState(true);
+                });
+              } else {
+                this.toast('已重置此站点的全部权限');
+              }
+            }
+          },
           onToggleReaderMode: () => { this.showSiteInfo = false; this.toggleReader(); }, onToggleDesktopMode: () => { this.showSiteInfo = false; this.toggleDesktop(); },
           onToggleMute: () => this.toggleTabMute(), onChangeTextZoom: (z: number) => this.patchSettings((d: BrowserSettings) => { d.textZoom = z; }),
           onClearSiteData: () => { const a = this.activeTab(); if (a !== null) { KernelOptimizer.clearBrowsingCache([a], false); this.toast('已清除当前页面缓存'); } },
@@ -2023,7 +2949,7 @@ struct Index {
       // 7. Chrome 3-Dot Overflow Menu
       if (this.showOverflowMenu) {
         OverflowMenu({
-          palette: this.palette, toolbarPosition: this.settings.toolbarPosition,
+          palette: this.palette, toolbarPosition: this.viewport.effectiveToolbarPosition,
           topMargin: this.viewport.menuTopMargin, bottomMargin: this.viewport.menuBottomMargin,
           startPad: this.viewport.menuStartPad, endPad: this.viewport.menuEndPad,
           isNewTab: this.activeIsNewTab,
@@ -2042,7 +2968,7 @@ struct Index {
           onAddToSpeedDial: () => { if (!this.activeIsNewTab && this.activeUrl.length > 0) { this.shortcuts = ShortcutService.addShortcut(this.shortcuts, UrlHelper.displayTitle(this.activeTitle, this.activeUrl), this.activeUrl); this.toast('已添加到主页快捷方式'); } },
           onReload: () => this.reloadOrStop(), onOpenBookmarks: () => this.openPanel(ActivePanelType.BOOKMARKS), onOpenHistory: () => this.openPanel(ActivePanelType.HISTORY),
           onOpenDownloads: () => this.openDownloads(), onOpenOfflinePages: () => this.openPanel(ActivePanelType.OFFLINE), onSaveOfflinePage: () => this.saveCurrentPageOffline(),
-          onOpenFindInPage: () => { this.showFindBar = true; }, onCopyUrl: () => this.copyText(this.activeUrl),
+          onOpenFindInPage: () => { this.clearActiveWebSelection(); this.showFindBar = true; }, onCopyUrl: () => this.copyText(this.activeUrl),
           onSharePage: () => this.sharePage(this.activeTitle, this.activeUrl), onOpenPerformanceCenter: () => this.openPerformanceCenter(),
           onOpenMediaSniff: () => this.openMediaSniffSheet(), onStartElementPicker: () => this.startElementPicker(), onOpenSettings: () => this.openPanel(ActivePanelType.SETTINGS)
         })
@@ -2051,11 +2977,17 @@ struct Index {
       // 8. Omnibox Editor
       if (this.showOmnibox) {
         OmniboxOverlay({
-          palette: this.palette, toolbarPosition: this.settings.toolbarPosition, layout: this.layout,
+          palette: this.palette, toolbarPosition: this.viewport.effectiveToolbarPosition, layout: this.layout,
           initialUrl: this.activeIsNewTab ? '' : this.activeUrl, currentTitle: this.activeIsNewTab ? '' : this.activeTitle,
-          isIncognito: this.activeIsIncognito, searchEngine: this.settings.searchEngine, bookmarks: this.bookmarks, history: this.history,
-          onSubmit: (raw: string) => this.navigate(raw), onCopyUrl: (u: string) => this.copyText(u),
-          onShareUrl: (title: string, u: string) => this.sharePage(title, u), onDismiss: () => { this.showOmnibox = false; }
+          isIncognito: this.activeIsIncognito, searchEngine: this.settings.searchEngine,
+          omniboxRecent: this.omniboxRecent, history: this.history,
+          onSubmit: (raw: string, queryHint?: string) => this.navigateFromOmnibox(raw, queryHint),
+          onCopyUrl: (u: string) => this.copyText(u),
+          onShareUrl: (title: string, u: string) => this.sharePage(title, u),
+          onDeleteRecent: (id: string) => this.deleteOmniboxRecent(id),
+          onClearRecent: () => this.clearOmniboxRecent(),
+          onDismiss: () => this.dismissOmnibox(),
+          onRegisterBack: (h: (() => boolean) | undefined) => this.registerBack('omnibox', h)
         })
       }
 
@@ -2104,6 +3036,7 @@ struct Index {
           bookmarks: this.bookmarks, history: this.history, offlinePages: this.offlinePages, settings: this.settings,
           detectedHand: this.detectedHand, gripSource: this.gripSource, layout: this.layout, bookmarkPortingMode: this.bookmarkPortingMode,
           adBlockRuleCount: this.adBlockSummary.totalRuleCount,
+          sitePermissionOverrideCount: this.totalSitePermissionOverrides,
           onDismiss: () => { this.activePanel = ActivePanelType.NONE; }, onOpenUrl: (u: string) => this.navigate(u),
           onOpenUrlInNewTab: (u: string) => this.createTab(u, false, true), onCopyUrl: (u: string) => this.copyText(u),
           onEditBookmark: (id: string, title: string, url: string) => {
@@ -2124,6 +3057,7 @@ struct Index {
           onClearCacheAndCookies: () => { KernelOptimizer.clearBrowsingCache(this.tabs, true); this.toast('已清除浏览缓存与 Cookie'); },
           onCopyUserAgent: (ua: string) => this.copyText(ua), onOpenPerformanceCenter: () => this.openPerformanceCenter(),
           onOpenAdBlockRules: () => this.openAdBlockRulesSheet(),
+          onOpenSiteSettings: () => this.openSiteSettings('', ''),
           onOpenPrivacyPolicy: () => { this.showPrivacySheet = true; }, onUpdateSettings: (next: BrowserSettings) => this.updateSettings(next),
           onRegisterBack: (h: (() => boolean) | undefined) => this.registerBack('panels', h)
         })
@@ -2152,6 +3086,66 @@ struct Index {
           onRefreshAllSubscriptions: () => this.refreshAllAdBlockSubscriptions(),
           onRemoveSubscription: (id: string) => this.removeAdBlockSubscription(id),
           onRemoveWhitelistHost: (host: string) => this.removeAdBlockWhitelistHost(host)
+        })
+      }
+
+      // 11.6 Site Settings & Permissions Center
+      if (this.showSiteSettingsOverlay) {
+        SiteSettingsOverlay({
+          palette: this.palette,
+          layout: this.layout,
+          reducedMotion: this.reducedMotion,
+          initialOrigin: this.siteSettingsInitialOrigin,
+          initialPermissionType: this.siteSettingsInitialPerm,
+          revision: this.sitePermissionRevision,
+          onDismiss: () => { this.showSiteSettingsOverlay = false; },
+          onRegisterBack: (h: (() => boolean) | undefined) => this.registerBack('siteSettings', h),
+          onGlobalDefaultChanged: (t: SitePermissionType, d: SitePermissionDecision) => this.handleGlobalPermissionDefaultChanged(t, d),
+          onSiteOverrideChanged: (origin: string, t: SitePermissionType, d: SitePermissionDecision | null) =>
+            this.handleSitePermissionOverrideChanged(origin, t, d, false),
+          onResetOrigin: (origin: string) => {
+            const snap = SitePermissionManager.getEntriesForOrigin(origin, false);
+            const host = SitePermissionManager.extractDisplayHost(origin);
+            SitePermissionManager.resetOriginOverrides(origin, false);
+            this.syncSitePermissionUiState(true);
+            if (snap.length > 0) {
+              this.showUndo(`已重置 ${host} 的权限`, () => {
+                for (let i = 0; i < snap.length; i++) {
+                  const e = snap[i];
+                  SitePermissionManager.setSiteOverride(e.origin, e.type, e.decision, false);
+                }
+                this.syncSitePermissionUiState(true);
+              });
+            } else {
+              this.toast(`已重置 ${host} 的所有权限`);
+            }
+          },
+          onResetAll: () => {
+            SitePermissionManager.resetAllPersistentOverrides();
+            this.syncSitePermissionUiState();
+            this.toast('已重置所有网站权限为默认设置');
+          }
+        })
+      }
+
+      // 11.7 Blocked Popups Sheet
+      if (this.showBlockedPopupsSheet) {
+        BlockedPopupsSheet({
+          palette: this.palette,
+          layout: this.layout,
+          sourceUrl: this.activeUrl,
+          isIncognito: this.activeIsIncognito,
+          sitePopupDecision: this.activeSitePopupDecision,
+          records: this.activeBlockedPopups,
+          onDismiss: () => { this.showBlockedPopupsSheet = false; },
+          onOpenPopupOnce: (rec: BlockedPopupRecord) => this.openBlockedPopupOnce(rec),
+          onSetSitePopupPolicy: (decision: SitePermissionDecision | null) => {
+            const origin = SitePermissionManager.normalizeOrigin(this.activeUrl);
+            if (origin.length > 0) {
+              this.handleSitePermissionOverrideChanged(origin, 'popups', decision, this.activeIsIncognito);
+            }
+          },
+          onOpenSiteSettings: () => this.openSiteSettings('', 'popups')
         })
       }
 
@@ -2239,10 +3233,10 @@ struct Index {
             .margin({
               left: this.windowSafeInsets.safeLeft,
               right: this.windowSafeInsets.safeRight,
-              bottom: this.showTabSwitcher ? 68 : ((this.activePanel !== ActivePanelType.NONE || this.showDownloads || this.showAdBlockRulesSheet) ? 16 : this.viewport.snackbarBottomMargin)
+              bottom: this.showTabSwitcher ? 68 : ((this.activePanel !== ActivePanelType.NONE || this.showDownloads || this.showAdBlockRulesSheet || this.showSiteSettingsOverlay) ? 16 : this.viewport.snackbarBottomMargin)
             })
             .onClick(() => {})
-            .transition(snackbarTransition())
+            .transition(snackbarTransition(this.reducedMotion))
         }
       }
 
@@ -2257,7 +3251,11 @@ struct Index {
         })
       }
       if (this.showJsDialog) {
-        WebJsDialogOverlay({ palette: this.palette, data: this.jsDialogData, layout: this.layout, onConfirm: (v: string) => this.resolveJsDialog(true, v), onCancel: () => this.resolveJsDialog(false, '') })
+        WebJsDialogOverlay({
+          palette: this.palette, data: this.jsDialogData, layout: this.layout,
+          onConfirm: (v: string, suppress: boolean) => this.resolveJsDialog(true, v, suppress),
+          onCancel: (suppress: boolean) => this.resolveJsDialog(false, '', suppress)
+        })
       }
       if (this.showTabHistorySheet) {
         TabHistorySheet({
@@ -2273,7 +3271,12 @@ struct Index {
         })
       }
       if (this.showPermissionDialog) {
-        WebPermissionOverlay({ palette: this.palette, data: this.permissionDialogData, layout: this.layout, onAllow: () => this.resolvePermissionRequest(true), onDeny: () => this.resolvePermissionRequest(false) })
+        WebPermissionOverlay({
+          palette: this.palette, data: this.permissionDialogData, layout: this.layout,
+          onAllowAlways: () => this.resolveActivePermission('allow_always'),
+          onAllowOnce: () => this.resolveActivePermission('allow_once'),
+          onDeny: () => this.resolveActivePermission('deny')
+        })
       }
       if (!this.privacyAccepted || this.showPrivacySheet) {
         PrivacyDialog({ palette: this.palette, isFirstLaunch: !this.privacyAccepted, onAgree: () => this.acceptPrivacyPolicy(), onDisagree: () => this.exitOnDisagree(), onDismiss: () => { this.showPrivacySheet = false; } })
@@ -2292,8 +3295,18 @@ struct Index {
       }
     })
     .onTouch((e: TouchEvent) => {
-      if (this.shouldRunGrip() && e?.type === TouchType.Down && e.touches.length > 0 && this.touchAreaW > 0 && this.touchAreaH > 0) {
-        this.gripService.recordTouchPoint(e.touches[0].x / this.touchAreaW, e.touches[0].y / this.touchAreaH);
+      if (e?.type === TouchType.Down) {
+        if (e.touches.length > 1) {
+          this.webPtrTouchDecision = 'deny';
+          this.pullEligible = false;
+          this.pullHapticFired = false;
+          if (this.pullDistanceVp !== 0) { this.pullDistanceVp = 0; }
+        } else {
+          this.webPtrTouchDecision = 'pending';
+        }
+        if (this.shouldRunGrip() && e.touches.length > 0 && this.touchAreaW > 0 && this.touchAreaH > 0) {
+          this.gripService.recordTouchPoint(e.touches[0].x / this.touchAreaW, e.touches[0].y / this.touchAreaH);
+        }
       }
     })
     .expandSafeArea([SafeAreaType.SYSTEM], [SafeAreaEdge.TOP, SafeAreaEdge.BOTTOM])

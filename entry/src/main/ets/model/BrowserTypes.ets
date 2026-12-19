@@ -1,6 +1,6 @@
 import { webview } from '@kit.ArkWeb';
 
-export enum ToolbarPosition { TOP = 'top', BOTTOM = 'bottom', BOTTOM_FIXED = 'bottom_fixed' }
+export enum ToolbarPosition { TOP = 'top', BOTTOM = 'bottom', BOTTOM_FIXED = 'bottom_fixed', SIDE_FLOATING = 'side_floating' }
 export function isBottomToolbar(pos: ToolbarPosition): boolean {
   return pos === ToolbarPosition.BOTTOM || pos === ToolbarPosition.BOTTOM_FIXED;
 }
@@ -72,6 +72,8 @@ export const DEFAULT_SHORTCUTS: QuickShortcut[] = [
 
 export interface BrowserSettings {
   toolbarPosition: ToolbarPosition;
+  sideFloatingToolbar: boolean;
+  sideDockRatioY: number;
   autoHideToolbar: boolean;
   pullToRefreshEnabled: boolean;
   themeMode: ThemeMode;
@@ -107,6 +109,8 @@ export interface PersistedSession {
 export function createDefaultSettings(): BrowserSettings {
   return {
     toolbarPosition: ToolbarPosition.BOTTOM,
+    sideFloatingToolbar: false,
+    sideDockRatioY: 0.72,
     autoHideToolbar: true,
     pullToRefreshEnabled: true,
     themeMode: ThemeMode.SYSTEM,
@@ -123,15 +127,20 @@ export function createDefaultSettings(): BrowserSettings {
     fabPositionMode: FabPositionMode.AUTO_GRIP,
     smartAdaptiveLayout: true,
     textZoom: 100,
-    forceWebDark: true,
+    forceWebDark: false,
     noImageMode: false,
     mediaSnifferEnabled: false
   };
 }
 
+export const SIDE_DOCK_RATIO_MIN = 0.15;
+export const SIDE_DOCK_RATIO_MAX = 0.92;
+
 export function cloneSettings(s: BrowserSettings): BrowserSettings {
   return {
     toolbarPosition: s.toolbarPosition,
+    sideFloatingToolbar: s.sideFloatingToolbar,
+    sideDockRatioY: s.sideDockRatioY,
     autoHideToolbar: s.autoHideToolbar,
     pullToRefreshEnabled: s.pullToRefreshEnabled,
     themeMode: s.themeMode,
@@ -167,7 +176,15 @@ export interface AdBlockSubscription {
   lastError: string;
 }
 export interface RecentlyClosedTab { id: string; title: string; url: string; isDesktopMode: boolean; closedAt: number; }
-export interface OmniboxSuggestion { kind: 'url' | 'search' | 'bookmark' | 'history'; title: string; subtitle: string; targetUrl: string; }
+export interface OmniboxRecentEntry { id: string; kind: 'search' | 'url'; query: string; targetUrl: string; visitedAt: number; }
+export interface OmniboxSuggestion {
+  id?: string;
+  kind: 'url' | 'search' | 'recent_search' | 'recent_url' | 'history';
+  title: string;
+  subtitle: string;
+  targetUrl: string;
+  fillText?: string;
+}
 
 export class BrowserTab {
   id: string;
@@ -189,6 +206,11 @@ export class BrowserTab {
   isReaderMode: boolean = false;
   isMuted: boolean = false;
   blockedCount: number = 0;
+  blockedPopupCount: number = 0;
+  themeColor: string = '';
+  themeColorNativeDark: boolean = false;
+  navSeq: number = 0;
+  committedHost: string = '';
   controller: webview.WebviewController = new webview.WebviewController();
 
   constructor(id: string, url: string, isIncognito: boolean, isDesktopMode: boolean) {

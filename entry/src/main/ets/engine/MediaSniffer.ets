@@ -924,10 +924,7 @@ export class MediaSniffer {
   }
 
   public static resetTab(tabId: string, newPageUrl: string = ''): void {
-    const old = MediaSniffer.tabMedia.get(tabId);
-    if (old) {
-      old.forEach((_v: SniffedMediaItem, k: string) => { MediaSniffer.probedSizeKeys.delete(k); });
-    }
+    MediaSniffer.clearProbedSizesForTab(tabId);
     MediaSniffer.tabMedia.delete(tabId);
     MediaSniffer.tabPageMeta.delete(tabId);
     MediaSniffer.tabVariantUrls.delete(tabId);
@@ -970,10 +967,7 @@ export class MediaSniffer {
   }
 
   public static removeTab(tabId: string): void {
-    const old = MediaSniffer.tabMedia.get(tabId);
-    if (old) {
-      old.forEach((_v: SniffedMediaItem, k: string) => { MediaSniffer.probedSizeKeys.delete(k); });
-    }
+    MediaSniffer.clearProbedSizesForTab(tabId);
     MediaSniffer.tabMedia.delete(tabId);
     MediaSniffer.tabPageUrl.delete(tabId);
     MediaSniffer.tabPageMeta.delete(tabId);
@@ -1270,7 +1264,7 @@ export class MediaSniffer {
       });
       if (oldestKey.length > 0) {
         bucket.delete(oldestKey);
-        MediaSniffer.probedSizeKeys.delete(oldestKey);
+        MediaSniffer.probedSizeKeys.delete(MediaSniffer.buildProbeSizeKey(tabId, oldestKey));
       }
     }
 
@@ -1376,10 +1370,25 @@ export class MediaSniffer {
     return out;
   }
 
+  public static buildProbeSizeKey(tabId: string, normalizedKey: string): string {
+    return `${tabId}|${normalizedKey}`;
+  }
+
+  public static hasProbedSize(tabId: string, normalizedKey: string): boolean {
+    if (!tabId || tabId.length === 0 || !normalizedKey || normalizedKey.length === 0) { return false; }
+    return MediaSniffer.probedSizeKeys.has(MediaSniffer.buildProbeSizeKey(tabId, normalizedKey));
+  }
+
   public static clearProbedSizesForTab(tabId: string): void {
-    const bucket = MediaSniffer.tabMedia.get(tabId);
-    if (!bucket) { return; }
-    bucket.forEach((_v: SniffedMediaItem, k: string) => { MediaSniffer.probedSizeKeys.delete(k); });
+    if (!tabId || tabId.length === 0) { return; }
+    const prefix = `${tabId}|`;
+    const toDelete: string[] = [];
+    MediaSniffer.probedSizeKeys.forEach((k: string) => {
+      if (k.startsWith(prefix)) { toDelete.push(k); }
+    });
+    for (let i = 0; i < toDelete.length; i++) {
+      MediaSniffer.probedSizeKeys.delete(toDelete[i]);
+    }
   }
 
   public static probeDirectMediaSize(
@@ -1391,14 +1400,14 @@ export class MediaSniffer {
     onUpdated: () => void
   ): void {
     if (!MediaSniffer.enabled || item.sizeBytes > 0 || !MediaSniffer.isDirectDownloadable(item)) { return; }
-    if (MediaSniffer.probedSizeKeys.has(item.normalizedKey)) { return; }
-    MediaSniffer.probedSizeKeys.add(item.normalizedKey);
+    const probeKey = MediaSniffer.buildProbeSizeKey(tabId, item.normalizedKey);
+    if (MediaSniffer.probedSizeKeys.has(probeKey)) { return; }
+    MediaSniffer.probedSizeKeys.add(probeKey);
 
     const candidates = MediaSniffer.buildPlaybackHeaderCandidates(item, fallbackPageUrl, userAgent, isIncognito);
     const maxAttempts = Math.min(3, candidates.length);
     const tryIdx = (idx: number): void => {
       if (idx >= maxAttempts || !MediaSniffer.enabled) {
-        MediaSniffer.probedSizeKeys.delete(item.normalizedKey);
         return;
       }
       const req = http.createHttp();
@@ -1431,12 +1440,9 @@ export class MediaSniffer {
           }
         } else if (code === 403 || code === 404) {
           tryIdx(idx + 1);
-        } else {
-          MediaSniffer.probedSizeKeys.delete(item.normalizedKey);
         }
       }).catch(() => {
         try { req.destroy(); } catch (_e) {}
-        MediaSniffer.probedSizeKeys.delete(item.normalizedKey);
       });
     };
     tryIdx(0);

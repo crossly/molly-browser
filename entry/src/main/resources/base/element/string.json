@@ -2,6 +2,9 @@
   "string": [
     { "name": "module_desc", "value": "Molly Browser" },
     { "name": "EntryAbility_desc", "value": "Molly — Fast and private HarmonyOS browser" },
-    { "name": "EntryAbility_label", "value": "Molly" }
+    { "name": "EntryAbility_label", "value": "Molly" },
+    { "name": "perm_reason_location", "value": "仅在您访问需要定位能力的网页并明确授权时，向该网站提供位置信息" },
+    { "name": "perm_reason_camera", "value": "仅在您访问需要扫码、拍照或视频通话的网页并明确授权时，使用摄像头" },
+    { "name": "perm_reason_microphone", "value": "仅在您访问需要语音输入或通话的网页并明确授权时，使用麦克风" }
   ]
 }

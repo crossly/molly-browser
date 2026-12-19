@@ -2,7 +2,8 @@ import { preferences } from '@kit.ArkData';
 import { common } from '@kit.AbilityKit';
 import {
   AdBlockSubscription, BookmarkItem, BrowserSettings, cloneSettings, createDefaultSettings, FabPositionMode, HistoryItem,
-  OfflinePageItem, PersistedSession, RenderModeSetting, SEARCH_ENGINES, SearchEngineOption, ThemeMode, ToolbarPosition
+  OfflinePageItem, OmniboxRecentEntry, PersistedSession, RenderModeSetting, SEARCH_ENGINES, SearchEngineOption,
+  SIDE_DOCK_RATIO_MAX, SIDE_DOCK_RATIO_MIN, ThemeMode, ToolbarPosition
 } from '../model/BrowserTypes';
 import { UserAgentManager, UserAgentPreset } from '../engine/UserAgentManager';
 
@@ -37,11 +38,6 @@ export class PrefStore {
     this.lazyProducers.delete(key);
     try { this.pref.putSync(key, value); this.flushNow(); } catch (_e) {}
   }
-  public writeDebounced(key: string, value: string): void {
-    if (this.pref === null) { return; }
-    this.lazyProducers.delete(key);
-    try { this.pref.putSync(key, value); this.scheduleFlush(); } catch (_e) {}
-  }
   public writeLazyJson(key: string, producer: () => string): void {
     if (this.pref === null) { return; }
     this.lazyProducers.set(key, producer);
@@ -66,7 +62,8 @@ const K_SET = 'settings_v1'; const K_BM = 'bookmarks_v1'; const K_HIS = 'history
 const K_PRIVACY = 'privacy_accepted_v1'; const K_SESSION = 'session_tabs_v1'; const K_OFFLINE = 'offline_pages_v1';
 const K_DL_DIR = 'system_download_dir_v1'; const K_DL_RECS = 'download_records_v1';
 const K_AB_CUSTOM = 'adblock_custom_rules_v1'; const K_AB_SUBS = 'adblock_subscriptions_v1';
-const K_AB_HASH = 'adblock_native_hash_v1';
+const K_AB_HASH = 'adblock_native_hash_v1'; const K_SITE_PERMS = 'site_permissions_v1';
+const K_OMNIBOX_RECENT = 'omnibox_recent_v1';
 
 export class StorageService {
   private static readonly store: PrefStore = new PrefStore('molly_browser_store', 350);
@@ -95,6 +92,10 @@ export class StorageService {
     const loaded: BrowserSettings = p === null ? d : {
       toolbarPosition: (p.toolbarPosition === ToolbarPosition.TOP || p.toolbarPosition === ToolbarPosition.BOTTOM_FIXED)
         ? p.toolbarPosition : ToolbarPosition.BOTTOM,
+      sideFloatingToolbar: StorageService.pickBool(p.sideFloatingToolbar, p.toolbarPosition === ToolbarPosition.SIDE_FLOATING ? true : d.sideFloatingToolbar),
+      sideDockRatioY: typeof p.sideDockRatioY === 'number' && !isNaN(p.sideDockRatioY)
+        ? Math.max(SIDE_DOCK_RATIO_MIN, Math.min(SIDE_DOCK_RATIO_MAX, p.sideDockRatioY))
+        : d.sideDockRatioY,
       autoHideToolbar: StorageService.pickBool(p.autoHideToolbar, d.autoHideToolbar),
       pullToRefreshEnabled: StorageService.pickBool(p.pullToRefreshEnabled, d.pullToRefreshEnabled),
       themeMode: p.themeMode === ThemeMode.LIGHT || p.themeMode === ThemeMode.DARK ? p.themeMode : ThemeMode.SYSTEM,
@@ -162,7 +163,6 @@ export class StorageService {
   public static loadSystemDownloadDir(): string { return StorageService.store.readString(K_DL_DIR); }
   public static saveSystemDownloadDir(dir: string): void { StorageService.store.writeImmediate(K_DL_DIR, dir); }
   public static loadDownloadRecordsRaw(): string { return StorageService.store.readString(K_DL_RECS); }
-  public static saveDownloadRecordsRaw(json: string): void { StorageService.store.writeDebounced(K_DL_RECS, json); }
   public static saveDownloadRecordsLazy(producer: () => string): void { StorageService.store.writeLazyJson(K_DL_RECS, producer); }
   public static loadAdBlockCustomRules(): string[] {
     const list = StorageService.store.readJson<string[]>(K_AB_CUSTOM);
@@ -182,4 +182,14 @@ export class StorageService {
   }
   public static loadAdBlockNativeHash(): string { return StorageService.store.readString(K_AB_HASH); }
   public static saveAdBlockNativeHash(hash: string): void { StorageService.store.writeImmediate(K_AB_HASH, hash); }
+  public static loadSitePermissionsRaw(): string { return StorageService.store.readString(K_SITE_PERMS); }
+  public static saveSitePermissionsLazy(producer: () => string): void { StorageService.store.writeLazyJson(K_SITE_PERMS, producer); }
+  public static loadOmniboxRecent(): OmniboxRecentEntry[] {
+    const list = StorageService.store.readJson<OmniboxRecentEntry[]>(K_OMNIBOX_RECENT);
+    return Array.isArray(list) ? list : [];
+  }
+  public static saveOmniboxRecent(items: OmniboxRecentEntry[]): void {
+    const snap = items.length > 30 ? items.slice(0, 30) : items.slice();
+    StorageService.store.writeLazyJson(K_OMNIBOX_RECENT, () => JSON.stringify(snap));
+  }
 }

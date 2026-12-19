@@ -1,8 +1,8 @@
 import { image } from '@kit.ImageKit';
 import { createDefaultWindowSafeInsets, WindowSafeInsets } from '../model/LayoutMetrics';
 import {
-  BrowserPalette, bottomSheetTransition, centerDialogTransition, MOTION_MICRO,
-  RADIUS_DIALOG, RADIUS_SHEET_TOP, resolveHostBadgeColor, scrimTransition
+  BrowserPalette, bottomSheetTransition, centerDialogTransition, fastMotion, MOTION_MICRO,
+  RADIUS_DIALOG, RADIUS_ICON_BOX, RADIUS_INPUT, RADIUS_SHEET_TOP, resolveHostBadgeColor, scrimTransition
 } from '../theme/BrowserTheme';
 import { UrlHelper } from '../engine/UrlHelper';
 import { FaviconService } from '../services/FaviconService';
@@ -31,7 +31,7 @@ export struct SiteFavicon {
   @Prop accentColor: string = '';
   @Prop boxSize: number = 36;
   @Prop iconSize: number = 22;
-  @Prop radius: number = 10;
+  @Prop radius: number = RADIUS_ICON_BOX;
   @Prop @Watch('syncSource') isIncognito: boolean = false;
   @Prop solidMonogramBg: boolean = false;
   @Prop @Watch('syncSource') tabId: string = '';
@@ -83,11 +83,11 @@ export struct SiteFavicon {
   }
   private isIconVisible(): boolean { return this.imgLoaded || this.hasLiveIcon; }
   private containerBg(): string {
-    if (this.isIconVisible()) { return this.palette.isDark ? '#3A3C42' : this.palette.chipBg; }
+    if (this.isIconVisible()) { return this.palette.iconBoxElevatedBg; }
     return this.solidMonogramBg ? resolveHostBadgeColor(this.url, this.palette.isDark, this.accentColor) : this.palette.chipBg;
   }
   private monogramColor(): string {
-    return this.solidMonogramBg ? this.palette.onAccent : resolveHostBadgeColor(this.url, this.palette.isDark, this.accentColor);
+    return this.solidMonogramBg ? this.palette.onSolidBadge : resolveHostBadgeColor(this.url, this.palette.isDark, this.accentColor);
   }
 
   build() {
@@ -95,20 +95,20 @@ export struct SiteFavicon {
       Text(this.displayLetter)
         .fontSize(this.displayLetter.length > 1 ? Math.max(10, Math.round(this.boxSize * 0.28)) : Math.max(11, Math.round(this.boxSize * 0.42)))
         .fontWeight(FontWeight.Bold).fontColor(this.monogramColor()).opacity(this.isIconVisible() ? 0 : 1)
-        .animation({ duration: MOTION_MICRO, curve: Curve.FastOutSlowIn })
+        .animation(fastMotion(MOTION_MICRO))
       if (this.hasLiveIcon && this.livePixelMap !== null) {
         Image(this.liveIconRev >= 0 ? this.livePixelMap : this.livePixelMap).width(this.iconSize).height(this.iconSize)
           .borderRadius(Math.max(4, Math.round(this.iconSize * 0.22))).objectFit(ImageFit.Contain).interpolation(ImageInterpolation.Medium)
       } else if (this.activeUri.length > 0) {
         Image(this.activeUri).width(this.iconSize).height(this.iconSize)
           .borderRadius(Math.max(4, Math.round(this.iconSize * 0.22))).objectFit(ImageFit.Contain).interpolation(ImageInterpolation.Medium)
-          .opacity(this.imgLoaded ? 1 : 0).animation({ duration: MOTION_MICRO, curve: Curve.FastOutSlowIn })
+          .opacity(this.imgLoaded ? 1 : 0).animation(fastMotion(MOTION_MICRO))
           .onComplete((e) => { if (e && e.width > 0 && e.height > 0) { this.imgLoaded = true; } })
           .onError(() => this.handleError())
       }
     }
     .width(this.boxSize).height(this.boxSize).borderRadius(this.radius).backgroundColor(this.containerBg())
-    .animation({ duration: MOTION_MICRO, curve: Curve.FastOutSlowIn })
+    .animation(fastMotion(MOTION_MICRO))
   }
 }
 
@@ -127,6 +127,73 @@ export struct CircleIconBtn {
 }
 
 @Component
+export struct FilterChipPill {
+  @Prop palette: BrowserPalette;
+  @Prop label: string = '';
+  @Prop active: boolean = false;
+  onTap: () => void = () => {};
+
+  build() {
+    Text(this.label)
+      .fontSize(12.5)
+      .fontWeight(this.active ? FontWeight.Medium : FontWeight.Normal)
+      .fontColor(this.active ? this.palette.accent : this.palette.textPrimary)
+      .padding({ left: 12, right: 12, top: 6, bottom: 6 })
+      .borderRadius(15)
+      .backgroundColor(this.active ? this.palette.accentSoftBg : this.palette.chipBg)
+      .border({ width: this.active ? 0.8 : 0, color: this.palette.accent })
+      .animation(fastMotion(MOTION_MICRO))
+      .onClick(() => this.onTap())
+  }
+}
+
+@Component
+export struct SectionHeaderRow {
+  @Prop palette: BrowserPalette;
+  @Prop title: string = '';
+  @Prop sub: string = '';
+  @Prop topPad: number = 16;
+
+  build() {
+    Column({ space: 2 }) {
+      Text(this.title).fontSize(13).fontWeight(FontWeight.Medium).fontColor(this.palette.accent)
+      if (this.sub.length > 0) {
+        Text(this.sub).fontSize(11.5).lineHeight(16).fontColor(this.palette.textSecondary)
+      }
+    }.width('100%').alignItems(HorizontalAlign.Start).padding({ left: 6, right: 6, top: this.topPad, bottom: 7 })
+  }
+}
+
+@Component
+export struct SwitchSettingRow {
+  @Prop palette: BrowserPalette;
+  @Prop icon: Resource;
+  @Prop title: string = '';
+  @Prop sub: string = '';
+  @Prop isOn: boolean = false;
+  onToggle: (v: boolean) => void = () => {};
+
+  build() {
+    Row({ space: 12 }) {
+      Stack({ alignContent: Alignment.Center }) {
+        Image(this.icon).width(18).height(18).fillColor(this.isOn ? this.palette.accent : this.palette.iconPrimary)
+      }.width(34).height(34).borderRadius(RADIUS_ICON_BOX)
+        .backgroundColor(this.isOn ? this.palette.accentSoftBg : this.palette.chipBg)
+        .animation(fastMotion(MOTION_MICRO))
+      Column({ space: 2 }) {
+        Text(this.title).fontSize(15).fontWeight(FontWeight.Medium).fontColor(this.palette.textPrimary)
+        if (this.sub.length > 0) {
+          Text(this.sub).fontSize(12).lineHeight(17).fontColor(this.palette.textSecondary)
+        }
+      }.alignItems(HorizontalAlign.Start).layoutWeight(1)
+        .onClick(() => this.onToggle(!this.isOn))
+      Toggle({ type: ToggleType.Switch, isOn: this.isOn }).selectedColor(this.palette.accent)
+        .onChange((v: boolean) => { if (v !== this.isOn) { this.onToggle(v); } })
+    }.width('100%').padding({ left: 14, right: 14, top: 12, bottom: 12 }).alignItems(VerticalAlign.Center)
+  }
+}
+
+@Component
 export struct OverlayHeader {
   @StorageProp('windowSafeInsets') windowSafeInsets: WindowSafeInsets = createDefaultWindowSafeInsets();
   @Prop palette: BrowserPalette; @Prop title: string = ''; @Prop badgeText: string = '';
@@ -139,6 +206,7 @@ export struct OverlayHeader {
         CircleIconBtn({ icon: $r('app.media.ic_back'), iconColor: this.palette.iconPrimary, btnSize: 40, iconSize: 20, onTap: () => this.onClose() })
         Text(this.title).fontSize(19).fontWeight(FontWeight.Bold).fontColor(this.palette.textPrimary)
           .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis }).layoutWeight(this.badgeText.length > 0 ? 0 : 1)
+          .flexShrink(1)
         if (this.badgeText.length > 0) {
           Text(this.badgeText).fontSize(11).fontWeight(FontWeight.Medium).fontColor(this.palette.accent)
             .padding({ left: 8, right: 8, top: 3, bottom: 3 }).borderRadius(10).backgroundColor(this.palette.accentSoftBg)
@@ -162,32 +230,52 @@ export struct SearchFilterBar {
   onChange: (val: string) => void = () => {};
 
   build() {
-    Row({ space: 8 }) {
-      Image($r('app.media.ic_search')).width(16).height(16).fillColor(this.palette.textSecondary)
-      TextInput({ text: this.value, placeholder: this.placeholder }).layoutWeight(1).height(38).fontSize(14).fontColor(this.palette.textPrimary)
-        .placeholderColor(this.palette.textSecondary).backgroundColor(Color.Transparent).padding(0).onChange((v: string) => this.onChange(v))
-      if (this.value.length > 0) {
-        CircleIconBtn({ icon: $r('app.media.ic_close'), iconColor: this.palette.textSecondary, btnSize: 32, iconSize: 15, onTap: () => this.onChange('') })
-      }
-    }.width('92%').constraintSize({ maxWidth: this.maxWidth - 28 }).height(42).margin({ top: 10, bottom: 6 }).padding({ left: 14, right: 6 })
-      .borderRadius(21).backgroundColor(this.palette.omniboxBg).alignItems(VerticalAlign.Center)
+    Column() {
+      Row({ space: 8 }) {
+        Image($r('app.media.ic_search')).width(16).height(16).fillColor(this.palette.textSecondary)
+        TextInput({ text: this.value, placeholder: this.placeholder }).layoutWeight(1).height(38).fontSize(14).fontColor(this.palette.textPrimary)
+          .placeholderColor(this.palette.textSecondary).backgroundColor(Color.Transparent).padding(0).onChange((v: string) => this.onChange(v))
+        if (this.value.length > 0) {
+          CircleIconBtn({ icon: $r('app.media.ic_close'), iconColor: this.palette.textSecondary, btnSize: 34, iconSize: 15, onTap: () => this.onChange('') })
+        }
+      }.width('100%').height(42).padding({ left: 14, right: 6 })
+        .borderRadius(21).backgroundColor(this.palette.omniboxBg).alignItems(VerticalAlign.Center)
+    }.width('100%').constraintSize({ maxWidth: this.maxWidth }).padding({ left: 16, right: 16, top: 10, bottom: 6 })
   }
 }
 
 @Component
 export struct EmptyStateView {
   @Prop palette: BrowserPalette; @Prop icon: Resource; @Prop title: string = ''; @Prop subtitle: string = '';
+  @Prop compact: boolean = false; @Prop actionLabel: string = '';
+  onAction: () => void = () => {};
 
   build() {
-    Column({ space: 10 }) {
-      Stack({ alignContent: Alignment.Center }) {
-        Image(this.icon).width(28).height(28).fillColor(this.palette.textSecondary)
-      }.width(64).height(64).borderRadius(32).backgroundColor(this.palette.chipBg)
-      Text(this.title).fontSize(16).fontWeight(FontWeight.Medium).fontColor(this.palette.textPrimary)
-      if (this.subtitle.length > 0) {
-        Text(this.subtitle).fontSize(13).fontColor(this.palette.textSecondary).textAlign(TextAlign.Center).padding({ left: 28, right: 28 }).lineHeight(19)
+    Column({ space: this.compact ? 6 : 10 }) {
+      if (!this.compact) {
+        Stack({ alignContent: Alignment.Center }) {
+          Image(this.icon).width(28).height(28).fillColor(this.palette.textSecondary)
+        }.width(64).height(64).borderRadius(32).backgroundColor(this.palette.chipBg)
       }
-    }.width('100%').layoutWeight(1).justifyContent(FlexAlign.Center).alignItems(HorizontalAlign.Center).padding({ bottom: 40 })
+      Text(this.title).fontSize(this.compact ? 14 : 16).fontWeight(FontWeight.Medium).fontColor(this.palette.textPrimary)
+        .textAlign(TextAlign.Center)
+      if (this.subtitle.length > 0) {
+        Text(this.subtitle).fontSize(this.compact ? 12 : 13).fontColor(this.palette.textSecondary)
+          .textAlign(TextAlign.Center).padding({ left: this.compact ? 16 : 28, right: this.compact ? 16 : 28 }).lineHeight(this.compact ? 18 : 19)
+      }
+      if (this.actionLabel.length > 0) {
+        Button(this.actionLabel, { type: ButtonType.Capsule, stateEffect: true })
+          .height(38).fontSize(14).fontWeight(FontWeight.Medium)
+          .fontColor(this.palette.onAccent).backgroundColor(this.palette.accent)
+          .padding({ left: 22, right: 22 }).margin({ top: 6 })
+          .onClick(() => this.onAction())
+      }
+    }
+    .width('100%')
+    .layoutWeight(this.compact ? 0 : 1)
+    .justifyContent(FlexAlign.Center)
+    .alignItems(HorizontalAlign.Center)
+    .padding(this.compact ? { top: 24, bottom: 24 } : { bottom: 40 })
   }
 }
 
@@ -273,13 +361,13 @@ export struct TwoFieldDialog {
         Text(this.title).fontSize(17).fontWeight(FontWeight.Bold).fontColor(this.palette.textPrimary).width('100%')
         TextInput({ text: this.firstVal, placeholder: this.firstPlaceholder }).height(42).fontSize(14)
           .fontColor(this.palette.textPrimary).placeholderColor(this.palette.textSecondary)
-          .backgroundColor(this.palette.omniboxBg).borderRadius(12).padding({ left: 12, right: 12 }).onChange((v: string) => { this.firstVal = v; })
+          .backgroundColor(this.palette.omniboxBg).borderRadius(RADIUS_INPUT).padding({ left: 12, right: 12 }).onChange((v: string) => { this.firstVal = v; })
         TextInput({ text: this.secondVal, placeholder: this.secondPlaceholder }).height(42).fontSize(14)
           .fontColor(this.palette.textPrimary).placeholderColor(this.palette.textSecondary)
-          .backgroundColor(this.palette.omniboxBg).borderRadius(12).padding({ left: 12, right: 12 })
+          .backgroundColor(this.palette.omniboxBg).borderRadius(RADIUS_INPUT).padding({ left: 12, right: 12 })
           .onChange((v: string) => { this.secondVal = v; }).onSubmit(() => this.onSubmit(this.firstVal, this.secondVal))
         if (this.httpWarningHint.length > 0 && this.secondVal.trim().toLowerCase().startsWith('http://')) {
-          Text(this.httpWarningHint).fontSize(11.5).lineHeight(16).fontColor(this.palette.accent).width('100%')
+          Text(this.httpWarningHint).fontSize(11.5).lineHeight(16).fontColor(this.palette.warning).width('100%')
         }
         Row({ space: 10 }) {
           Button('取消').layoutWeight(1).height(40).fontSize(14).fontWeight(FontWeight.Medium)
@@ -321,7 +409,7 @@ export struct BottomSheetShell {
             if (this.showCloseButton) {
               CircleIconBtn({ icon: $r('app.media.ic_close'), iconColor: this.palette.iconPrimary, btnBg: this.palette.chipBg, btnSize: 36, iconSize: 16, onTap: () => this.onDismiss() })
             }
-          }.width('100%').padding({ left: 18, right: 14, top: 4, bottom: 10 }).alignItems(VerticalAlign.Center)
+          }.width('100%').padding({ left: 16, right: 16, top: 4, bottom: 10 }).alignItems(VerticalAlign.Center)
           Divider().strokeWidth(0.5).color(this.palette.divider)
         }
         Scroll() {

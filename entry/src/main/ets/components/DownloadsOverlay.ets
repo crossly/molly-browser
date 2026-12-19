@@ -1,25 +1,13 @@
-import { BrowserPalette, fireHaptic, formatShortDateTime, fullPageTransition, HAPTIC_TICK, MOTION_MICRO, MOTION_STANDARD, resolveExtBadgeColor } from '../theme/BrowserTheme';
+import {
+  BrowserPalette, fastMotion, fireHaptic, formatShortDateTime, fullPageTransition, HAPTIC_TICK,
+  MOTION_MICRO, MOTION_STANDARD, RADIUS_ICON_BOX, RADIUS_SUBCARD, resolveExtBadgeColor
+} from '../theme/BrowserTheme';
 import { UrlHelper } from '../engine/UrlHelper';
 import { createDefaultLayoutMetrics, createDefaultWindowSafeInsets, LayoutMetrics, WindowSafeInsets } from '../model/LayoutMetrics';
 import { DownloadRecord, formatBytes, formatSpeed, getFileExtension } from '../services/DownloadManager';
-import { ActionChoiceDialog, ArrayDataSource, CircleIconBtn, ConfirmDialog, EmptyStateView, OverlayHeader, SearchFilterBar } from './OverlayPrimitives';
+import { ActionChoiceDialog, ArrayDataSource, CircleIconBtn, ConfirmDialog, EmptyStateView, FilterChipPill, OverlayHeader, SearchFilterBar } from './OverlayPrimitives';
 
 type DownloadFilterTab = 'all' | 'active' | 'completed';
-
-@Component
-struct DownloadFilterPill {
-  @Prop palette: BrowserPalette; @Prop label: string = ''; @Prop active: boolean = false;
-  onTap: () => void = () => {};
-
-  build() {
-    Text(this.label).fontSize(12.5).fontWeight(this.active ? FontWeight.Medium : FontWeight.Normal)
-      .fontColor(this.active ? this.palette.accent : this.palette.textSecondary)
-      .padding({ left: 13, right: 13, top: 6, bottom: 6 }).borderRadius(15)
-      .backgroundColor(this.active ? this.palette.accentSoftBg : this.palette.chipBg)
-      .border({ width: this.active ? 1 : 0, color: this.palette.accent })
-      .animation({ duration: MOTION_MICRO, curve: Curve.FastOutSlowIn }).onClick(() => this.onTap())
-  }
-}
 
 @Component
 struct DownloadItemCard {
@@ -53,8 +41,8 @@ struct DownloadItemCard {
   build() {
     Row({ space: 12 }) {
       Stack({ alignContent: Alignment.Center }) {
-        if (this.openingGuid === this.item.guid) { LoadingProgress().width(22).height(22).color(this.palette.onAccent) }
-        else { Text(getFileExtension(this.item.fileName)).fontSize(getFileExtension(this.item.fileName).length > 3 ? 10 : 11).fontWeight(FontWeight.Bold).fontColor(this.palette.onAccent).maxLines(1) }
+        if (this.openingGuid === this.item.guid) { LoadingProgress().width(22).height(22).color(this.palette.onSolidBadge) }
+        else { Text(getFileExtension(this.item.fileName)).fontSize(getFileExtension(this.item.fileName).length > 3 ? 10 : 11).fontWeight(FontWeight.Bold).fontColor(this.palette.onSolidBadge).maxLines(1) }
       }.width(42).height(42).borderRadius(12).backgroundColor(resolveExtBadgeColor(getFileExtension(this.item.fileName), this.palette))
 
       Column({ space: 3 }) {
@@ -66,7 +54,7 @@ struct DownloadItemCard {
           Row() {
             Row().width(this.progressWidth()).height(4).borderRadius(2)
               .backgroundColor(this.item.state === 'downloading' ? this.palette.accent : this.palette.textSecondary)
-              .animation({ duration: MOTION_STANDARD, curve: Curve.FastOutSlowIn })
+              .animation(fastMotion(MOTION_STANDARD))
           }.width('100%').height(4).borderRadius(2).backgroundColor(this.palette.chipBg).margin({ top: 2, bottom: 2 })
         }
         Text(this.statusSummary()).fontSize(12).fontColor(this.statusColor()).maxLines(this.item.state === 'failed' ? 2 : 1).textOverflow({ overflow: TextOverflow.Ellipsis })
@@ -92,7 +80,7 @@ struct DownloadItemCard {
       }.alignItems(VerticalAlign.Center)
     }.width('100%').padding({ left: 16, right: 10, top: 13, bottom: 13 }).alignItems(VerticalAlign.Center)
       .backgroundColor(this.openingGuid === this.item.guid ? this.palette.accentSoftBg : Color.Transparent)
-      .animation({ duration: MOTION_MICRO, curve: Curve.FastOutSlowIn }).onClick(() => this.onOpen(this.item))
+      .animation(fastMotion(MOTION_MICRO)).onClick(() => this.onOpen(this.item))
   }
 }
 
@@ -112,6 +100,7 @@ export struct DownloadsOverlay {
   @State showClearConfirm: boolean = false; @State pendingDeleteGuid: string = ''; @State pendingDeleteName: string = '';
   @State pendingCancelGuid: string = ''; @State pendingCancelName: string = '';
   private dataSource: ArrayDataSource<DownloadRecord> = new ArrayDataSource<DownloadRecord>();
+  private openTimerId: number = -1;
 
   onDismiss: () => void = () => {}; onRegisterBack: (handler: (() => boolean) | undefined) => void = () => {};
   onAuthorizeSystemDownloadDir: () => void = () => {}; onOpenFile: (rec: DownloadRecord, done: () => void) => void = () => {};
@@ -121,7 +110,13 @@ export struct DownloadsOverlay {
   onClearCompleted: () => void = () => {};
 
   aboutToAppear(): void { this.syncPalette(); this.syncView(); this.onRegisterBack(() => this.handleInternalBack()); }
-  aboutToDisappear(): void { this.onRegisterBack(undefined); }
+  aboutToDisappear(): void { this.clearOpenTimer(); this.onRegisterBack(undefined); }
+  private clearOpenTimer(): void {
+    if (this.openTimerId !== -1) {
+      clearTimeout(this.openTimerId);
+      this.openTimerId = -1;
+    }
+  }
   private syncPalette(): void { this.dlPalette = this.palette; }
 
   private syncView(): void {
@@ -159,8 +154,13 @@ export struct DownloadsOverlay {
   private triggerOpenFile(item: DownloadRecord): void {
     if (item.state !== 'completed' || this.dlOpeningGuid === item.guid) { return; }
     fireHaptic(HAPTIC_TICK); const guid = item.guid; this.dlOpeningGuid = guid;
-    const clear = (): void => { if (this.dlOpeningGuid === guid) { this.dlOpeningGuid = ''; } };
-    setTimeout(clear, 900); this.onOpenFile(item, clear);
+    this.clearOpenTimer();
+    const clear = (): void => {
+      this.clearOpenTimer();
+      if (this.dlOpeningGuid === guid) { this.dlOpeningGuid = ''; }
+    };
+    this.openTimerId = setTimeout(clear, 900);
+    this.onOpenFile(item, clear);
   }
   private emptyTitle(): string {
     return this.searchQuery.trim().length > 0 ? '未找到匹配的下载项' : (this.filterTab === 'active' ? '当前没有进行中的下载' : (this.filterTab === 'completed' ? '暂无已完成的下载' : '暂无下载内容'));
@@ -175,31 +175,34 @@ export struct DownloadsOverlay {
           onClose: () => this.onDismiss(), onRightTap: () => { this.showClearConfirm = true; }
         })
 
-        Row({ space: 10 }) {
-          Stack({ alignContent: Alignment.Center }) {
-            Image($r('app.media.ic_download')).width(16).height(16).fillColor(this.usingSystemDownloadDir ? this.palette.success : this.palette.accent)
-          }.width(34).height(34).borderRadius(10).backgroundColor(this.usingSystemDownloadDir ? this.palette.successSoftBg : this.palette.accentSoftBg)
-          Column({ space: 2 }) {
-            Text(this.usingSystemDownloadDir ? '默认保存至系统「下载」文件夹' : '开启默认保存至系统「下载」文件夹').fontSize(13).fontWeight(FontWeight.Medium).fontColor(this.palette.textPrimary)
-            Text(this.downloadDirLabel).fontSize(11).fontColor(this.palette.textSecondary).maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
-          }.alignItems(HorizontalAlign.Start).layoutWeight(1)
-          if (!this.usingSystemDownloadDir) {
-            Button('一键授权').height(34).fontSize(12).fontWeight(FontWeight.Medium).fontColor(this.palette.onAccent)
-              .backgroundColor(this.palette.accent).borderRadius(17).padding({ left: 13, right: 13 }).onClick(() => this.onAuthorizeSystemDownloadDir())
-          } else {
-            Text('已就绪').fontSize(11).fontWeight(FontWeight.Medium).fontColor(this.palette.success).padding({ left: 9, right: 9, top: 4, bottom: 4 }).borderRadius(10).backgroundColor(this.palette.successSoftBg)
-          }
-        }.width('92%').constraintSize({ maxWidth: this.layout.settingsMaxWidth - 28 }).padding({ left: 12, right: 12, top: 10, bottom: 10 }).margin({ top: 10, bottom: 2 })
-          .borderRadius(16).backgroundColor(this.palette.cardBg).border({ width: 0.6, color: this.palette.divider })
-          .onClick(() => { if (!this.usingSystemDownloadDir) { this.onAuthorizeSystemDownloadDir(); } })
+        Column() {
+          Row({ space: 10 }) {
+            Stack({ alignContent: Alignment.Center }) {
+              Image($r('app.media.ic_download')).width(16).height(16).fillColor(this.usingSystemDownloadDir ? this.palette.success : this.palette.accent)
+            }.width(34).height(34).borderRadius(RADIUS_ICON_BOX).backgroundColor(this.usingSystemDownloadDir ? this.palette.successSoftBg : this.palette.accentSoftBg)
+            Column({ space: 2 }) {
+              Text(this.usingSystemDownloadDir ? '默认保存至系统「下载」目录' : '保存至系统「下载」目录')
+                .fontSize(13).fontWeight(FontWeight.Medium).fontColor(this.palette.textPrimary).maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
+              Text(this.downloadDirLabel).fontSize(11).lineHeight(15).fontColor(this.palette.textSecondary).maxLines(2).textOverflow({ overflow: TextOverflow.Ellipsis })
+            }.alignItems(HorizontalAlign.Start).layoutWeight(1)
+            if (!this.usingSystemDownloadDir) {
+              Button('一键授权').height(34).fontSize(12).fontWeight(FontWeight.Medium).fontColor(this.palette.onAccent)
+                .backgroundColor(this.palette.accent).borderRadius(17).padding({ left: 13, right: 13 }).onClick(() => this.onAuthorizeSystemDownloadDir())
+            } else {
+              Text('已就绪').fontSize(11).fontWeight(FontWeight.Medium).fontColor(this.palette.success).padding({ left: 9, right: 9, top: 4, bottom: 4 }).borderRadius(RADIUS_ICON_BOX).backgroundColor(this.palette.successSoftBg)
+            }
+          }.width('100%').padding({ left: 12, right: 12, top: 10, bottom: 10 })
+            .borderRadius(RADIUS_SUBCARD).backgroundColor(this.palette.cardBg).border({ width: 0.6, color: this.palette.divider })
+            .onClick(() => { if (!this.usingSystemDownloadDir) { this.onAuthorizeSystemDownloadDir(); } })
+        }.width('100%').constraintSize({ maxWidth: this.layout.settingsMaxWidth }).padding({ left: 16, right: 16, top: 10, bottom: 2 })
 
         if (this.downloads.length > 0) {
           SearchFilterBar({ palette: this.palette, value: this.searchQuery, placeholder: '搜索文件名或来源网址...', maxWidth: this.layout.settingsMaxWidth, onChange: (v: string) => { this.searchQuery = v; } })
           Row({ space: 8 }) {
-            DownloadFilterPill({ palette: this.palette, label: `全部 ${this.downloads.length}`, active: this.filterTab === 'all', onTap: () => { this.filterTab = 'all'; } })
-            DownloadFilterPill({ palette: this.palette, label: `进行中 ${this.activeCount}`, active: this.filterTab === 'active', onTap: () => { this.filterTab = 'active'; } })
-            DownloadFilterPill({ palette: this.palette, label: `已完成 ${this.completedCount}`, active: this.filterTab === 'completed', onTap: () => { this.filterTab = 'completed'; } })
-          }.width('92%').constraintSize({ maxWidth: this.layout.settingsMaxWidth - 28 }).margin({ top: 2, bottom: 8 }).alignItems(VerticalAlign.Center)
+            FilterChipPill({ palette: this.palette, label: `全部 ${this.downloads.length}`, active: this.filterTab === 'all', onTap: () => { this.filterTab = 'all'; } })
+            FilterChipPill({ palette: this.palette, label: `进行中 ${this.activeCount}`, active: this.filterTab === 'active', onTap: () => { this.filterTab = 'active'; } })
+            FilterChipPill({ palette: this.palette, label: `已完成 ${this.completedCount}`, active: this.filterTab === 'completed', onTap: () => { this.filterTab = 'completed'; } })
+          }.width('100%').constraintSize({ maxWidth: this.layout.settingsMaxWidth }).padding({ left: 16, right: 16, top: 2, bottom: 8 }).alignItems(VerticalAlign.Center)
         }
 
         if (this.filteredCount === 0) {

@@ -9,7 +9,9 @@ export interface BrowserPalette {
   textPrimary: string; textSecondary: string; iconPrimary: string; iconDisabled: string;
   accent: string; onAccent: string; accentSoftBg: string; brandTitle: string; progressColor: string;
   divider: string; scrim: string; danger: string; onDanger: string; dangerSoftBg: string;
-  success: string; successSoftBg: string; chipBg: string; shadowColor: string;
+  success: string; successSoftBg: string; warning: string; warningSoftBg: string;
+  onSolidBadge: string; iconBoxElevatedBg: string; topScrimStart: string;
+  chipBg: string; shadowColor: string;
 }
 
 export const MOTION_MICRO: number = 140;
@@ -18,14 +20,31 @@ export const MOTION_STANDARD: number = 200;
 export const MOTION_SHEET: number = 240;
 export const MOTION_EMPHASIS: number = 280;
 
-export function resolveMotionDuration(baseMs: number, reducedMotion: boolean = false): number {
-  return reducedMotion ? Math.min(80, baseMs) : baseMs;
+export function isReducedMotion(override?: boolean): boolean {
+  if (override !== undefined) { return override; }
+  return AppStorage.get<boolean>('reducedMotion') === true;
 }
 
+export function resolveMotionDuration(baseMs: number, reducedMotion?: boolean): number {
+  return isReducedMotion(reducedMotion) ? Math.min(80, baseMs) : baseMs;
+}
+
+export function fastMotion(baseMs: number = MOTION_MICRO, reducedMotion?: boolean): AnimateParam {
+  return { duration: resolveMotionDuration(baseMs, reducedMotion), curve: Curve.FastOutSlowIn };
+}
+
+export const RADIUS_ICON_BOX: number = 10;
+export const RADIUS_INPUT: number = 12;
+export const RADIUS_SUBCARD: number = 14;
 export const RADIUS_POPOVER: number = 18;
 export const RADIUS_CARD: number = 18;
 export const RADIUS_DIALOG: number = 24;
 export const RADIUS_SHEET_TOP: number = 24;
+
+export const PREVIEW_SCRIM_START: string = '#00000000';
+export const PREVIEW_SCRIM_END: string = '#9E000000';
+export const PREVIEW_ON_SCRIM_TEXT: string = '#FFFFFF';
+export const PREVIEW_BADGE_BG: string = '#A61F1F1F';
 
 export const HAPTIC_TICK: number = 10;
 export const HAPTIC_THRESHOLD: number = 14;
@@ -37,7 +56,9 @@ const LIGHT: BrowserPalette = {
   textPrimary: '#1F1F1F', textSecondary: '#5F6368', iconPrimary: '#3C4043', iconDisabled: '#C4C7C5',
   accent: '#1A73E8', onAccent: '#FFFFFF', accentSoftBg: '#E8F0FE', brandTitle: '#1B8AC6', progressColor: '#1A73E8',
   divider: '#E8EAED', scrim: '#66000000', danger: '#D93025', onDanger: '#FFFFFF', dangerSoftBg: '#FCE8E6',
-  success: '#188038', successSoftBg: '#E6F4EA', chipBg: '#F1F3F4', shadowColor: '#24000000'
+  success: '#188038', successSoftBg: '#E6F4EA', warning: '#D97706', warningSoftBg: '#FEF3C7',
+  onSolidBadge: '#FFFFFF', iconBoxElevatedBg: '#F1F3F4', topScrimStart: '#61FFFFFF',
+  chipBg: '#F1F3F4', shadowColor: '#24000000'
 };
 const DARK: BrowserPalette = {
   isDark: true, pageBg: '#202124', toolbarBg: '#202124', floatingBarBg: '#2B2D31', floatingBorder: '#3E4147',
@@ -45,7 +66,9 @@ const DARK: BrowserPalette = {
   textPrimary: '#E8EAED', textSecondary: '#9AA0A6', iconPrimary: '#E8EAED', iconDisabled: '#5F6368',
   accent: '#8AB4F8', onAccent: '#132642', accentSoftBg: '#1F3A5F', brandTitle: '#8AB4F8', progressColor: '#8AB4F8',
   divider: '#35373B', scrim: '#99000000', danger: '#F28B82', onDanger: '#3B100E', dangerSoftBg: '#3C2220',
-  success: '#81C995', successSoftBg: '#1E3326', chipBg: '#303134', shadowColor: '#66000000'
+  success: '#81C995', successSoftBg: '#1E3326', warning: '#FDD663', warningSoftBg: '#3B2F13',
+  onSolidBadge: '#14161A', iconBoxElevatedBg: '#383A40', topScrimStart: '#61202124',
+  chipBg: '#303134', shadowColor: '#66000000'
 };
 const INCOGNITO: BrowserPalette = {
   isDark: true, pageBg: '#1F2023', toolbarBg: '#242529', floatingBarBg: '#2C2D33', floatingBorder: '#43454E',
@@ -53,7 +76,9 @@ const INCOGNITO: BrowserPalette = {
   textPrimary: '#F1F3F4', textSecondary: '#A8ABB3', iconPrimary: '#E8EAED', iconDisabled: '#61646C',
   accent: '#C58AF9', onAccent: '#231336', accentSoftBg: '#3A2A4D', brandTitle: '#C58AF9', progressColor: '#C58AF9',
   divider: '#383A42', scrim: '#A6000000', danger: '#F28B82', onDanger: '#3B100E', dangerSoftBg: '#3D2322',
-  success: '#81C995', successSoftBg: '#1F3327', chipBg: '#35363C', shadowColor: '#7A000000'
+  success: '#81C995', successSoftBg: '#1F3327', warning: '#FDD663', warningSoftBg: '#3D3018',
+  onSolidBadge: '#16141C', iconBoxElevatedBg: '#3D3E47', topScrimStart: '#611F2023',
+  chipBg: '#35363C', shadowColor: '#7A000000'
 };
 
 export function resolvePalette(mode: ThemeMode, systemDark: boolean, incognito: boolean): BrowserPalette {
@@ -71,6 +96,8 @@ function fadeSlideY(y: number, duration: number): TransitionEffect {
   return fadeEffect(duration).combine(TransitionEffect.translate({ y: y }).animation({ duration: duration, curve: Curve.FastOutSlowIn }));
 }
 
+const T_REDUCED_FADE: TransitionEffect = fadeEffect(70);
+const T_INLINE_REVEAL: TransitionEffect = fadeEffect(MOTION_MICRO);
 const T_SCRIM: TransitionEffect = fadeEffect(MOTION_STANDARD);
 const T_FULL_PAGE: TransitionEffect = fadeEffect(MOTION_STANDARD);
 const T_BOTTOM_SHEET: TransitionEffect = fadeSlideY(44, MOTION_SHEET);
@@ -78,24 +105,33 @@ const T_SNACKBAR: TransitionEffect = fadeSlideY(20, MOTION_STANDARD);
 const T_CENTER_DIALOG: TransitionEffect = fadeScale(0.94);
 const T_POPOVER: TransitionEffect = fadeScale(0.92);
 
-export function scrimTransition(): TransitionEffect { return T_SCRIM; }
-export function fullPageTransition(): TransitionEffect { return T_FULL_PAGE; }
-export function bottomSheetTransition(): TransitionEffect { return T_BOTTOM_SHEET; }
-export function snackbarTransition(): TransitionEffect { return T_SNACKBAR; }
-export function centerDialogTransition(): TransitionEffect { return T_CENTER_DIALOG; }
-export function popoverTransition(): TransitionEffect { return T_POPOVER; }
+export function scrimTransition(reduced?: boolean): TransitionEffect { return isReducedMotion(reduced) ? T_REDUCED_FADE : T_SCRIM; }
+export function fullPageTransition(reduced?: boolean): TransitionEffect { return isReducedMotion(reduced) ? T_REDUCED_FADE : T_FULL_PAGE; }
+export function inlineRevealTransition(reduced?: boolean): TransitionEffect { return isReducedMotion(reduced) ? T_REDUCED_FADE : T_INLINE_REVEAL; }
+export function bottomSheetTransition(reduced?: boolean): TransitionEffect { return isReducedMotion(reduced) ? T_REDUCED_FADE : T_BOTTOM_SHEET; }
+export function snackbarTransition(reduced?: boolean): TransitionEffect { return isReducedMotion(reduced) ? T_REDUCED_FADE : T_SNACKBAR; }
+export function centerDialogTransition(reduced?: boolean): TransitionEffect { return isReducedMotion(reduced) ? T_REDUCED_FADE : T_CENTER_DIALOG; }
+export function popoverTransition(reduced?: boolean): TransitionEffect { return isReducedMotion(reduced) ? T_REDUCED_FADE : T_POPOVER; }
 
 export function fireHaptic(durationMs: number = HAPTIC_TICK): void {
   try { vibrator.startVibration({ type: 'time', duration: durationMs }, { id: 0, usage: 'touch' }).catch(() => {}); } catch (_e) {}
 }
 
-export function applySystemBarStyle(win: window.Window, isDark: boolean, contentColor?: string): void {
-  const fg = contentColor ?? (isDark ? DARK.textPrimary : LIGHT.textPrimary);
+export function applySystemBarStyle(
+  win: window.Window,
+  isDark: boolean,
+  contentColor?: string,
+  navIsDark?: boolean,
+  navContentColor?: string
+): void {
+  const statusFg = contentColor ?? (isDark ? DARK.textPrimary : LIGHT.textPrimary);
+  const resolvedNavDark = navIsDark ?? isDark;
+  const navFg = navContentColor ?? (resolvedNavDark ? DARK.textPrimary : LIGHT.textPrimary);
   try {
     win.setWindowSystemBarProperties({
-      statusBarColor: '#00000000', statusBarContentColor: fg,
-      navigationBarColor: '#00000000', navigationBarContentColor: fg,
-      isStatusBarLightIcon: isDark, isNavigationBarLightIcon: isDark
+      statusBarColor: '#00000000', statusBarContentColor: statusFg,
+      navigationBarColor: '#00000000', navigationBarContentColor: navFg,
+      isStatusBarLightIcon: isDark, isNavigationBarLightIcon: resolvedNavDark
     });
   } catch (_e) {}
 }
@@ -128,7 +164,7 @@ export function resolveHostBadgeColor(url: string, isDark: boolean, explicitColo
 
 export function resolveExtBadgeColor(ext: string, palette: BrowserPalette): string {
   if (ext === 'PDF') { return palette.danger; }
-  if (ext === 'ZIP' || ext === 'RAR' || ext === '7Z') { return palette.isDark ? '#FDD663' : '#E37400'; }
+  if (ext === 'ZIP' || ext === 'RAR' || ext === '7Z') { return palette.warning; }
   if (ext === 'PNG' || ext === 'JPG' || ext === 'JPEG' || ext === 'WEBP') { return palette.success; }
   if (ext === 'MP4' || ext === 'MOV' || ext === 'MP3') { return palette.isDark ? '#D7AEFB' : '#9334E6'; }
   return palette.accent;

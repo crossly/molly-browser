@@ -260,12 +260,9 @@ export class AdBlocker {
     }
   }
 
-  public static isPopupGuardEnabled(): boolean { return AdBlocker.popupGuardEnabled; }
   public static setPopupGuardEnabled(enabled: boolean): void {
     AdBlocker.popupGuardEnabled = enabled;
   }
-
-  public static isNativeEngineActive(): boolean { return AdBlocker.nativeEngineActive; }
 
   /**
    * Controls ArkWeb native AdsBlock strictly by global toggle for normal tabs.
@@ -717,6 +714,30 @@ export class AdBlocker {
     isIncognito: boolean = false
   ): boolean {
     return AdBlocker.evaluatePopup(tabId, targetUrl, sourcePageUrl, isUserTrigger, isIncognito).blocked;
+  }
+
+  public static isPopupTemporarilyAllowed(tabId: string, targetUrl: string): boolean {
+    const targetHost = AdBlockRuleEngine.extractHost(targetUrl);
+    if (targetHost.length === 0) { return false; }
+    return AdBlocker.isSiteTemporarilyAllowed(tabId, targetHost, Date.now());
+  }
+
+  public static shouldBlockPopupByAdRulesOnly(
+    targetUrl: string,
+    sourcePageUrl: string,
+    isIncognito: boolean = false
+  ): boolean {
+    if (!AdBlocker.enabled || !targetUrl || targetUrl.length === 0) { return false; }
+    if (sourcePageUrl.length > 0 && AdBlocker.isWhitelisted(sourcePageUrl, isIncognito)) { return false; }
+    if (isIncognito && AdBlocker.ephemeralCustomRules.length > 0) {
+      if (AdBlockRuleEngine.isRequestExplicitlyAllowed(AdBlocker.ephemeralCompiled, targetUrl)) {
+        return false;
+      }
+      if (AdBlockRuleEngine.shouldBlockPopupByRules(AdBlocker.ephemeralCompiled, targetUrl, sourcePageUrl)) {
+        return true;
+      }
+    }
+    return AdBlockRuleEngine.shouldBlockPopupByRules(AdBlocker.compiled, targetUrl, sourcePageUrl);
   }
 
   /**
