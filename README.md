@@ -19,6 +19,18 @@
   <img src="https://img.shields.io/badge/HarmonyOS-NEXT%20API%2012%2B-0A59F7" alt="HarmonyOS NEXT API 12+">
   <img src="https://img.shields.io/badge/Engine-ArkWeb%20Chromium-1A73E8" alt="ArkWeb Chromium">
   <img src="https://img.shields.io/badge/Size-~1.78%20MB-6A1B9A" alt="Package Size ~1.78 MB">
+  <a href="https://t.me/mollybroswer">
+    <img src="https://img.shields.io/badge/Telegram-%E8%AE%A8%E8%AE%BA%E7%BB%84-26A5E4?logo=telegram&logoColor=white" alt="Telegram 讨论组">
+  </a>
+</p>
+
+<p align="center">
+  <a href="https://mart.qabc.net/apps/molly">
+    <picture>
+      <source media="(prefers-color-scheme: dark)" srcset="https://mart.qabc.net/badges/qmart-badge-zh-CN-light.svg" />
+      <img alt="在 Qmart 下载 Molly 茉莉浏览器" src="https://mart.qabc.net/badges/qmart-badge-zh-CN-dark.svg" height="54" />
+    </picture>
+  </a>
 </p>
 
 ---
@@ -123,7 +135,18 @@
 
 ---
 
-## 下载与安装（GitHub Releases）
+## 下载与安装
+
+### 方式一：通过 Qmart 商店获取
+
+<a href="https://mart.qabc.net/apps/molly">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="https://mart.qabc.net/badges/qmart-badge-zh-CN-light.svg" />
+    <img alt="在 Qmart 下载 Molly 茉莉浏览器" src="https://mart.qabc.net/badges/qmart-badge-zh-CN-dark.svg" height="54" />
+  </picture>
+</a>
+
+### 方式二：GitHub Releases（未签名 HAP）
 
 前往 **[Releases 页面](https://github.com/crossly/molly-browser/releases)** 下载最新版本的未签名 Release 安装包（`Molly-v<version>-b<build>-release-unsigned.hap`）与 `SHA256SUMS.txt`。
 
@@ -190,6 +213,13 @@ molly-browser/
 ├── .github/workflows/            # GitHub Actions 自动构建与 Release 工作流
 └── CHANGELOG.md                  # 完整版本更新日志
 ```
+
+---
+
+## 社区交流
+
+- **Telegram 讨论组**：[https://t.me/mollybroswer](https://t.me/mollybroswer)（欢迎反馈体验建议、交流多形态设备适配与新版本测试）
+- **问题反馈**：[GitHub Issues](https://github.com/crossly/molly-browser/issues)
 
 ---
 
