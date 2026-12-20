@@ -23,6 +23,70 @@
 
 ---
 
+## 界面预览
+
+### 直板手机（HarmonyOS）
+
+<table>
+  <tr>
+    <td align="center">
+      <img src="assets/store-screenshots/01_phone_home.png" width="200" alt="极简纯净主页与底部悬浮工具栏"><br>
+      <sub><b>纯净主页 · 底部悬浮栏</b></sub>
+    </td>
+    <td align="center">
+      <img src="assets/store-screenshots/02_phone_web_fusion.png" width="200" alt="动态状态栏色彩融合与极速浏览"><br>
+      <sub><b>动态状态栏色彩融合</b></sub>
+    </td>
+    <td align="center">
+      <img src="assets/store-screenshots/03_phone_tabs.png" width="200" alt="多标签页预览与拇指热区自适应"><br>
+      <sub><b>多标签预览 · 拇指热区</b></sub>
+    </td>
+    <td align="center">
+      <img src="assets/store-screenshots/04_phone_toolbar_settings.png" width="200" alt="四种工具栏布局与全局握持自适应"><br>
+      <sub><b>四种工具栏 · 握持自适应</b></sub>
+    </td>
+  </tr>
+  <tr>
+    <td align="center">
+      <img src="assets/store-screenshots/05_phone_adblock.png" width="200" alt="原生 C++ EasyList 广告拦截与规则管理"><br>
+      <sub><b>原生 C++ 广告拦截</b></sub>
+    </td>
+    <td align="center">
+      <img src="assets/store-screenshots/06_phone_site_settings.png" width="200" alt="全量网站设置与精细权限中心"><br>
+      <sub><b>网站设置与权限中心</b></sub>
+    </td>
+    <td align="center">
+      <img src="assets/store-screenshots/07_phone_perf_center.png" width="200" alt="ArkWeb 内核性能与后台标签省电中心"><br>
+      <sub><b>内核性能与省电中心</b></sub>
+    </td>
+    <td align="center">
+      <img src="assets/store-screenshots/08_phone_dark_home.png" width="200" alt="深色模式纯净主页"><br>
+      <sub><b>深色模式纯净主页</b></sub>
+    </td>
+  </tr>
+</table>
+
+### 折叠屏展开态（专属侧边悬浮胶囊）
+
+<table>
+  <tr>
+    <td align="center">
+      <img src="assets/store-screenshots/10_fold_web_capsule.png" width="260" alt="折叠屏展开态全屏沉浸浏览与侧边悬浮胶囊"><br>
+      <sub><b>侧边悬浮胶囊 · 释放 100% 纵向视野</b></sub>
+    </td>
+    <td align="center">
+      <img src="assets/store-screenshots/09_fold_home_capsule.png" width="260" alt="折叠屏展开态五列宽屏主页与侧边悬浮胶囊"><br>
+      <sub><b>展开态宽屏主页 · 左右握持停靠</b></sub>
+    </td>
+    <td align="center">
+      <img src="assets/store-screenshots/11_fold_tabs.png" width="260" alt="折叠屏展开态三列多标签页管理"><br>
+      <sub><b>展开态三列多标签管理</b></sub>
+    </td>
+  </tr>
+</table>
+
+---
+
 ## 核心特性
 
 ### 1. 多设备形态深度适配与全端沉浸体验
@@ -112,6 +176,7 @@ node scripts/bump-version.mjs [build|patch|minor|major]
 ```text
 molly-browser/
 ├── AppScope/                     # 应用全局配置（app.json5、多语言名称、WebP 分层图标）
+├── assets/                       # 应用图标与多形态商店预览截图（store-screenshots/）
 ├── entry/src/main/ets/
 │   ├── entryability/             # EntryAbility（窗口安全区/键盘避让、减少动态效果、内核预热）
 │   ├── pages/                    # Index.ets（浏览器主容器、状态栏融合层、ArkWeb 多标签与返回栈）
