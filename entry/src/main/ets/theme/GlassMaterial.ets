@@ -6,6 +6,18 @@ import { BrowserPalette, isReducedMotion } from './BrowserTheme';
 const LOG_DOMAIN = 0x2026;
 const LOG_TAG = 'MollyGlass';
 
+/** Shared top-rim specular arc linear gradient stops for floating optical Liquid Glass capsules. */
+export const GLASS_SPECULAR_ARC_LIGHT: Array<[ResourceColor, number]> = [
+  ['#48FFFFFF', 0.0],
+  ['#14FFFFFF', 0.35],
+  ['#00FFFFFF', 1.0]
+];
+export const GLASS_SPECULAR_ARC_DARK: Array<[ResourceColor, number]> = [
+  ['#22FFFFFF', 0.0],
+  ['#08FFFFFF', 0.32],
+  ['#00FFFFFF', 1.0]
+];
+
 /**
  * Semantic Liquid Glass tiers shared across Molly Browser.
  * Keeps optical blur radius, saturation boost, specular rim, and text legibility consistent everywhere.
@@ -15,10 +27,8 @@ export enum GlassSurface {
   FLOATING_BAR = 'floating_bar',
   /** Compact floating pills: scroll-to-top FAB, pull hints, pull-to-refresh puck, find bar, undo snackbar. */
   FLOATING_PILL = 'floating_pill',
-  /** Popover menus with dense readable action rows (OverflowMenu, SiteInfoSheet). */
-  MENU_POPOVER = 'menu_popover',
-  /** Modal center dialogs requiring crisp legal/form/permission text legibility. */
-  MODAL_SHEET = 'modal_sheet'
+  /** Translucent floating top header bar for full-screen scrollable overlays (Bookmarks/History/Settings/Downloads). */
+  HEADER_BAR = 'header_bar'
 }
 
 export interface GlassSurfaceOptions {
@@ -104,20 +114,13 @@ function resolveOpticalSpec(
     color = isIncognito ? '#BE241F30' : (isDark ? '#B025272C' : '#B0FFFFFF');
     shadowRadius = 18;
     shadowOffsetY = 5;
-  } else if (tier === GlassSurface.MENU_POPOVER) {
-    radius = 46;
-    saturation = isDark ? 1.65 : 1.75;
-    brightness = isDark ? 0.97 : 1.04;
-    color = isIncognito ? '#D8252130' : (isDark ? '#D624262B' : '#D6FFFFFF');
-    shadowRadius = 28;
-    shadowOffsetY = 8;
-  } else if (tier === GlassSurface.MODAL_SHEET) {
-    radius = 52;
-    saturation = isDark ? 1.55 : 1.65;
-    brightness = isDark ? 0.98 : 1.03;
-    color = isIncognito ? '#E4252130' : (isDark ? '#E224262B' : '#E2FFFFFF');
-    shadowRadius = 32;
-    shadowOffsetY = 10;
+  } else if (tier === GlassSurface.HEADER_BAR) {
+    radius = 40;
+    saturation = isDark ? 1.58 : 1.72;
+    brightness = isDark ? 0.98 : 1.04;
+    color = isIncognito ? '#D41F2023' : (isDark ? '#CC202124' : '#CCFFFFFF');
+    shadowRadius = 0;
+    shadowOffsetY = 0;
   }
 
   if (tintOverride.length > 0) {
@@ -170,13 +173,16 @@ export class GlassSurfaceModifier implements AttributeModifier<CommonAttribute> 
         color: this.spec.color,
         adaptiveColor: AdaptiveColor.DEFAULT
       })
-      .border({ width: 0.8, color: this.spec.borderColor })
-      .shadow({
-        radius: this.spec.shadowRadius,
-        color: this.shadowColor,
-        offsetX: 0,
-        offsetY: this.spec.shadowOffsetY
-      });
+    if (this.spec.shadowRadius > 0) {
+      instance
+        .border({ width: 0.8, color: this.spec.borderColor })
+        .shadow({
+          radius: this.spec.shadowRadius,
+          color: this.shadowColor,
+          offsetX: 0,
+          offsetY: this.spec.shadowOffsetY
+        });
+    }
   }
 }
 
@@ -256,4 +262,57 @@ export function applyNativeSheetMaterial(
     sheetOptions.blurStyle = BlurStyle.COMPONENT_ULTRA_THICK;
   }
   return sheetOptions;
+}
+
+/**
+ * Applies native HarmonyOS 7.0 (API 26+) `uiMaterial.ImmersiveMaterial` onto native
+ * `CustomDialogControllerOptions` (used by ModalDialogShell, OverflowMenu, and SiteInfoSheet),
+ * with WCAG-compliant Incognito tinting and full API 12-25 translucent blur fallback.
+ */
+export function applyNativeDialogMaterial(
+  dialogOptions: CustomDialogControllerOptions,
+  palette: BrowserPalette,
+  tier: 'modal' | 'popover',
+  reducedMotion?: boolean
+): CustomDialogControllerOptions {
+  if (GlassCapability.isNativeSupported() && deviceInfo.sdkApiVersion >= 26) {
+    if (deviceInfo.apiAvailable('26.0.0')) {
+      const reduced = isReducedMotion(reducedMotion);
+      const key = `dlg_${tier}_${palette.isDark ? 1 : 0}_${palette.isIncognito ? 1 : 0}_${reduced ? 1 : 0}`;
+      let mat = NATIVE_MATERIAL_CACHE.get(key) as uiMaterial.ImmersiveMaterial | undefined;
+      if (mat === undefined) {
+        const opts: uiMaterial.ImmersiveOptions = {
+          style: tier === 'modal' ? uiMaterial.ImmersiveStyle.ULTRA_THICK : uiMaterial.ImmersiveStyle.THICK,
+          applyShadow: true,
+          interactive: false,
+          lightEffect: (tier === 'popover' && !reduced) ? {} : null
+        };
+        if (palette.isIncognito) {
+          opts.materialColor = tier === 'modal' ? '#E81E1A2A' : INCOGNITO_NATIVE_SHEET_TINT;
+        }
+        mat = new uiMaterial.ImmersiveMaterial(opts);
+        NATIVE_MATERIAL_CACHE.set(key, mat);
+      }
+      dialogOptions.systemMaterial = mat;
+      return dialogOptions;
+    }
+  }
+
+  // API 12-25 / non-ImmersiveMaterial fallback
+  if (palette.isIncognito) {
+    dialogOptions.backgroundColor = INCOGNITO_FALLBACK_SHEET_BG;
+    dialogOptions.backgroundBlurStyle = BlurStyle.NONE;
+  } else {
+    dialogOptions.backgroundColor = Color.Transparent;
+    dialogOptions.backgroundBlurStyle = tier === 'modal' ? BlurStyle.COMPONENT_ULTRA_THICK : BlurStyle.COMPONENT_THICK;
+    if (deviceInfo.sdkApiVersion >= 19) {
+      if (deviceInfo.apiAvailable(19)) {
+        dialogOptions.backgroundBlurStyleOptions = {
+          colorMode: palette.isDark ? ThemeColorMode.DARK : ThemeColorMode.LIGHT,
+          adaptiveColor: AdaptiveColor.DEFAULT
+        };
+      }
+    }
+  }
+  return dialogOptions;
 }

@@ -4,12 +4,19 @@ import { ModalDialogShell } from './OverlayPrimitives';
 
 @Component
 export struct PrivacyDialog {
+  @StorageProp('windowHeightVp') windowHeightVp: number = 0;
   @Prop palette: BrowserPalette;
   @Prop isFirstLaunch: boolean = true;
 
   onAgree: () => void = () => {};
   onDisagree: () => void = () => {};
   onDismiss: () => void = () => {};
+
+  private policyScrollMaxHeight(): number {
+    return this.windowHeightVp > 0
+      ? Math.max(108, Math.min(280, Math.round(this.windowHeightVp * 0.8) - 160))
+      : 280;
+  }
 
   build() {
     ModalDialogShell({
@@ -39,7 +46,9 @@ export struct PrivacyDialog {
             this.PolicyBullet('4. 网页按需权限说明', '位置信息、摄像头、麦克风、运动传感器与屏幕共享权限默认不申请，仅在您访问的网页主动请求且您明确点击允许后按需启用；您可随时在地址栏站点面板或「设置 → 网站设置」中修改或撤销任意网站权限。')
             this.PolicyBullet('5. 无痕模式与网页净化', '无痕模式下不记录浏览历史，站点权限与规则仅在本次无痕会话内存生效，关闭全部无痕标签自动清理；内置广告与弹窗防护仅在本地执行。')
           }.width('100%').alignItems(HorizontalAlign.Start)
-        }.constraintSize({ maxHeight: 280 }).scrollBar(BarState.Off)
+        }.constraintSize({ maxHeight: this.policyScrollMaxHeight() })
+          .nestedScroll({ scrollForward: NestedScrollMode.SELF_FIRST, scrollBackward: NestedScrollMode.SELF_FIRST })
+          .scrollBar(BarState.Off)
 
         if (this.isFirstLaunch) {
           Row({ space: 10 }) {

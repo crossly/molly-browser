@@ -169,16 +169,33 @@ export struct SettingsPanel {
   @Prop detectedHand: GripHand = 'right'; @Prop gripSource: GripDetectionSource = 'default'; @Prop @Watch('syncProvides') layout: LayoutMetrics = createDefaultLayoutMetrics();
   @Prop adBlockRuleCount: number = 0;
   @Prop sitePermissionOverrideCount: number = 0;
+  @Prop topInset: number = 0;
   @Provide('spPalette') spPalette: BrowserPalette = this.palette;
   @Provide('spSettings') spSettings: BrowserSettings = createDefaultSettings();
   @Provide('spUaWidth') spUaWidth: string = '48.6%';
   @State customUaDraft: string = '';
+  private settingsScroller: Scroller = new Scroller();
+  private lastScrolled: boolean = false;
   onUpdateSettings: (next: BrowserSettings) => void = () => {}; onOpenPerformanceCenter: () => void = () => {};
   onOpenAdBlockRules: () => void = () => {};
   onOpenSiteSettings: () => void = () => {};
   onOpenPrivacyPolicy: () => void = () => {}; onCopyUserAgent: (ua: string) => void = () => {}; onRequestClearCache: () => void = () => {};
+  onScrolledChange: (scrolled: boolean) => void = () => {};
 
-  aboutToAppear(): void { this.syncProvides(); this.customUaDraft = this.settings.customUserAgent; }
+  aboutToAppear(): void { this.syncProvides(); this.customUaDraft = this.settings.customUserAgent; this.lastScrolled = false; }
+  private handleScroll(): void {
+    let y = 0;
+    try {
+      y = this.settingsScroller.currentOffset()?.yOffset ?? 0;
+    } catch (_e) {
+      y = 0;
+    }
+    const next = y > 4;
+    if (next !== this.lastScrolled) {
+      this.lastScrolled = next;
+      this.onScrolledChange(next);
+    }
+  }
   private syncProvides(): void { this.spPalette = this.palette; this.spSettings = this.settings; this.spUaWidth = this.layout.uaCardWidthPct; }
   private patch(fn: (d: BrowserSettings) => void): void { const d = cloneSettings(this.settings); fn(d); this.onUpdateSettings(d); }
   private uaText(): string { return UserAgentManager.resolveUserAgent(this.settings.userAgentPreset, this.settings.customUserAgent, false); }
@@ -216,7 +233,7 @@ export struct SettingsPanel {
   }
 
   build() {
-    Scroll() {
+    Scroll(this.settingsScroller) {
       Column() {
         Row({ space: 14 }) {
           Image($r('app.media.ic_molly_logo')).width(52).height(52).borderRadius(RADIUS_SUBCARD).objectFit(ImageFit.Cover)
@@ -353,8 +370,9 @@ export struct SettingsPanel {
           SettingsActionRow({ palette: this.palette, icon: $r('app.media.ic_delete'), title: '清除浏览缓存与 Cookie', sub: '释放本地磁盘缓存并退出已登录站点', tone: 'danger', showChevron: false, onTap: () => this.onRequestClearCache() })
         }
         Blank().height(20)
-      }.width('100%').constraintSize({ maxWidth: this.layout.settingsMaxWidth }).padding({ left: Math.max(this.layout.horizontalPadding, this.windowSafeInsets.safeLeft), right: Math.max(this.layout.horizontalPadding, this.windowSafeInsets.safeRight) }).alignItems(HorizontalAlign.Center)
-    }.width('100%').layoutWeight(1).align(Alignment.Top).scrollBar(BarState.Off)
-      .expandSafeArea([SafeAreaType.SYSTEM], this.windowSafeInsets.isPortraitThreeButton ? [] : [SafeAreaEdge.BOTTOM])
+      }.width('100%').constraintSize({ maxWidth: this.layout.settingsMaxWidth }).padding({ top: this.topInset, left: Math.max(this.layout.horizontalPadding, this.windowSafeInsets.safeLeft), right: Math.max(this.layout.horizontalPadding, this.windowSafeInsets.safeRight) }).alignItems(HorizontalAlign.Center)
+    }.width('100%').height('100%').align(Alignment.Top).scrollBar(BarState.Off)
+      .expandSafeArea([SafeAreaType.SYSTEM], this.windowSafeInsets.isPortraitThreeButton ? [SafeAreaEdge.TOP] : [SafeAreaEdge.TOP, SafeAreaEdge.BOTTOM])
+      .onDidScroll(() => this.handleScroll())
   }
 }

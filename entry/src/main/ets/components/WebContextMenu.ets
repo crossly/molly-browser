@@ -113,17 +113,26 @@ export struct WebContextMenuSheet {
 
 @Component
 export struct WebJsDialogOverlay {
+  @StorageProp('windowHeightVp') windowHeightVp: number = 0;
   @Prop palette: BrowserPalette;
   @Prop @Watch('syncDraft') data: WebJsDialogData = { kind: 'alert', url: '', message: '', defaultValue: '', canSuppress: false };
   @Prop layout: LayoutMetrics = createDefaultLayoutMetrics();
   @State promptDraft: string = '';
   @State suppressFuture: boolean = false;
+  private acted: boolean = false;
 
   onConfirm: (value: string, suppress: boolean) => void = () => {};
   onCancel: (suppress: boolean) => void = () => {};
 
-  aboutToAppear(): void { this.syncDraft(); }
+  aboutToAppear(): void { this.acted = false; this.syncDraft(); }
   private syncDraft(): void { this.promptDraft = this.data.defaultValue; this.suppressFuture = false; }
+  private runOnce(fn: () => void): void { if (this.acted) { return; } this.acted = true; fn(); }
+
+  private messageScrollMaxHeight(): number {
+    return this.windowHeightVp > 0
+      ? Math.max(88, Math.min(220, Math.round(this.windowHeightVp * 0.8) - 180))
+      : 220;
+  }
 
   private hostLabel(): string {
     const h = UrlHelper.formatDisplayHost(this.data.url);
@@ -133,7 +142,9 @@ export struct WebJsDialogOverlay {
   build() {
     ModalDialogShell({
       palette: this.palette, maxWidth: this.layout.sheetMaxWidth,
-      onDismiss: () => { if (this.data.kind === 'alert') { this.onConfirm('', this.suppressFuture); } else { this.onCancel(this.suppressFuture); } }
+      onDismiss: () => this.runOnce(() => {
+        if (this.data.kind === 'alert') { this.onConfirm('', this.suppressFuture); } else { this.onCancel(this.suppressFuture); }
+      })
     }) {
       Column({ space: 14 }) {
         Text(this.hostLabel()).fontSize(17).fontWeight(FontWeight.Bold).fontColor(this.palette.textPrimary)
@@ -142,7 +153,9 @@ export struct WebJsDialogOverlay {
         Scroll() {
           Text(this.data.message.length > 0 ? this.data.message : ' ').fontSize(14).lineHeight(21)
             .fontColor(this.palette.textSecondary).width('100%')
-        }.width('100%').constraintSize({ maxHeight: 220 }).scrollBar(BarState.Auto)
+        }.width('100%').constraintSize({ maxHeight: this.messageScrollMaxHeight() })
+          .nestedScroll({ scrollForward: NestedScrollMode.SELF_FIRST, scrollBackward: NestedScrollMode.SELF_FIRST })
+          .scrollBar(BarState.Auto)
 
         if (this.data.kind === 'prompt') {
           TextInput({ text: this.promptDraft, placeholder: '请输入内容...' })
@@ -150,7 +163,7 @@ export struct WebJsDialogOverlay {
             .placeholderColor(this.palette.textSecondary).backgroundColor(this.palette.omniboxBg)
             .borderRadius(RADIUS_INPUT).height(42).padding({ left: 12, right: 12 })
             .onChange((v: string) => { this.promptDraft = v; })
-            .onSubmit(() => this.onConfirm(this.promptDraft, this.suppressFuture))
+            .onSubmit(() => this.runOnce(() => this.onConfirm(this.promptDraft, this.suppressFuture)))
         }
 
         if (this.data.canSuppress) {
@@ -169,11 +182,11 @@ export struct WebJsDialogOverlay {
           if (this.data.kind !== 'alert') {
             Button('取消').layoutWeight(1).height(40).fontSize(14).fontWeight(FontWeight.Medium)
               .fontColor(this.palette.textPrimary).backgroundColor(this.palette.chipBg).borderRadius(20)
-              .onClick(() => this.onCancel(this.suppressFuture))
+              .onClick(() => this.runOnce(() => this.onCancel(this.suppressFuture)))
           }
           Button('确定').layoutWeight(1).height(40).fontSize(14).fontWeight(FontWeight.Medium)
             .fontColor(this.palette.onAccent).backgroundColor(this.palette.accent).borderRadius(20)
-            .onClick(() => this.onConfirm(this.promptDraft, this.suppressFuture))
+            .onClick(() => this.runOnce(() => this.onConfirm(this.promptDraft, this.suppressFuture)))
         }.width('100%').margin({ top: 2 })
       }.width('100%').alignItems(HorizontalAlign.Start)
     }
@@ -297,9 +310,13 @@ export struct WebPermissionOverlay {
   onAllowAlways: () => void = () => {};
   onAllowOnce: () => void = () => {};
   onDeny: () => void = () => {};
+  private acted: boolean = false;
+
+  aboutToAppear(): void { this.acted = false; }
+  private runOnce(fn: () => void): void { if (this.acted) { return; } this.acted = true; fn(); }
 
   build() {
-    ModalDialogShell({ palette: this.palette, maxWidth: this.layout.sheetMaxWidth, onDismiss: () => this.onDeny() }) {
+    ModalDialogShell({ palette: this.palette, maxWidth: this.layout.sheetMaxWidth, onDismiss: () => this.runOnce(() => this.onDeny()) }) {
       Column({ space: 14 }) {
         Row({ space: 10 }) {
           Stack({ alignContent: Alignment.Center }) {
@@ -335,21 +352,21 @@ export struct WebPermissionOverlay {
             Button('始终允许', { type: ButtonType.Capsule, stateEffect: true })
               .width('100%').height(42).fontSize(14).fontWeight(FontWeight.Medium)
               .fontColor(this.palette.onAccent).backgroundColor(this.palette.accent)
-              .onClick(() => this.onAllowAlways())
+              .onClick(() => this.runOnce(() => this.onAllowAlways()))
             Button('仅本次允许', { type: ButtonType.Capsule, stateEffect: true })
               .width('100%').height(40).fontSize(14).fontWeight(FontWeight.Medium)
               .fontColor(this.palette.accent).backgroundColor(this.palette.accentSoftBg)
-              .onClick(() => this.onAllowOnce())
+              .onClick(() => this.runOnce(() => this.onAllowOnce()))
           } else {
             Button('仅本次允许', { type: ButtonType.Capsule, stateEffect: true })
               .width('100%').height(42).fontSize(14).fontWeight(FontWeight.Medium)
               .fontColor(this.palette.onAccent).backgroundColor(this.palette.accent)
-              .onClick(() => this.onAllowOnce())
+              .onClick(() => this.runOnce(() => this.onAllowOnce()))
           }
           Button('禁止（不再询问）', { type: ButtonType.Capsule, stateEffect: true })
             .width('100%').height(40).fontSize(14).fontWeight(FontWeight.Medium)
             .fontColor(this.palette.textPrimary).backgroundColor(this.palette.chipBg)
-            .onClick(() => this.onDeny())
+            .onClick(() => this.runOnce(() => this.onDeny()))
         }.width('100%').margin({ top: 2 })
       }.width('100%').alignItems(HorizontalAlign.Start)
     }

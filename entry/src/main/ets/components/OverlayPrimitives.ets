@@ -1,10 +1,12 @@
 import { image } from '@kit.ImageKit';
+import { display } from '@kit.ArkUI';
+import { deviceInfo } from '@kit.BasicServicesKit';
 import { createDefaultWindowSafeInsets, WindowSafeInsets } from '../model/LayoutMetrics';
 import {
-  BrowserPalette, centerDialogTransition, fastMotion, MOTION_MICRO,
-  RADIUS_DIALOG, RADIUS_ICON_BOX, RADIUS_INPUT, resolveHostBadgeColor, scrimTransition
+  BrowserPalette, fastMotion, MOTION_MICRO,
+  RADIUS_DIALOG, RADIUS_ICON_BOX, RADIUS_INPUT, resolveHostBadgeColor
 } from '../theme/BrowserTheme';
-import { applyNativeSheetMaterial, GlassSurface, glassSurface } from '../theme/GlassMaterial';
+import { applyNativeDialogMaterial, applyNativeSheetMaterial, GlassSurface, glassSurface } from '../theme/GlassMaterial';
 import { UrlHelper } from '../engine/UrlHelper';
 import { FaviconService } from '../services/FaviconService';
 import { TabPreviewCache } from '../services/TabPreviewCache';
@@ -199,6 +201,7 @@ export struct OverlayHeader {
   @StorageProp('windowSafeInsets') windowSafeInsets: WindowSafeInsets = createDefaultWindowSafeInsets();
   @Prop palette: BrowserPalette; @Prop title: string = ''; @Prop badgeText: string = '';
   @Prop rightLabel: string = ''; @Prop rightDanger: boolean = false; @Prop maxWidth: number = 820;
+  @Prop translucent: boolean = false; @Prop scrolled: boolean = false;
   onClose: () => void = () => {}; onRightTap: () => void = () => {};
 
   build() {
@@ -221,7 +224,12 @@ export struct OverlayHeader {
       }.width('100%').constraintSize({ maxWidth: this.maxWidth }).height(54)
         .padding({ left: Math.max(8, this.windowSafeInsets.safeLeft), right: Math.max(14, this.windowSafeInsets.safeRight) }).alignItems(VerticalAlign.Center)
       Divider().strokeWidth(0.5).color(this.palette.divider)
-    }.width('100%').alignItems(HorizontalAlign.Center)
+        .opacity(this.translucent ? (this.scrolled ? 1 : 0) : 1)
+        .animation(fastMotion(MOTION_MICRO))
+    }
+    .width('100%').alignItems(HorizontalAlign.Center)
+    .attributeModifier(this.translucent ? glassSurface(GlassSurface.HEADER_BAR, this.palette) : undefined)
+    .expandSafeArea(this.translucent ? [SafeAreaType.SYSTEM] : [], this.translucent ? [SafeAreaEdge.TOP] : [])
   }
 }
 
@@ -280,21 +288,192 @@ export struct EmptyStateView {
   }
 }
 
-@Component
-export struct ModalDialogShell {
-  @Prop palette: BrowserPalette; @Prop maxWidth: number = 380; @Prop dismissible: boolean = true;
-  onDismiss: () => void = () => {}; @BuilderParam content: () => void;
+@CustomDialog
+struct NativeModalDialogHost {
+  controller?: CustomDialogController;
+  @BuilderParam content: () => void;
+  onDidClose: () => void = () => {};
+
+  aboutToDisappear(): void {
+    this.onDidClose();
+  }
 
   build() {
-    Stack({ alignContent: Alignment.Center }) {
-      Column().width('100%').height('100%').backgroundColor(this.palette.scrim)
-        .expandSafeArea([SafeAreaType.SYSTEM], [SafeAreaEdge.TOP, SafeAreaEdge.BOTTOM])
-        .transition(scrimTransition()).onClick(() => { if (this.dismissible) { this.onDismiss(); } })
-      Column() { this.content() }.width('86%').constraintSize({ maxWidth: Math.min(this.maxWidth, 380) }).padding(20)
-        .borderRadius(RADIUS_DIALOG)
-        .attributeModifier(glassSurface(GlassSurface.MODAL_SHEET, this.palette))
-        .transition(centerDialogTransition()).onClick(() => {})
-    }.width('100%').height('100%').expandSafeArea([SafeAreaType.SYSTEM], [SafeAreaEdge.TOP, SafeAreaEdge.BOTTOM])
+    Scroll() {
+      Column() {
+        this.content()
+      }
+      .width('100%')
+      .padding(20)
+    }
+    .width('100%')
+    .scrollBar(BarState.Off)
+  }
+}
+
+@Component
+export struct ModalDialogShell {
+  @StorageProp('windowWidthVp') @Watch('onHostConfigChanged') windowWidthVp: number = 0;
+  @StorageProp('reducedMotion') @Watch('onHostConfigChanged') reducedMotion: boolean = false;
+  @Prop @Watch('onHostConfigChanged') palette: BrowserPalette;
+  @Prop @Watch('onHostConfigChanged') maxWidth: number = 380;
+  @Prop dismissible: boolean = true;
+  onDismiss: () => void = () => {};
+  @BuilderParam content: () => void;
+  private dialogController: CustomDialogController | null = null;
+  private dismissed: boolean = false;
+  private openToken: number = 0;
+  private openedConfigKey: string = '';
+
+  @Builder
+  private renderDialogContent() {
+    this.content()
+  }
+
+  private resolveTargetWidth(): number {
+    let vpW = this.windowWidthVp;
+    if (vpW <= 0) {
+      try {
+        const d = display.getDefaultDisplaySync();
+        if (d && d.width > 0 && d.densityPixels > 0) {
+          vpW = Math.round(d.width / d.densityPixels);
+        }
+      } catch (_e) {}
+    }
+    const maxCap = Math.min(this.maxWidth, 400);
+    return vpW > 0 ? Math.min(Math.round(vpW * 0.86), maxCap) : Math.min(maxCap, 360);
+  }
+
+  private currentConfigKey(targetWidth: number): string {
+    return `${this.palette.isDark ? 1 : 0}_${this.palette.isIncognito ? 1 : 0}_${this.reducedMotion ? 1 : 0}_${targetWidth}`;
+  }
+
+  private onHostConfigChanged(): void {
+    if (this.dismissed || this.dialogController === null || !this.palette) { return; }
+    const nextWidth = this.resolveTargetWidth();
+    const nextKey = this.currentConfigKey(nextWidth);
+    if (nextKey === this.openedConfigKey) { return; }
+    this.openToken++;
+    const prev = this.dialogController;
+    this.dialogController = null;
+    try { prev.close(); } catch (_e) {}
+    this.openDialog(nextWidth);
+  }
+
+  private openDialog(targetWidth: number): void {
+    const token = ++this.openToken;
+    this.openedConfigKey = this.currentConfigKey(targetWidth);
+    const seedOpts: CustomDialogControllerOptions = { builder: () => {} };
+    const materialOpts: CustomDialogControllerOptions = applyNativeDialogMaterial(
+      seedOpts,
+      this.palette,
+      'modal',
+      this.reducedMotion
+    );
+    let useNativeMaterial = false;
+    if (deviceInfo.sdkApiVersion >= 26) {
+      if (deviceInfo.apiAvailable('26.0.0')) {
+        if (materialOpts.systemMaterial !== undefined) {
+          useNativeMaterial = true;
+          this.dialogController = new CustomDialogController({
+            builder: NativeModalDialogHost({
+              content: () => { this.renderDialogContent(); },
+              onDidClose: () => this.notifyDismissOnce(token)
+            }),
+            alignment: DialogAlignment.Center,
+            width: targetWidth,
+            cornerRadius: RADIUS_DIALOG,
+            maskColor: this.palette.scrim,
+            autoCancel: this.dismissible,
+            customStyle: false,
+            onWillDismiss: (action: DismissDialogAction) => {
+              if (this.dismissible) {
+                action.dismiss();
+              }
+            },
+            systemMaterial: materialOpts.systemMaterial
+          });
+        }
+      }
+    }
+    if (!useNativeMaterial) {
+      let createdWithBlurOpts = false;
+      if (deviceInfo.sdkApiVersion >= 19) {
+        if (deviceInfo.apiAvailable(19)) {
+          if (materialOpts.backgroundBlurStyleOptions !== undefined) {
+            createdWithBlurOpts = true;
+            this.dialogController = new CustomDialogController({
+              builder: NativeModalDialogHost({
+                content: () => { this.renderDialogContent(); },
+                onDidClose: () => this.notifyDismissOnce(token)
+              }),
+              alignment: DialogAlignment.Center,
+              width: targetWidth,
+              cornerRadius: RADIUS_DIALOG,
+              maskColor: this.palette.scrim,
+              autoCancel: this.dismissible,
+              customStyle: false,
+              onWillDismiss: (action: DismissDialogAction) => {
+                if (this.dismissible) {
+                  action.dismiss();
+                }
+              },
+              backgroundColor: materialOpts.backgroundColor,
+              backgroundBlurStyle: materialOpts.backgroundBlurStyle,
+              backgroundBlurStyleOptions: materialOpts.backgroundBlurStyleOptions
+            });
+          }
+        }
+      }
+      if (!createdWithBlurOpts) {
+        this.dialogController = new CustomDialogController({
+          builder: NativeModalDialogHost({
+            content: () => { this.renderDialogContent(); },
+            onDidClose: () => this.notifyDismissOnce(token)
+          }),
+          alignment: DialogAlignment.Center,
+          width: targetWidth,
+          cornerRadius: RADIUS_DIALOG,
+          maskColor: this.palette.scrim,
+          autoCancel: this.dismissible,
+          customStyle: false,
+          onWillDismiss: (action: DismissDialogAction) => {
+            if (this.dismissible) {
+              action.dismiss();
+            }
+          },
+          backgroundColor: materialOpts.backgroundColor,
+          backgroundBlurStyle: materialOpts.backgroundBlurStyle
+        });
+      }
+    }
+    this.dialogController?.open();
+  }
+
+  aboutToAppear(): void {
+    this.dismissed = false;
+    this.openDialog(this.resolveTargetWidth());
+  }
+
+  aboutToDisappear(): void {
+    this.dismissed = true;
+    this.openToken++;
+    const ctrl = this.dialogController;
+    this.dialogController = null;
+    if (ctrl !== null) {
+      try { ctrl.close(); } catch (_e) {}
+    }
+  }
+
+  private notifyDismissOnce(token: number): void {
+    if (this.dismissed || token !== this.openToken) { return; }
+    this.dismissed = true;
+    this.dialogController = null;
+    this.onDismiss();
+  }
+
+  build() {
+    Column().width(0).height(0)
   }
 }
 
@@ -303,18 +482,22 @@ export struct ConfirmDialog {
   @Prop palette: BrowserPalette; @Prop title: string = ''; @Prop message: string = '';
   @Prop confirmLabel: string = '确定'; @Prop cancelLabel: string = '取消'; @Prop danger: boolean = false; @Prop maxWidth: number = 380;
   onCancel: () => void = () => {}; onConfirm: () => void = () => {};
+  private acted: boolean = false;
+
+  aboutToAppear(): void { this.acted = false; }
+  private runOnce(fn: () => void): void { if (this.acted) { return; } this.acted = true; fn(); }
 
   build() {
-    ModalDialogShell({ palette: this.palette, maxWidth: this.maxWidth, onDismiss: () => this.onCancel() }) {
+    ModalDialogShell({ palette: this.palette, maxWidth: this.maxWidth, onDismiss: () => this.runOnce(() => this.onCancel()) }) {
       Column({ space: 12 }) {
         Text(this.title).fontSize(17).fontWeight(FontWeight.Bold).fontColor(this.palette.textPrimary).width('100%')
         if (this.message.length > 0) { Text(this.message).fontSize(14).fontColor(this.palette.textSecondary).lineHeight(21).width('100%') }
         Row({ space: 10 }) {
           Button(this.cancelLabel).layoutWeight(1).height(40).fontSize(14).fontWeight(FontWeight.Medium)
-            .fontColor(this.palette.textPrimary).backgroundColor(this.palette.chipBg).borderRadius(20).onClick(() => this.onCancel())
+            .fontColor(this.palette.textPrimary).backgroundColor(this.palette.chipBg).borderRadius(20).onClick(() => this.runOnce(() => this.onCancel()))
           Button(this.confirmLabel).layoutWeight(1).height(40).fontSize(14).fontWeight(FontWeight.Medium)
             .fontColor(this.danger ? this.palette.onDanger : this.palette.onAccent)
-            .backgroundColor(this.danger ? this.palette.danger : this.palette.accent).borderRadius(20).onClick(() => this.onConfirm())
+            .backgroundColor(this.danger ? this.palette.danger : this.palette.accent).borderRadius(20).onClick(() => this.runOnce(() => this.onConfirm()))
         }.width('100%').margin({ top: 4 })
       }.width('100%').alignItems(HorizontalAlign.Start)
     }
@@ -326,9 +509,13 @@ export struct ActionChoiceDialog {
   @Prop palette: BrowserPalette; @Prop title: string = ''; @Prop message: string = '';
   @Prop cancelLabel: string = '取消'; @Prop maxWidth: number = 380;
   options: ActionChoiceOption[] = []; onCancel: () => void = () => {};
+  private acted: boolean = false;
+
+  aboutToAppear(): void { this.acted = false; }
+  private runOnce(fn: () => void): void { if (this.acted) { return; } this.acted = true; fn(); }
 
   build() {
-    ModalDialogShell({ palette: this.palette, maxWidth: this.maxWidth, onDismiss: () => this.onCancel() }) {
+    ModalDialogShell({ palette: this.palette, maxWidth: this.maxWidth, onDismiss: () => this.runOnce(() => this.onCancel()) }) {
       Column({ space: 12 }) {
         Text(this.title).fontSize(17).fontWeight(FontWeight.Bold).fontColor(this.palette.textPrimary).width('100%')
         if (this.message.length > 0) { Text(this.message).fontSize(14).lineHeight(20).fontColor(this.palette.textSecondary).width('100%') }
@@ -336,10 +523,10 @@ export struct ActionChoiceDialog {
           ForEach(this.options, (opt: ActionChoiceOption) => {
             Button(opt.label).width('100%').height(40).fontSize(14).fontWeight(opt.danger ? FontWeight.Medium : FontWeight.Normal)
               .fontColor(opt.danger ? this.palette.onDanger : this.palette.textPrimary)
-              .backgroundColor(opt.danger ? this.palette.danger : this.palette.chipBg).borderRadius(20).onClick(() => opt.onTap())
+              .backgroundColor(opt.danger ? this.palette.danger : this.palette.chipBg).borderRadius(20).onClick(() => this.runOnce(() => opt.onTap()))
           }, (opt: ActionChoiceOption) => opt.label)
           Button(this.cancelLabel).width('100%').height(38).fontSize(14).fontColor(this.palette.textSecondary)
-            .backgroundColor(Color.Transparent).onClick(() => this.onCancel())
+            .backgroundColor(Color.Transparent).onClick(() => this.runOnce(() => this.onCancel()))
         }.width('100%')
       }.width('100%').alignItems(HorizontalAlign.Start)
     }
@@ -354,11 +541,13 @@ export struct TwoFieldDialog {
   @Prop httpWarningHint: string = '';
   onCancel: () => void = () => {}; onSubmit: (first: string, second: string) => void = () => {};
   @State firstVal: string = ''; @State secondVal: string = '';
+  private acted: boolean = false;
 
-  aboutToAppear(): void { this.firstVal = this.initialFirst; this.secondVal = this.initialSecond; }
+  aboutToAppear(): void { this.acted = false; this.firstVal = this.initialFirst; this.secondVal = this.initialSecond; }
+  private runOnce(fn: () => void): void { if (this.acted) { return; } this.acted = true; fn(); }
 
   build() {
-    ModalDialogShell({ palette: this.palette, maxWidth: this.maxWidth, onDismiss: () => this.onCancel() }) {
+    ModalDialogShell({ palette: this.palette, maxWidth: this.maxWidth, onDismiss: () => this.runOnce(() => this.onCancel()) }) {
       Column({ space: 12 }) {
         Text(this.title).fontSize(17).fontWeight(FontWeight.Bold).fontColor(this.palette.textPrimary).width('100%')
         TextInput({ text: this.firstVal, placeholder: this.firstPlaceholder }).height(42).fontSize(14)
@@ -367,15 +556,19 @@ export struct TwoFieldDialog {
         TextInput({ text: this.secondVal, placeholder: this.secondPlaceholder }).height(42).fontSize(14)
           .fontColor(this.palette.textPrimary).placeholderColor(this.palette.textSecondary)
           .backgroundColor(this.palette.omniboxBg).borderRadius(RADIUS_INPUT).padding({ left: 12, right: 12 })
-          .onChange((v: string) => { this.secondVal = v; }).onSubmit(() => this.onSubmit(this.firstVal, this.secondVal))
+          .onChange((v: string) => { this.secondVal = v; }).onSubmit(() => {
+            if (this.secondVal.trim().length > 0) { this.runOnce(() => this.onSubmit(this.firstVal, this.secondVal)); }
+          })
         if (this.httpWarningHint.length > 0 && this.secondVal.trim().toLowerCase().startsWith('http://')) {
           Text(this.httpWarningHint).fontSize(11.5).lineHeight(16).fontColor(this.palette.warning).width('100%')
         }
         Row({ space: 10 }) {
           Button('取消').layoutWeight(1).height(40).fontSize(14).fontWeight(FontWeight.Medium)
-            .fontColor(this.palette.textPrimary).backgroundColor(this.palette.chipBg).borderRadius(20).onClick(() => this.onCancel())
+            .fontColor(this.palette.textPrimary).backgroundColor(this.palette.chipBg).borderRadius(20).onClick(() => this.runOnce(() => this.onCancel()))
           Button(this.confirmLabel).layoutWeight(1).height(40).fontSize(14).fontWeight(FontWeight.Medium)
-            .fontColor(this.palette.onAccent).backgroundColor(this.palette.accent).borderRadius(20).onClick(() => this.onSubmit(this.firstVal, this.secondVal))
+            .fontColor(this.palette.onAccent).backgroundColor(this.palette.accent).borderRadius(20).onClick(() => {
+              if (this.secondVal.trim().length > 0) { this.runOnce(() => this.onSubmit(this.firstVal, this.secondVal)); }
+            })
         }.width('100%').margin({ top: 4 })
       }.width('100%').alignItems(HorizontalAlign.Start)
     }

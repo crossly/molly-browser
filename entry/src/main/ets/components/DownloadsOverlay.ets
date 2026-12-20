@@ -95,11 +95,13 @@ export struct DownloadsOverlay {
   @Provide('dlPalette') dlPalette: BrowserPalette = this.palette;
   @Provide('dlOpeningGuid') dlOpeningGuid: string = '';
   @State @Watch('syncView') searchQuery: string = '';
-  @State @Watch('syncView') filterTab: DownloadFilterTab = 'all';
+  @State @Watch('onFilterTabChange') filterTab: DownloadFilterTab = 'all';
+  @State isScrolled: boolean = false;
   @State activeCount: number = 0; @State completedCount: number = 0; @State hasClearable: boolean = false; @State filteredCount: number = 0;
   @State showClearConfirm: boolean = false; @State pendingDeleteGuid: string = ''; @State pendingDeleteName: string = '';
   @State pendingCancelGuid: string = ''; @State pendingCancelName: string = '';
   private dataSource: ArrayDataSource<DownloadRecord> = new ArrayDataSource<DownloadRecord>();
+  private listScroller: Scroller = new Scroller();
   private openTimerId: number = -1;
 
   onDismiss: () => void = () => {}; onRegisterBack: (handler: (() => boolean) | undefined) => void = () => {};
@@ -119,6 +121,24 @@ export struct DownloadsOverlay {
   }
   private syncPalette(): void { this.dlPalette = this.palette; }
 
+  private syncScrollState(): void {
+    let y = 0;
+    try {
+      const off = this.listScroller.currentOffset();
+      if (off !== undefined && off !== null) { y = off.yOffset; }
+    } catch (_e) {
+      y = 0;
+    }
+    const next = y > 4;
+    if (next !== this.isScrolled) { this.isScrolled = next; }
+  }
+
+  private onFilterTabChange(): void {
+    this.syncView();
+    this.isScrolled = false;
+    try { this.listScroller.scrollTo({ xOffset: 0, yOffset: 0 }); } catch (_e) {}
+  }
+
   private syncView(): void {
     const q = this.searchQuery.trim().toLowerCase();
     let active = 0; let completed = 0; let clearable = false;
@@ -133,6 +153,7 @@ export struct DownloadsOverlay {
     }
     this.activeCount = active; this.completedCount = completed; this.hasClearable = clearable;
     this.filteredCount = filtered.length; this.dataSource.setData(filtered);
+    if (filtered.length === 0 && this.isScrolled) { this.isScrolled = false; }
   }
 
   private handleInternalBack(): boolean {
@@ -168,67 +189,86 @@ export struct DownloadsOverlay {
 
   build() {
     Stack({ alignContent: Alignment.Center }) {
-      Column() {
+      Stack({ alignContent: Alignment.Top }) {
+        Column() {
+          List({ scroller: this.listScroller }) {
+            ListItemGroup() {
+              ListItem() {
+                Column() {
+                  Column() {
+                    Row({ space: 10 }) {
+                      Stack({ alignContent: Alignment.Center }) {
+                        Image($r('app.media.ic_download')).width(16).height(16).fillColor(this.usingSystemDownloadDir ? this.palette.success : this.palette.accent)
+                      }.width(34).height(34).borderRadius(RADIUS_ICON_BOX).backgroundColor(this.usingSystemDownloadDir ? this.palette.successSoftBg : this.palette.accentSoftBg)
+                      Column({ space: 2 }) {
+                        Text(this.usingSystemDownloadDir ? '默认保存至系统「下载」目录' : '保存至系统「下载」目录')
+                          .fontSize(13).fontWeight(FontWeight.Medium).fontColor(this.palette.textPrimary).maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
+                        Text(this.downloadDirLabel).fontSize(11).lineHeight(15).fontColor(this.palette.textSecondary).maxLines(2).textOverflow({ overflow: TextOverflow.Ellipsis })
+                      }.alignItems(HorizontalAlign.Start).layoutWeight(1)
+                      if (!this.usingSystemDownloadDir) {
+                        Button('一键授权').height(34).fontSize(12).fontWeight(FontWeight.Medium).fontColor(this.palette.onAccent)
+                          .backgroundColor(this.palette.accent).borderRadius(17).padding({ left: 13, right: 13 }).onClick(() => this.onAuthorizeSystemDownloadDir())
+                      } else {
+                        Text('已就绪').fontSize(11).fontWeight(FontWeight.Medium).fontColor(this.palette.success).padding({ left: 9, right: 9, top: 4, bottom: 4 }).borderRadius(RADIUS_ICON_BOX).backgroundColor(this.palette.successSoftBg)
+                      }
+                    }.width('100%').padding({ left: 12, right: 12, top: 10, bottom: 10 })
+                      .borderRadius(RADIUS_SUBCARD).backgroundColor(this.palette.cardBg).border({ width: 0.6, color: this.palette.divider })
+                      .onClick(() => { if (!this.usingSystemDownloadDir) { this.onAuthorizeSystemDownloadDir(); } })
+                  }.width('100%').padding({ left: 16, right: 16, top: 10, bottom: 2 })
+
+                  if (this.downloads.length > 0) {
+                    SearchFilterBar({ palette: this.palette, value: this.searchQuery, placeholder: '搜索文件名或来源网址...', maxWidth: this.layout.settingsMaxWidth, onChange: (v: string) => { this.searchQuery = v; } })
+                    Row({ space: 8 }) {
+                      FilterChipPill({ palette: this.palette, label: `全部 ${this.downloads.length}`, active: this.filterTab === 'all', onTap: () => { this.filterTab = 'all'; } })
+                      FilterChipPill({ palette: this.palette, label: `进行中 ${this.activeCount}`, active: this.filterTab === 'active', onTap: () => { this.filterTab = 'active'; } })
+                      FilterChipPill({ palette: this.palette, label: `已完成 ${this.completedCount}`, active: this.filterTab === 'completed', onTap: () => { this.filterTab = 'completed'; } })
+                    }.width('100%').padding({ left: 16, right: 16, top: 2, bottom: 8 }).alignItems(VerticalAlign.Center)
+                  }
+                }.width('100%').padding({ top: 56 })
+              }
+            }
+
+            if (this.filteredCount === 0) {
+              ListItemGroup() {
+                ListItem() {
+                  Column() {
+                    EmptyStateView({
+                      palette: this.palette, icon: this.searchQuery.trim().length > 0 ? $r('app.media.ic_search') : $r('app.media.ic_download'),
+                      title: this.emptyTitle(), subtitle: this.searchQuery.trim().length > 0 ? '换个关键词试试' : '从网页下载的文件默认保存至系统「下载」文件夹，支持断点续传、打开与分享'
+                    })
+                  }.width('100%').height('62%').constraintSize({ minHeight: 260 }).justifyContent(FlexAlign.Center)
+                }
+              }
+            } else {
+              ListItemGroup() {
+                LazyForEach(this.dataSource, (item: DownloadRecord) => {
+                  ListItem() {
+                    DownloadItemCard({
+                      item: item,
+                      onOpen: (rec: DownloadRecord) => this.triggerOpenFile(rec), onPause: (g: string) => this.onPause(g),
+                      onResume: (g: string) => this.onResume(g), onCancel: (rec: DownloadRecord) => this.requestCancel(rec),
+                      onShare: (rec: DownloadRecord) => this.onShareFile(rec), onCopyUrl: (u: string) => this.onCopyUrl(u),
+                      onDelete: (rec: DownloadRecord) => this.requestDelete(rec)
+                    })
+                  }
+                }, (item: DownloadRecord) => item.guid)
+              }.divider({ strokeWidth: 0.5, color: this.palette.divider, startMargin: 68, endMargin: 16 })
+            }
+          }
+          .cachedCount(6).width('100%').height('100%').constraintSize({ maxWidth: this.layout.settingsMaxWidth })
+          .padding({ left: this.windowSafeInsets.safeLeft, right: this.windowSafeInsets.safeRight }).contentEndOffset(20)
+          .expandSafeArea([SafeAreaType.SYSTEM], this.windowSafeInsets.isPortraitThreeButton ? [SafeAreaEdge.TOP] : [SafeAreaEdge.TOP, SafeAreaEdge.BOTTOM])
+          .onDidScroll(() => this.syncScrollState())
+        }.width('100%').height('100%').alignItems(HorizontalAlign.Center)
+
         OverlayHeader({
           palette: this.palette, title: '下载管理', badgeText: this.activeCount > 0 ? `${this.activeCount} 进行中` : '',
           rightLabel: this.hasClearable ? '清除已完成' : '', rightDanger: true, maxWidth: this.layout.settingsMaxWidth,
+          translucent: true, scrolled: this.isScrolled,
           onClose: () => this.onDismiss(), onRightTap: () => { this.showClearConfirm = true; }
         })
-
-        Column() {
-          Row({ space: 10 }) {
-            Stack({ alignContent: Alignment.Center }) {
-              Image($r('app.media.ic_download')).width(16).height(16).fillColor(this.usingSystemDownloadDir ? this.palette.success : this.palette.accent)
-            }.width(34).height(34).borderRadius(RADIUS_ICON_BOX).backgroundColor(this.usingSystemDownloadDir ? this.palette.successSoftBg : this.palette.accentSoftBg)
-            Column({ space: 2 }) {
-              Text(this.usingSystemDownloadDir ? '默认保存至系统「下载」目录' : '保存至系统「下载」目录')
-                .fontSize(13).fontWeight(FontWeight.Medium).fontColor(this.palette.textPrimary).maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
-              Text(this.downloadDirLabel).fontSize(11).lineHeight(15).fontColor(this.palette.textSecondary).maxLines(2).textOverflow({ overflow: TextOverflow.Ellipsis })
-            }.alignItems(HorizontalAlign.Start).layoutWeight(1)
-            if (!this.usingSystemDownloadDir) {
-              Button('一键授权').height(34).fontSize(12).fontWeight(FontWeight.Medium).fontColor(this.palette.onAccent)
-                .backgroundColor(this.palette.accent).borderRadius(17).padding({ left: 13, right: 13 }).onClick(() => this.onAuthorizeSystemDownloadDir())
-            } else {
-              Text('已就绪').fontSize(11).fontWeight(FontWeight.Medium).fontColor(this.palette.success).padding({ left: 9, right: 9, top: 4, bottom: 4 }).borderRadius(RADIUS_ICON_BOX).backgroundColor(this.palette.successSoftBg)
-            }
-          }.width('100%').padding({ left: 12, right: 12, top: 10, bottom: 10 })
-            .borderRadius(RADIUS_SUBCARD).backgroundColor(this.palette.cardBg).border({ width: 0.6, color: this.palette.divider })
-            .onClick(() => { if (!this.usingSystemDownloadDir) { this.onAuthorizeSystemDownloadDir(); } })
-        }.width('100%').constraintSize({ maxWidth: this.layout.settingsMaxWidth }).padding({ left: 16, right: 16, top: 10, bottom: 2 })
-
-        if (this.downloads.length > 0) {
-          SearchFilterBar({ palette: this.palette, value: this.searchQuery, placeholder: '搜索文件名或来源网址...', maxWidth: this.layout.settingsMaxWidth, onChange: (v: string) => { this.searchQuery = v; } })
-          Row({ space: 8 }) {
-            FilterChipPill({ palette: this.palette, label: `全部 ${this.downloads.length}`, active: this.filterTab === 'all', onTap: () => { this.filterTab = 'all'; } })
-            FilterChipPill({ palette: this.palette, label: `进行中 ${this.activeCount}`, active: this.filterTab === 'active', onTap: () => { this.filterTab = 'active'; } })
-            FilterChipPill({ palette: this.palette, label: `已完成 ${this.completedCount}`, active: this.filterTab === 'completed', onTap: () => { this.filterTab = 'completed'; } })
-          }.width('100%').constraintSize({ maxWidth: this.layout.settingsMaxWidth }).padding({ left: 16, right: 16, top: 2, bottom: 8 }).alignItems(VerticalAlign.Center)
-        }
-
-        if (this.filteredCount === 0) {
-          EmptyStateView({
-            palette: this.palette, icon: this.searchQuery.trim().length > 0 ? $r('app.media.ic_search') : $r('app.media.ic_download'),
-            title: this.emptyTitle(), subtitle: this.searchQuery.trim().length > 0 ? '换个关键词试试' : '从网页下载的文件默认保存至系统「下载」文件夹，支持断点续传、打开与分享'
-          })
-        } else {
-          List() {
-            LazyForEach(this.dataSource, (item: DownloadRecord) => {
-              ListItem() {
-                DownloadItemCard({
-                  item: item,
-                  onOpen: (rec: DownloadRecord) => this.triggerOpenFile(rec), onPause: (g: string) => this.onPause(g),
-                  onResume: (g: string) => this.onResume(g), onCancel: (rec: DownloadRecord) => this.requestCancel(rec),
-                  onShare: (rec: DownloadRecord) => this.onShareFile(rec), onCopyUrl: (u: string) => this.onCopyUrl(u),
-                  onDelete: (rec: DownloadRecord) => this.requestDelete(rec)
-                })
-              }
-            }, (item: DownloadRecord) => item.guid)
-          }.cachedCount(6).layoutWeight(1).width('100%').constraintSize({ maxWidth: this.layout.settingsMaxWidth })
-            .padding({ left: this.windowSafeInsets.safeLeft, right: this.windowSafeInsets.safeRight }).contentEndOffset(20)
-            .expandSafeArea([SafeAreaType.SYSTEM], this.windowSafeInsets.isPortraitThreeButton ? [] : [SafeAreaEdge.BOTTOM])
-            .divider({ strokeWidth: 0.5, color: this.palette.divider, startMargin: 68, endMargin: 16 })
-        }
-      }.width('100%').height('100%').alignItems(HorizontalAlign.Center).backgroundColor(this.palette.pageBg)
+      }.width('100%').height('100%').backgroundColor(this.palette.pageBg)
+        .expandSafeArea([SafeAreaType.SYSTEM], [SafeAreaEdge.TOP, SafeAreaEdge.BOTTOM])
 
       if (this.showClearConfirm) {
         ConfirmDialog({

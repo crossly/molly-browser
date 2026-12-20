@@ -342,9 +342,10 @@ export struct SiteSettingsOverlay {
   @Prop @Watch('syncRevision') revision: number = 0;
 
   @Provide('spRev') providedRev: number = 0;
-  @State activeTab: 'by_perm' | 'by_site' = 'by_perm';
-  @State @Watch('syncSnapshots') selectedPerm: SitePermissionType | '' = '';
-  @State @Watch('syncSnapshots') selectedOrigin: string = '';
+  @State @Watch('resetScrollPosition') activeTab: 'by_perm' | 'by_site' = 'by_perm';
+  @State @Watch('onSelectionChanged') selectedPerm: SitePermissionType | '' = '';
+  @State @Watch('onSelectionChanged') selectedOrigin: string = '';
+  @State isScrolled: boolean = false;
   @State addHostDraft: string = '';
   @State confirmingResetAll: boolean = false;
   @State totalOverrideCount: number = 0;
@@ -352,6 +353,7 @@ export struct SiteSettingsOverlay {
   @State selectedPermDefault: SitePermissionDecision = 'ask';
   @State selectedPermEntries: SitePermissionEntry[] = [];
   @State selectedOriginOverrideCount: number = 0;
+  private contentScroller: Scroller = new Scroller();
 
   onDismiss: () => void = () => {};
   onRegisterBack: (handler: (() => boolean) | undefined) => void = () => {};
@@ -380,6 +382,28 @@ export struct SiteSettingsOverlay {
   aboutToDisappear(): void { this.onRegisterBack(undefined); }
 
   private syncRevision(): void { this.syncSnapshots(); }
+
+  private syncScrollState(): void {
+    let y = 0;
+    try {
+      const off = this.contentScroller.currentOffset();
+      if (off !== undefined && off !== null) { y = off.yOffset; }
+    } catch (_e) {
+      y = 0;
+    }
+    const next = y > 4;
+    if (next !== this.isScrolled) { this.isScrolled = next; }
+  }
+
+  private resetScrollPosition(): void {
+    if (this.isScrolled) { this.isScrolled = false; }
+    try { this.contentScroller.scrollTo({ xOffset: 0, yOffset: 0 }); } catch (_e) {}
+  }
+
+  private onSelectionChanged(): void {
+    this.syncSnapshots();
+    this.resetScrollPosition();
+  }
 
   private syncSnapshots(): void {
     this.providedRev = this.revision;
@@ -564,15 +588,8 @@ export struct SiteSettingsOverlay {
   }
 
   build() {
-    Column() {
-      OverlayHeader({
-        palette: this.palette,
-        title: this.currentTitle(),
-        maxWidth: this.layout.settingsMaxWidth,
-        onClose: () => this.handleBack()
-      })
-
-      Scroll() {
+    Stack({ alignContent: Alignment.Top }) {
+      Scroll(this.contentScroller) {
         Column({ space: 14 }) {
           if (this.selectedPerm !== '') {
             this.PermissionDetailView()
@@ -692,11 +709,21 @@ export struct SiteSettingsOverlay {
         .padding({
           left: Math.max(this.layout.horizontalPadding, this.windowSafeInsets.safeLeft),
           right: Math.max(this.layout.horizontalPadding, this.windowSafeInsets.safeRight),
-          top: 10
+          top: 64
         })
       }
-      .width('100%').layoutWeight(1).align(Alignment.Top).scrollBar(BarState.Off)
-      .expandSafeArea([SafeAreaType.SYSTEM], this.windowSafeInsets.isPortraitThreeButton ? [] : [SafeAreaEdge.BOTTOM])
+      .width('100%').height('100%').align(Alignment.Top).scrollBar(BarState.Off)
+      .expandSafeArea([SafeAreaType.SYSTEM], this.windowSafeInsets.isPortraitThreeButton ? [SafeAreaEdge.TOP] : [SafeAreaEdge.TOP, SafeAreaEdge.BOTTOM])
+      .onDidScroll(() => this.syncScrollState())
+
+      OverlayHeader({
+        palette: this.palette,
+        title: this.currentTitle(),
+        maxWidth: this.layout.settingsMaxWidth,
+        translucent: true,
+        scrolled: this.isScrolled,
+        onClose: () => this.handleBack()
+      })
     }
     .width('100%').height('100%').backgroundColor(this.palette.pageBg)
     .expandSafeArea([SafeAreaType.SYSTEM], [SafeAreaEdge.TOP, SafeAreaEdge.BOTTOM])

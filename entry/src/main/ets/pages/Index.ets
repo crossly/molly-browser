@@ -14,7 +14,7 @@ import {
 } from '../model/LayoutMetrics';
 import {
   applySystemBarStyle, BrowserPalette, fastMotion, fireHaptic, fullPageTransition, getTodayStartMs,
-  HAPTIC_LONG_PRESS, HAPTIC_THRESHOLD, HAPTIC_TICK, inlineRevealTransition, MOTION_MICRO, MOTION_SHEET, MOTION_STANDARD,
+  HAPTIC_LONG_PRESS, HAPTIC_THRESHOLD, HAPTIC_TICK, MOTION_MICRO, MOTION_SHEET, MOTION_STANDARD,
   resolvePalette, snackbarTransition, syncAppColorMode
 } from '../theme/BrowserTheme';
 import { GlassSurface, glassSurface } from '../theme/GlassMaterial';
@@ -155,9 +155,9 @@ struct Index {
   @State isMediaPlayerFullscreen: boolean = false;
   @State @Watch('syncSystemStatusBar') showPrivacySheet: boolean = false; @State @Watch('syncSystemStatusBar') privacyAccepted: boolean = false; @State @Watch('syncSystemStatusBar') activePanel: ActivePanelType = ActivePanelType.NONE;
   @State showContextMenu: boolean = false; @State contextMenuData: WebContextMenuData = { linkUrl: '', imageUrl: '', linkText: '' };
-  @State showJsDialog: boolean = false; @State jsDialogData: WebJsDialogData = { kind: 'alert', url: '', message: '', defaultValue: '' };
+  @State showJsDialog: boolean = false; @State jsDialogSeq: number = 0; @State jsDialogData: WebJsDialogData = { kind: 'alert', url: '', message: '', defaultValue: '' };
   @State showTabHistorySheet: boolean = false; @State tabHistoryTitle: string = '返回历史'; @State tabHistoryEntries: TabHistoryEntry[] = [];
-  @State showTabQuickActions: boolean = false; @State showPermissionDialog: boolean = false;
+  @State showTabQuickActions: boolean = false; @State showPermissionDialog: boolean = false; @State permissionDialogSeq: number = 0;
   @State permissionDialogData: WebPermissionDialogData = {
     origin: '', resourceDesc: '', canRememberAllow: true, isIncognito: false, isSecure: true, queueTotal: 1
   }; @State undoBannerText: string = ''; @State undoActionLabel: string = '撤销';
@@ -618,6 +618,7 @@ struct Index {
         isSecure: SitePermissionManager.isSecureOrigin(next.origin),
         queueTotal: this.permissionQueue.length + 1
       };
+      this.permissionDialogSeq++;
       this.showPermissionDialog = true;
       return;
     }
@@ -832,6 +833,7 @@ struct Index {
     this.jsDialogTabId = tabId;
     this.jsDialogResult = res ? res : null;
     this.jsDialogData = { kind, url, message: msg, defaultValue: defVal, canSuppress: stats.canSuppress };
+    this.jsDialogSeq++;
     this.showJsDialog = true;
   }
   private resolveJsDialog(confirmed: boolean, promptVal: string, suppress: boolean = false): void {
@@ -3338,11 +3340,13 @@ struct Index {
         })
       }
       if (this.showJsDialog) {
-        WebJsDialogOverlay({
-          palette: this.palette, data: this.jsDialogData, layout: this.layout,
-          onConfirm: (v: string, suppress: boolean) => this.resolveJsDialog(true, v, suppress),
-          onCancel: (suppress: boolean) => this.resolveJsDialog(false, '', suppress)
-        })
+        ForEach([this.jsDialogSeq], (_seq: number) => {
+          WebJsDialogOverlay({
+            palette: this.palette, data: this.jsDialogData, layout: this.layout,
+            onConfirm: (v: string, suppress: boolean) => this.resolveJsDialog(true, v, suppress),
+            onCancel: (suppress: boolean) => this.resolveJsDialog(false, '', suppress)
+          })
+        }, (seq: number) => `js_${seq}`)
       }
       if (this.showTabHistorySheet) {
         TabHistorySheet({
@@ -3359,12 +3363,14 @@ struct Index {
         })
       }
       if (this.showPermissionDialog) {
-        WebPermissionOverlay({
-          palette: this.palette, data: this.permissionDialogData, layout: this.layout,
-          onAllowAlways: () => this.resolveActivePermission('allow_always'),
-          onAllowOnce: () => this.resolveActivePermission('allow_once'),
-          onDeny: () => this.resolveActivePermission('deny')
-        })
+        ForEach([this.permissionDialogSeq], (_seq: number) => {
+          WebPermissionOverlay({
+            palette: this.palette, data: this.permissionDialogData, layout: this.layout,
+            onAllowAlways: () => this.resolveActivePermission('allow_always'),
+            onAllowOnce: () => this.resolveActivePermission('allow_once'),
+            onDeny: () => this.resolveActivePermission('deny')
+          })
+        }, (seq: number) => `perm_${seq}`)
       }
       if (!this.privacyAccepted || this.showPrivacySheet) {
         PrivacyDialog({ palette: this.palette, isFirstLaunch: !this.privacyAccepted, onAgree: () => this.acceptPrivacyPolicy(), onDisagree: () => this.exitOnDisagree(), onDismiss: () => { this.showPrivacySheet = false; } })

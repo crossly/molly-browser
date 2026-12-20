@@ -1,5 +1,5 @@
 import { BrowserPalette, fastMotion, MOTION_MICRO } from '../theme/BrowserTheme';
-import { GlassSurface, glassSurface } from '../theme/GlassMaterial';
+import { GLASS_SPECULAR_ARC_DARK, GLASS_SPECULAR_ARC_LIGHT, GlassSurface, glassSurface } from '../theme/GlassMaterial';
 
 @Component
 export struct PullToRefreshIndicator {
@@ -26,10 +26,23 @@ export struct PullToRefreshIndicator {
   build() {
     Column({ space: 6 }) {
       Stack({ alignContent: Alignment.Center }) {
-        Image($r('app.media.ic_refresh')).width(22).height(22)
-          .fillColor(this.isReached() || this.isRefreshing ? this.palette.accent : this.palette.iconPrimary)
-          .rotate({ angle: this.getIconAngle() })
-          .animation(this.isRefreshing ? { duration: 720, curve: Curve.Linear, iterations: -1 } : { duration: 0 })
+        Stack({ alignContent: Alignment.TopStart }) {
+          Stack({ alignContent: Alignment.Center }) {
+            Image($r('app.media.ic_refresh')).width(22).height(22)
+              .fillColor(this.isReached() || this.isRefreshing ? this.palette.accent : this.palette.iconPrimary)
+              .rotate({ angle: this.getIconAngle() })
+              .animation(this.isRefreshing ? { duration: 720, curve: Curve.Linear, iterations: -1 } : { duration: 0 })
+          }.width('100%').height('100%')
+
+          Column()
+            .width('100%').height('42%')
+            .linearGradient({
+              direction: GradientDirection.Bottom,
+              colors: this.palette.isDark ? GLASS_SPECULAR_ARC_DARK : GLASS_SPECULAR_ARC_LIGHT
+            })
+            .hitTestBehavior(HitTestMode.None)
+        }
+        .width('100%').height('100%').borderRadius(22).clip(true)
       }
       .width(44).height(44).borderRadius(22)
       .attributeModifier(glassSurface(GlassSurface.FLOATING_PILL, this.palette, {

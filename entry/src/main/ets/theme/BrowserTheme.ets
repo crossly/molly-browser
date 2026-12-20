@@ -130,17 +130,13 @@ function fadeSlideY(y: number, duration: number): TransitionEffect {
 
 const T_REDUCED_FADE: TransitionEffect = fadeEffect(70);
 const T_INLINE_REVEAL: TransitionEffect = fadeEffect(MOTION_MICRO);
-const T_SCRIM: TransitionEffect = fadeEffect(MOTION_STANDARD);
 const T_FULL_PAGE: TransitionEffect = fadeEffect(MOTION_STANDARD);
 const T_SNACKBAR: TransitionEffect = fadeSlideY(20, MOTION_STANDARD);
-const T_CENTER_DIALOG: TransitionEffect = fadeScale(0.94);
 const T_POPOVER: TransitionEffect = fadeScale(0.92);
 
-export function scrimTransition(reduced?: boolean): TransitionEffect { return isReducedMotion(reduced) ? T_REDUCED_FADE : T_SCRIM; }
 export function fullPageTransition(reduced?: boolean): TransitionEffect { return isReducedMotion(reduced) ? T_REDUCED_FADE : T_FULL_PAGE; }
 export function inlineRevealTransition(reduced?: boolean): TransitionEffect { return isReducedMotion(reduced) ? T_REDUCED_FADE : T_INLINE_REVEAL; }
 export function snackbarTransition(reduced?: boolean): TransitionEffect { return isReducedMotion(reduced) ? T_REDUCED_FADE : T_SNACKBAR; }
-export function centerDialogTransition(reduced?: boolean): TransitionEffect { return isReducedMotion(reduced) ? T_REDUCED_FADE : T_CENTER_DIALOG; }
 export function popoverTransition(reduced?: boolean): TransitionEffect { return isReducedMotion(reduced) ? T_REDUCED_FADE : T_POPOVER; }
 
 export function fireHaptic(durationMs: number = HAPTIC_TICK): void {

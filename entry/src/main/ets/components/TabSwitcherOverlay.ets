@@ -221,8 +221,14 @@ export struct TabSwitcherOverlay {
   @State confirmCloseAll: boolean = false; @State confirmClearRecent: boolean = false;
   @State showSearch: boolean = false; @State showRecentlyClosed: boolean = false;
   @State @Watch('syncTabs') searchText: string = '';
+  @State isScrolled: boolean = false;
+  @State headerHeight: number = 68;
 
   private gridScroller: Scroller = new Scroller();
+  private readonly gridLayoutOptions: GridLayoutOptions = {
+    regularSize: [1, 1],
+    irregularIndexes: [0]
+  };
   private scrollTimerId: number = -1;
 
   onSelectTab: (tabId: string) => void = () => {}; onCloseTab: (tabId: string) => void = () => {};
@@ -232,16 +238,32 @@ export struct TabSwitcherOverlay {
   onRestoreClosedTab: (item: RecentlyClosedTab) => void = () => {}; onClearRecentlyClosed: () => void = () => {};
   onDismiss: () => void = () => {}; onRegisterBack: (handler: (() => boolean) | undefined) => void = () => {};
 
-  aboutToAppear(): void { this.syncProvides(); this.syncTabs(); this.onRegisterBack(() => this.handleInternalBack()); }
+  aboutToAppear(): void {
+    this.syncProvides();
+    this.syncTabs();
+    this.headerHeight = (this.showSearch || this.activeGroupCount() >= 4) ? 124 : 68;
+    this.onRegisterBack(() => this.handleInternalBack());
+  }
   aboutToDisappear(): void {
     if (this.scrollTimerId !== -1) { clearTimeout(this.scrollTimerId); this.scrollTimerId = -1; }
     this.onRegisterBack(undefined);
+  }
+  private syncScrollState(): void {
+    let y = 0;
+    try {
+      const off = this.gridScroller.currentOffset();
+      if (off !== undefined && off !== null) { y = off.yOffset; }
+    } catch (_e) {
+      y = 0;
+    }
+    const next = y > 4;
+    if (next !== this.isScrolled) { this.isScrolled = next; }
   }
   private scrollToActiveTab(smooth: boolean = false): void {
     if (this.searchText.trim().length > 0 || this.activeTabId.length === 0) { return; }
     const idx = this.filteredTabs.findIndex((t: BrowserTab) => t.id === this.activeTabId);
     if (idx < 0) { return; }
-    try { this.gridScroller.scrollToIndex(idx, smooth, ScrollAlign.CENTER); } catch (_e) {}
+    try { this.gridScroller.scrollToIndex(idx + 1, smooth, ScrollAlign.CENTER); } catch (_e) {}
   }
   private scheduleScrollToActive(smooth: boolean = false): void {
     this.scrollToActiveTab(smooth);
@@ -270,6 +292,7 @@ export struct TabSwitcherOverlay {
     this.normalCount = normal; this.incognitoCount = incog;
     this.lockedCountInGroup = countLockedTabsInGroup(this.tabs, this.showingIncognito);
     this.filteredTabs = filtered;
+    if (filtered.length === 0 && this.isScrolled) { this.isScrolled = false; }
   }
 
   private activeGroupCount(): number { return this.showingIncognito ? this.incognitoCount : this.normalCount; }
@@ -309,12 +332,12 @@ export struct TabSwitcherOverlay {
         Text(`${this.normalCount}`).fontSize(12).fontWeight(FontWeight.Bold).fontColor(!this.showingIncognito ? this.palette.accent : this.palette.textSecondary)
         Text('标签').fontSize(13).fontWeight(!this.showingIncognito ? FontWeight.Medium : FontWeight.Normal).fontColor(!this.showingIncognito ? this.palette.accent : this.palette.textSecondary)
       }.height(40).padding({ left: 14, right: 14 }).borderRadius(20).backgroundColor(!this.showingIncognito ? this.palette.accentSoftBg : Color.Transparent)
-        .animation(fastMotion(MOTION_MICRO)).onClick(() => { this.searchText = ''; this.onSwitchGroup(false); this.scheduleScrollToActive(false); })
+        .animation(fastMotion(MOTION_MICRO)).onClick(() => { this.searchText = ''; this.isScrolled = false; this.onSwitchGroup(false); this.scheduleScrollToActive(false); })
       Row({ space: 5 }) {
         Image($r('app.media.ic_incognito')).width(15).height(15).fillColor(this.showingIncognito ? this.palette.accent : this.palette.textSecondary)
         Text(`无痕 ${this.incognitoCount}`).fontSize(13).fontWeight(this.showingIncognito ? FontWeight.Medium : FontWeight.Normal).fontColor(this.showingIncognito ? this.palette.accent : this.palette.textSecondary)
       }.height(40).padding({ left: 12, right: 14 }).borderRadius(20).backgroundColor(this.showingIncognito ? this.palette.accentSoftBg : Color.Transparent)
-        .animation(fastMotion(MOTION_MICRO)).onClick(() => { this.searchText = ''; this.onSwitchGroup(true); this.scheduleScrollToActive(false); })
+        .animation(fastMotion(MOTION_MICRO)).onClick(() => { this.searchText = ''; this.isScrolled = false; this.onSwitchGroup(true); this.scheduleScrollToActive(false); })
       CircleIconBtn({ icon: $r('app.media.ic_close'), iconColor: this.palette.iconPrimary, btnSize: 40, iconSize: 18, onTap: () => this.onDismiss() })
     }.padding(6).height(52).borderRadius(26)
       .attributeModifier(glassSurface(GlassSurface.FLOATING_BAR, this.palette, { shadowRadius: 20 }))
@@ -322,82 +345,20 @@ export struct TabSwitcherOverlay {
 
   build() {
     Stack({ alignContent: Alignment.Bottom }) {
-      Column() {
-        Row({ space: 8 }) {
-          Column({ space: 2 }) {
-            Text(this.showingIncognito ? '无痕标签页' : '标签页管理').fontSize(20).fontWeight(FontWeight.Bold).fontColor(this.palette.textPrimary)
-              .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
-            Row({ space: 5 }) {
-              Image($r('app.media.ic_bolt')).width(12).height(12).fillColor(this.palette.accent)
-              Text(this.getGripBadgeText()).fontSize(11).fontColor(this.palette.textSecondary)
-                .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis }).flexShrink(1)
-            }.constraintSize({ maxWidth: '100%' }).padding({ left: 8, right: 9, top: 3, bottom: 3 }).borderRadius(10).backgroundColor(this.palette.chipBg).onClick(() => this.cycleFabMode())
-          }.alignItems(HorizontalAlign.Start).layoutWeight(1)
-
-          if (!this.showingIncognito && this.recentlyClosedTabs.length > 0) {
-            Button({ type: ButtonType.Normal, stateEffect: true }) {
-              Row({ space: 4 }) {
-                Image($r('app.media.ic_history')).width(14).height(14).fillColor(this.showRecentlyClosed ? this.palette.accent : this.palette.textSecondary)
-                Text(`最近 ${this.recentlyClosedTabs.length}`).fontSize(12).fontColor(this.showRecentlyClosed ? this.palette.accent : this.palette.textSecondary)
-              }.padding({ left: 9, right: 10 })
-            }.height(34).borderRadius(17).backgroundColor(this.showRecentlyClosed ? this.palette.accentSoftBg : this.palette.chipBg)
-              .onClick(() => { this.showRecentlyClosed = !this.showRecentlyClosed; })
-          }
-          if (this.activeGroupCount() >= 2 && this.activeGroupCount() < 4) {
-            CircleIconBtn({
-              icon: $r('app.media.ic_search'), iconColor: this.showSearch ? this.palette.accent : this.palette.iconPrimary,
-              btnBg: this.showSearch ? this.palette.accentSoftBg : this.palette.chipBg, btnSize: 34, iconSize: 17,
-              onTap: () => { this.showSearch = !this.showSearch; if (!this.showSearch) { this.searchText = ''; } }
-            })
-          }
-          if (this.activeGroupCount() > 0) {
-            Button({ type: ButtonType.Normal, stateEffect: true }) {
-              Row({ space: 4 }) { Image($r('app.media.ic_delete')).width(15).height(15).fillColor(this.palette.danger); Text('清空').fontSize(12).fontWeight(FontWeight.Medium).fontColor(this.palette.danger) }.padding({ left: 10, right: 12 })
-            }.height(34).borderRadius(17).backgroundColor(this.palette.dangerSoftBg)
-              .opacity(this.closableCountInGroup() === 0 ? 0.45 : 1)
-              .onClick(() => {
-                if (this.closableCountInGroup() === 0) {
-                  this.onCloseAllInGroup(this.showingIncognito);
-                } else {
-                  this.confirmCloseAll = true;
-                }
-              })
-          }
-        }.width('100%').constraintSize({ maxWidth: this.layout.settingsMaxWidth }).padding({ left: Math.max(16, this.windowSafeInsets.safeLeft), right: Math.max(16, this.windowSafeInsets.safeRight), top: 10, bottom: 10 }).alignItems(VerticalAlign.Center)
-
-        if (this.showSearch || this.activeGroupCount() >= 4) {
-          SearchFilterBar({ palette: this.palette, value: this.searchText, placeholder: '搜索已打开的标签页...', maxWidth: this.layout.settingsMaxWidth, onChange: (v: string) => { this.searchText = v; } })
-        }
-        Divider().strokeWidth(0.5).color(this.palette.divider)
-
-        if (this.showRecentlyClosed && !this.showingIncognito && this.recentlyClosedTabs.length > 0) {
-          Column() {
-            Column({ space: 6 }) {
-              Row() {
-                Text('最近关闭的标签页（点击一键恢复）').fontSize(12).fontWeight(FontWeight.Medium).fontColor(this.palette.textSecondary).layoutWeight(1)
-                Text('清空').fontSize(12).fontWeight(FontWeight.Medium).fontColor(this.palette.danger).padding({ left: 8, right: 4, top: 2, bottom: 2 })
-                  .onClick(() => { if (this.recentlyClosedTabs.length > 1) { this.confirmClearRecent = true; } else { this.showRecentlyClosed = false; this.onClearRecentlyClosed(); } })
-              }.width('100%').padding({ left: 16, right: 16, top: 8 })
-              Scroll() {
-                Row({ space: 8 }) {
-                  ForEach(this.recentlyClosedTabs, (item: RecentlyClosedTab) => {
-                    RecentClosedChip({ item: item, onRestore: () => { if (this.recentlyClosedTabs.length <= 1) { this.showRecentlyClosed = false; } this.onRestoreClosedTab(item); } })
-                  }, (item: RecentlyClosedTab) => item.id)
-                }.padding({ left: 14, right: 14, bottom: 10 })
-              }.scrollable(ScrollDirection.Horizontal).scrollBar(BarState.Off).width('100%')
-            }.width('100%').constraintSize({ maxWidth: this.layout.settingsMaxWidth })
-          }.width('100%').alignItems(HorizontalAlign.Center).backgroundColor(this.palette.surfaceElevated)
-            .border({ width: { bottom: 0.5 }, color: this.palette.divider }).transition(inlineRevealTransition())
-        }
-
+      Stack({ alignContent: Alignment.Top }) {
         if (this.activeGroupCount() === 0) {
           Column() {
             EmptyStateView({ palette: this.palette, icon: this.showingIncognito ? $r('app.media.ic_incognito') : $r('app.media.ic_globe'), title: this.showingIncognito ? '暂无无痕标签页' : '暂无打开的标签页', subtitle: '点击底部「新建」按钮即可快速打开新窗口' })
-          }.width('100%').layoutWeight(1).padding({ bottom: 64 })
+          }.width('100%').height('100%').padding({ top: this.headerHeight, bottom: 64 })
         } else if (this.filteredTabs.length === 0) {
-          Column() { EmptyStateView({ palette: this.palette, icon: $r('app.media.ic_search'), title: '未找到匹配的标签页', subtitle: '换个关键词试试' }) }.width('100%').layoutWeight(1).padding({ bottom: 64 })
+          Column() {
+            EmptyStateView({ palette: this.palette, icon: $r('app.media.ic_search'), title: '未找到匹配的标签页', subtitle: '换个关键词试试' })
+          }.width('100%').height('100%').padding({ top: this.headerHeight, bottom: 64 })
         } else {
-          Grid(this.gridScroller) {
+          Grid(this.gridScroller, this.gridLayoutOptions) {
+            GridItem() {
+              Column().width('100%').height(Math.max(0, this.headerHeight - 4))
+            }.hitTestBehavior(HitTestMode.None)
             ForEach(this.filteredTabs, (tab: BrowserTab) => {
               GridItem() {
                 SwipeableTabCard({
@@ -409,16 +370,98 @@ export struct TabSwitcherOverlay {
             }, (tab: BrowserTab) => tab.id)
           }.columnsTemplate(buildGridColumnsTemplate(this.layout.tabGridColumns)).columnsGap(12).rowsGap(12)
             .onAppear(() => this.scheduleScrollToActive(false))
+            .onDidScroll(() => this.syncScrollState())
             .padding({
               left: Math.max(this.layout.horizontalPadding, this.windowSafeInsets.safeLeft),
               right: Math.max(this.layout.horizontalPadding, this.windowSafeInsets.safeRight),
-              top: 12,
               bottom: 84
             })
-            .expandSafeArea([SafeAreaType.SYSTEM], this.windowSafeInsets.isPortraitThreeButton ? [] : [SafeAreaEdge.BOTTOM])
-            .layoutWeight(1).width('100%')
+            .expandSafeArea([SafeAreaType.SYSTEM], this.windowSafeInsets.isPortraitThreeButton ? [SafeAreaEdge.TOP] : [SafeAreaEdge.TOP, SafeAreaEdge.BOTTOM])
+            .width('100%').height('100%')
         }
-      }.width('100%').height('100%').alignItems(HorizontalAlign.Center).backgroundColor(this.palette.pageBg)
+
+        Column() {
+          Row({ space: 8 }) {
+            Column({ space: 2 }) {
+              Text(this.showingIncognito ? '无痕标签页' : '标签页管理').fontSize(20).fontWeight(FontWeight.Bold).fontColor(this.palette.textPrimary)
+                .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
+              Row({ space: 5 }) {
+                Image($r('app.media.ic_bolt')).width(12).height(12).fillColor(this.palette.accent)
+                Text(this.getGripBadgeText()).fontSize(11).fontColor(this.palette.textSecondary)
+                  .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis }).flexShrink(1)
+              }.constraintSize({ maxWidth: '100%' }).padding({ left: 8, right: 9, top: 3, bottom: 3 }).borderRadius(10).backgroundColor(this.palette.chipBg).onClick(() => this.cycleFabMode())
+            }.alignItems(HorizontalAlign.Start).layoutWeight(1)
+
+            if (!this.showingIncognito && this.recentlyClosedTabs.length > 0) {
+              Button({ type: ButtonType.Normal, stateEffect: true }) {
+                Row({ space: 4 }) {
+                  Image($r('app.media.ic_history')).width(14).height(14).fillColor(this.showRecentlyClosed ? this.palette.accent : this.palette.textSecondary)
+                  Text(`最近 ${this.recentlyClosedTabs.length}`).fontSize(12).fontColor(this.showRecentlyClosed ? this.palette.accent : this.palette.textSecondary)
+                }.padding({ left: 9, right: 10 })
+              }.height(34).borderRadius(17).backgroundColor(this.showRecentlyClosed ? this.palette.accentSoftBg : this.palette.chipBg)
+                .onClick(() => { this.showRecentlyClosed = !this.showRecentlyClosed; })
+            }
+            if (this.activeGroupCount() >= 2 && this.activeGroupCount() < 4) {
+              CircleIconBtn({
+                icon: $r('app.media.ic_search'), iconColor: this.showSearch ? this.palette.accent : this.palette.iconPrimary,
+                btnBg: this.showSearch ? this.palette.accentSoftBg : this.palette.chipBg, btnSize: 34, iconSize: 17,
+                onTap: () => { this.showSearch = !this.showSearch; if (!this.showSearch) { this.searchText = ''; } }
+              })
+            }
+            if (this.activeGroupCount() > 0) {
+              Button({ type: ButtonType.Normal, stateEffect: true }) {
+                Row({ space: 4 }) { Image($r('app.media.ic_delete')).width(15).height(15).fillColor(this.palette.danger); Text('清空').fontSize(12).fontWeight(FontWeight.Medium).fontColor(this.palette.danger) }.padding({ left: 10, right: 12 })
+              }.height(34).borderRadius(17).backgroundColor(this.palette.dangerSoftBg)
+                .opacity(this.closableCountInGroup() === 0 ? 0.45 : 1)
+                .onClick(() => {
+                  if (this.closableCountInGroup() === 0) {
+                    this.onCloseAllInGroup(this.showingIncognito);
+                  } else {
+                    this.confirmCloseAll = true;
+                  }
+                })
+            }
+          }.width('100%').constraintSize({ maxWidth: this.layout.settingsMaxWidth }).padding({ left: Math.max(16, this.windowSafeInsets.safeLeft), right: Math.max(16, this.windowSafeInsets.safeRight), top: 10, bottom: 10 }).alignItems(VerticalAlign.Center)
+
+          if (this.showSearch || this.activeGroupCount() >= 4) {
+            SearchFilterBar({ palette: this.palette, value: this.searchText, placeholder: '搜索已打开的标签页...', maxWidth: this.layout.settingsMaxWidth, onChange: (v: string) => { this.searchText = v; } })
+          }
+
+          if (this.showRecentlyClosed && !this.showingIncognito && this.recentlyClosedTabs.length > 0) {
+            Column() {
+              Divider().strokeWidth(0.5).color(this.palette.divider)
+              Column({ space: 6 }) {
+                Row() {
+                  Text('最近关闭的标签页（点击一键恢复）').fontSize(12).fontWeight(FontWeight.Medium).fontColor(this.palette.textSecondary).layoutWeight(1)
+                  Text('清空').fontSize(12).fontWeight(FontWeight.Medium).fontColor(this.palette.danger).padding({ left: 8, right: 4, top: 2, bottom: 2 })
+                    .onClick(() => { if (this.recentlyClosedTabs.length > 1) { this.confirmClearRecent = true; } else { this.showRecentlyClosed = false; this.onClearRecentlyClosed(); } })
+                }.width('100%').padding({ left: 16, right: 16, top: 8 })
+                Scroll() {
+                  Row({ space: 8 }) {
+                    ForEach(this.recentlyClosedTabs, (item: RecentlyClosedTab) => {
+                      RecentClosedChip({ item: item, onRestore: () => { if (this.recentlyClosedTabs.length <= 1) { this.showRecentlyClosed = false; } this.onRestoreClosedTab(item); } })
+                    }, (item: RecentlyClosedTab) => item.id)
+                  }.padding({ left: 14, right: 14, bottom: 10 })
+                }.scrollable(ScrollDirection.Horizontal).scrollBar(BarState.Off).width('100%')
+              }.width('100%').constraintSize({ maxWidth: this.layout.settingsMaxWidth })
+            }.width('100%').alignItems(HorizontalAlign.Center).transition(inlineRevealTransition())
+          }
+
+          Divider().strokeWidth(0.5).color(this.palette.divider)
+            .opacity((this.isScrolled || (this.showRecentlyClosed && !this.showingIncognito && this.recentlyClosedTabs.length > 0)) ? 1 : 0)
+            .animation(fastMotion(MOTION_MICRO))
+        }
+        .width('100%').alignItems(HorizontalAlign.Center)
+        .attributeModifier(glassSurface(GlassSurface.HEADER_BAR, this.palette))
+        .expandSafeArea([SafeAreaType.SYSTEM], [SafeAreaEdge.TOP])
+        .onAreaChange((_oldVal: Area, newVal: Area) => {
+          const h = Math.ceil(Number(newVal.height));
+          if (!isNaN(h) && h > 0 && Math.abs(h - this.headerHeight) >= 1) {
+            this.headerHeight = h;
+          }
+        })
+      }.width('100%').height('100%').backgroundColor(this.palette.pageBg)
+        .expandSafeArea([SafeAreaType.SYSTEM], [SafeAreaEdge.TOP, SafeAreaEdge.BOTTOM])
 
       Row({ space: 10 }) {
         if (this.isLeftDock()) { this.NewTabFab(); Blank(); this.GroupSegmentDock() }

@@ -137,8 +137,9 @@ export struct PanelsOverlay {
 
   @Provide('panelPalette') panelPalette: BrowserPalette = this.palette;
 
-  @State @Watch('rebuildLists') searchQuery: string = ''; @State filteredCount: number = 0;
-  @State @Watch('rebuildLists') currentFolderPath: string = '';
+  @State @Watch('onSearchQueryChange') searchQuery: string = ''; @State filteredCount: number = 0;
+  @State @Watch('onFolderPathChange') currentFolderPath: string = '';
+  @State isScrolled: boolean = false;
   @State bookmarkBreadcrumbs: BookmarkBreadcrumb[] = [];
   @State currentFolderChildCount: number = 0;
   @State currentFolderDirectCount: number = 0;
@@ -152,6 +153,9 @@ export struct PanelsOverlay {
   private todayDS: ArrayDataSource<HistoryItem> = new ArrayDataSource<HistoryItem>();
   private yesterdayDS: ArrayDataSource<HistoryItem> = new ArrayDataSource<HistoryItem>();
   private earlierDS: ArrayDataSource<HistoryItem> = new ArrayDataSource<HistoryItem>();
+  private bookmarksScroller: Scroller = new Scroller();
+  private offlineScroller: Scroller = new Scroller();
+  private historyScroller: Scroller = new Scroller();
 
   onDismiss: () => void = () => {}; onRegisterBack: (handler: (() => boolean) | undefined) => void = () => {};
   onOpenUrl: (url: string) => void = () => {}; onOpenUrlInNewTab: (url: string) => void = () => {};
@@ -168,7 +172,27 @@ export struct PanelsOverlay {
   aboutToAppear(): void { this.syncPalette(); this.rebuildLists(); this.onRegisterBack(() => this.handleInternalBack()); }
   aboutToDisappear(): void { this.onRegisterBack(undefined); }
   private syncPalette(): void { this.panelPalette = this.palette; }
+  private updateScrolled(scroller: Scroller): void {
+    let y = 0;
+    try {
+      const off = scroller.currentOffset();
+      if (off !== undefined && off !== null) { y = off.yOffset; }
+    } catch (_e) {
+      y = 0;
+    }
+    const next = y > 4;
+    if (next !== this.isScrolled) { this.isScrolled = next; }
+  }
+  private onSearchQueryChange(): void {
+    this.rebuildLists();
+  }
+  private onFolderPathChange(): void {
+    this.rebuildLists();
+    this.isScrolled = false;
+    try { this.bookmarksScroller.scrollTo({ xOffset: 0, yOffset: 0 }); } catch (_e) {}
+  }
   private onPanelTypeChange(): void {
+    this.isScrolled = false;
     const hadState = this.searchQuery.length > 0 || this.currentFolderPath.length > 0;
     this.searchQuery = '';
     this.currentFolderPath = '';
@@ -251,6 +275,7 @@ export struct PanelsOverlay {
         this.bookmarkBreadcrumbs = [];
         this.filteredCount = entries.length;
         this.bookmarkEntriesDS.setData(entries);
+        if (this.filteredCount === 0 && this.isScrolled) { this.isScrolled = false; }
         return;
       }
 
@@ -288,11 +313,14 @@ export struct PanelsOverlay {
       this.currentFolderDirectCount = view.bookmarks.length;
       this.filteredCount = entries.length;
       this.bookmarkEntriesDS.setData(entries);
+      if (this.filteredCount === 0 && this.isScrolled) { this.isScrolled = false; }
       return;
     }
     if (this.panelType === ActivePanelType.OFFLINE) {
       const list = this.filterItems(this.offlinePages, (i: OfflinePageItem) => i.title, (i: OfflinePageItem) => i.url);
-      this.filteredCount = list.length; this.offlineDS.setData(list); return;
+      this.filteredCount = list.length; this.offlineDS.setData(list);
+      if (this.filteredCount === 0 && this.isScrolled) { this.isScrolled = false; }
+      return;
     }
     if (this.panelType === ActivePanelType.HISTORY) {
       const q = this.searchQuery.trim().toLowerCase();
@@ -310,6 +338,7 @@ export struct PanelsOverlay {
       if (yesterday.length > 0) { groups.push({ key: 'yesterday', label: '昨天', ds: this.yesterdayDS }); }
       if (earlier.length > 0) { groups.push({ key: 'earlier', label: '更早', ds: this.earlierDS }); }
       this.historyGroups = groups; this.filteredCount = today.length + yesterday.length + earlier.length;
+      if (this.filteredCount === 0 && this.isScrolled) { this.isScrolled = false; }
     }
   }
 
@@ -324,122 +353,161 @@ export struct PanelsOverlay {
 
   build() {
     Stack({ alignContent: Alignment.Center }) {
-      Column() {
-        OverlayHeader({
-          palette: this.palette, title: this.title(), rightLabel: this.panelType === ActivePanelType.HISTORY && this.history.length > 0 ? '清空' : '',
-          rightDanger: true, maxWidth: this.layout.settingsMaxWidth, onClose: () => this.handleHeaderBack(), onRightTap: () => { this.confirmAction = 'clear_history'; }
-        })
-
+      Stack({ alignContent: Alignment.Top }) {
         if (this.panelType === ActivePanelType.BOOKMARKS) {
           Column() {
-            SearchFilterBar({ palette: this.palette, value: this.searchQuery, placeholder: '搜索书签、网址或文件夹', maxWidth: this.layout.settingsMaxWidth, onChange: (v: string) => { this.searchQuery = v; } })
+            List({ scroller: this.bookmarksScroller }) {
+              ListItemGroup() {
+                ListItem() {
+                  Column() {
+                    SearchFilterBar({ palette: this.palette, value: this.searchQuery, placeholder: '搜索书签、网址或文件夹', maxWidth: this.layout.settingsMaxWidth, onChange: (v: string) => { this.searchQuery = v; } })
 
-            if (this.bookmarkBreadcrumbs.length > 0) {
-              Scroll() {
-                Row({ space: 4 }) {
-                  ForEach(this.bookmarkBreadcrumbs, (crumb: BookmarkBreadcrumb, idx: number) => {
-                    Row({ space: 4 }) {
-                      if (idx > 0) {
-                        Image($r('app.media.ic_chevron_right')).width(14).height(14).fillColor(this.palette.textSecondary)
+                    if (this.bookmarkBreadcrumbs.length > 0) {
+                      Scroll() {
+                        Row({ space: 4 }) {
+                          ForEach(this.bookmarkBreadcrumbs, (crumb: BookmarkBreadcrumb, idx: number) => {
+                            Row({ space: 4 }) {
+                              if (idx > 0) {
+                                Image($r('app.media.ic_chevron_right')).width(14).height(14).fillColor(this.palette.textSecondary)
+                              }
+                              Text(crumb.label)
+                                .fontSize(12.5)
+                                .fontWeight(crumb.isCurrent ? FontWeight.Medium : FontWeight.Normal)
+                                .fontColor(crumb.isCurrent ? this.palette.accent : this.palette.textPrimary)
+                                .padding({ left: 10, right: 10, top: 5, bottom: 5 })
+                                .borderRadius(14)
+                                .backgroundColor(crumb.isCurrent ? this.palette.accentSoftBg : this.palette.chipBg)
+                                .animation(fastMotion(MOTION_MICRO))
+                                .onClick(() => {
+                                  if (!crumb.isCurrent) {
+                                    fireHaptic(HAPTIC_TICK);
+                                    this.currentFolderPath = crumb.path;
+                                  }
+                                })
+                            }.alignItems(VerticalAlign.Center)
+                          }, (c: BookmarkBreadcrumb) => `${c.path}_${c.isCurrent}`)
+                        }.padding({ left: 16, right: 16, bottom: 8 }).alignItems(VerticalAlign.Center)
                       }
-                      Text(crumb.label)
-                        .fontSize(12.5)
-                        .fontWeight(crumb.isCurrent ? FontWeight.Medium : FontWeight.Normal)
-                        .fontColor(crumb.isCurrent ? this.palette.accent : this.palette.textPrimary)
-                        .padding({ left: 10, right: 10, top: 5, bottom: 5 })
-                        .borderRadius(14)
-                        .backgroundColor(crumb.isCurrent ? this.palette.accentSoftBg : this.palette.chipBg)
-                        .animation(fastMotion(MOTION_MICRO))
-                        .onClick(() => {
-                          if (!crumb.isCurrent) {
-                            fireHaptic(HAPTIC_TICK);
-                            this.currentFolderPath = crumb.path;
-                          }
-                        })
-                    }.alignItems(VerticalAlign.Center)
-                  }, (c: BookmarkBreadcrumb) => `${c.path}_${c.isCurrent}`)
-                }.padding({ left: 16, right: 16, bottom: 8 }).alignItems(VerticalAlign.Center)
-              }
-              .scrollable(ScrollDirection.Horizontal).scrollBar(BarState.Off)
-              .align(Alignment.Start).width('100%').constraintSize({ maxWidth: this.layout.settingsMaxWidth })
-            }
-
-            Row({ space: 8 }) {
-              Text(this.bookmarkSummaryText())
-                .fontSize(12).fontColor(this.palette.textSecondary).maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis }).layoutWeight(1)
-              Button(this.bookmarkPortingMode === 'import' ? '导入中...' : '导入', { type: ButtonType.Capsule, stateEffect: true })
-                .height(30).fontSize(12.5).fontWeight(FontWeight.Medium).fontColor(this.palette.accent).backgroundColor(this.palette.accentSoftBg)
-                .padding({ left: 13, right: 13 }).enabled(this.bookmarkPortingMode.length === 0)
-                .onClick(() => this.onImportBookmarks())
-              if (this.bookmarks.length > 0) {
-                Button(this.bookmarkPortingMode === 'export' ? '导出中...' : '导出', { type: ButtonType.Capsule, stateEffect: true })
-                  .height(30).fontSize(12.5).fontWeight(FontWeight.Medium).fontColor(this.palette.textPrimary).backgroundColor(this.palette.chipBg)
-                  .padding({ left: 13, right: 13 }).enabled(this.bookmarkPortingMode.length === 0)
-                  .onClick(() => this.onExportBookmarks())
-              }
-            }.width('100%').constraintSize({ maxWidth: this.layout.settingsMaxWidth }).padding({ left: 16, right: 16, bottom: 8 }).alignItems(VerticalAlign.Center)
-
-            if (this.filteredCount === 0) {
-              EmptyStateView({
-                palette: this.palette,
-                icon: this.isSearching() ? $r('app.media.ic_search') : (this.currentFolderPath.length > 0 ? $r('app.media.ic_folder') : $r('app.media.ic_bookmarks')),
-                title: this.isSearching() ? '未找到匹配项' : (this.currentFolderPath.length > 0 ? '该文件夹暂无书签' : '暂无书签'),
-                subtitle: this.isSearching() ? '换个关键词试试' : (this.currentFolderPath.length > 0 ? '点击上方路径或返回键回到上一级文件夹' : '浏览网页时点击收藏，或点击上方「导入」迁入通用 HTML 书签')
-              })
-            } else {
-              List() {
-                LazyForEach(this.bookmarkEntriesDS, (entry: BookmarkListEntry) => {
-                  ListItem() {
-                    if (entry.kind === 'folder' && entry.folder !== undefined) {
-                      BookmarkFolderRow({
-                        folder: entry.folder,
-                        onOpenFolder: (path: string) => { this.currentFolderPath = path; }
-                      })
-                    } else if (entry.bookmark !== undefined) {
-                      BookmarkRow({
-                        item: entry.bookmark,
-                        showFolderPath: this.isSearching(),
-                        onOpen: (u: string) => { this.onDismiss(); this.onOpenUrl(u); },
-                        onEdit: (bm: BookmarkItem) => { this.editingBookmarkId = bm.id; this.editTitleDraft = bm.title; this.editUrlDraft = bm.url; },
-                        onDelete: (id: string) => this.onDeleteBookmark(id)
-                      })
+                      .scrollable(ScrollDirection.Horizontal).scrollBar(BarState.Off)
+                      .align(Alignment.Start).width('100%')
                     }
+
+                    Row({ space: 8 }) {
+                      Text(this.bookmarkSummaryText())
+                        .fontSize(12).fontColor(this.palette.textSecondary).maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis }).layoutWeight(1)
+                      Button(this.bookmarkPortingMode === 'import' ? '导入中...' : '导入', { type: ButtonType.Capsule, stateEffect: true })
+                        .height(30).fontSize(12.5).fontWeight(FontWeight.Medium).fontColor(this.palette.accent).backgroundColor(this.palette.accentSoftBg)
+                        .padding({ left: 13, right: 13 }).enabled(this.bookmarkPortingMode.length === 0)
+                        .onClick(() => this.onImportBookmarks())
+                      if (this.bookmarks.length > 0) {
+                        Button(this.bookmarkPortingMode === 'export' ? '导出中...' : '导出', { type: ButtonType.Capsule, stateEffect: true })
+                          .height(30).fontSize(12.5).fontWeight(FontWeight.Medium).fontColor(this.palette.textPrimary).backgroundColor(this.palette.chipBg)
+                          .padding({ left: 13, right: 13 }).enabled(this.bookmarkPortingMode.length === 0)
+                          .onClick(() => this.onExportBookmarks())
+                      }
+                    }.width('100%').padding({ left: 16, right: 16, bottom: 8 }).alignItems(VerticalAlign.Center)
+                  }.width('100%').padding({ top: 56 })
+                }
+              }
+
+              if (this.filteredCount === 0) {
+                ListItemGroup() {
+                  ListItem() {
+                    Column() {
+                      EmptyStateView({
+                        palette: this.palette,
+                        icon: this.isSearching() ? $r('app.media.ic_search') : (this.currentFolderPath.length > 0 ? $r('app.media.ic_folder') : $r('app.media.ic_bookmarks')),
+                        title: this.isSearching() ? '未找到匹配项' : (this.currentFolderPath.length > 0 ? '该文件夹暂无书签' : '暂无书签'),
+                        subtitle: this.isSearching() ? '换个关键词试试' : (this.currentFolderPath.length > 0 ? '点击上方路径或返回键回到上一级文件夹' : '浏览网页时点击收藏，或点击上方「导入」迁入通用 HTML 书签')
+                      })
+                    }.width('100%').height('62%').constraintSize({ minHeight: 260 }).justifyContent(FlexAlign.Center)
                   }
-                }, (e: BookmarkListEntry) => e.key)
-              }.cachedCount(6).layoutWeight(1).width('100%').constraintSize({ maxWidth: this.layout.settingsMaxWidth })
-                .padding({ left: this.windowSafeInsets.safeLeft, right: this.windowSafeInsets.safeRight }).contentEndOffset(20)
-                .expandSafeArea([SafeAreaType.SYSTEM], this.windowSafeInsets.isPortraitThreeButton ? [] : [SafeAreaEdge.BOTTOM])
-                .divider({ strokeWidth: 0.5, color: this.palette.divider, startMargin: 62, endMargin: 16 })
+                }
+              } else {
+                ListItemGroup() {
+                  LazyForEach(this.bookmarkEntriesDS, (entry: BookmarkListEntry) => {
+                    ListItem() {
+                      if (entry.kind === 'folder' && entry.folder !== undefined) {
+                        BookmarkFolderRow({
+                          folder: entry.folder,
+                          onOpenFolder: (path: string) => { this.currentFolderPath = path; }
+                        })
+                      } else if (entry.bookmark !== undefined) {
+                        BookmarkRow({
+                          item: entry.bookmark,
+                          showFolderPath: this.isSearching(),
+                          onOpen: (u: string) => { this.onDismiss(); this.onOpenUrl(u); },
+                          onEdit: (bm: BookmarkItem) => { this.editingBookmarkId = bm.id; this.editTitleDraft = bm.title; this.editUrlDraft = bm.url; },
+                          onDelete: (id: string) => this.onDeleteBookmark(id)
+                        })
+                      }
+                    }
+                  }, (e: BookmarkListEntry) => e.key)
+                }.divider({ strokeWidth: 0.5, color: this.palette.divider, startMargin: 62, endMargin: 16 })
+              }
             }
-          }.layoutWeight(1).width('100%').alignItems(HorizontalAlign.Center)
+            .cachedCount(6).width('100%').height('100%').constraintSize({ maxWidth: this.layout.settingsMaxWidth })
+            .padding({ left: this.windowSafeInsets.safeLeft, right: this.windowSafeInsets.safeRight }).contentEndOffset(20)
+            .expandSafeArea([SafeAreaType.SYSTEM], this.windowSafeInsets.isPortraitThreeButton ? [SafeAreaEdge.TOP] : [SafeAreaEdge.TOP, SafeAreaEdge.BOTTOM])
+            .onDidScroll(() => this.updateScrolled(this.bookmarksScroller))
+          }.width('100%').height('100%').alignItems(HorizontalAlign.Center)
         } else if (this.panelType === ActivePanelType.OFFLINE) {
           Column() {
-            SearchFilterBar({ palette: this.palette, value: this.searchQuery, placeholder: '搜索离线网页...', maxWidth: this.layout.settingsMaxWidth, onChange: (v: string) => { this.searchQuery = v; } })
-            if (this.filteredCount === 0) {
-              EmptyStateView({ palette: this.palette, icon: this.isSearching() ? $r('app.media.ic_search') : $r('app.media.ic_download'), title: this.isSearching() ? '未找到匹配项' : '暂无离线网页', subtitle: this.isSearching() ? '换个关键词试试' : '可在菜单中保存当前网页以便离线阅读' })
-            } else {
-              List() {
-                LazyForEach(this.offlineDS, (item: OfflinePageItem) => {
+            List({ scroller: this.offlineScroller }) {
+              ListItemGroup() {
+                ListItem() {
+                  Column() {
+                    SearchFilterBar({ palette: this.palette, value: this.searchQuery, placeholder: '搜索离线网页...', maxWidth: this.layout.settingsMaxWidth, onChange: (v: string) => { this.searchQuery = v; } })
+                  }.width('100%').padding({ top: 56 })
+                }
+              }
+
+              if (this.filteredCount === 0) {
+                ListItemGroup() {
                   ListItem() {
-                    OfflineRow({
-                      item: item, onOpen: (it: OfflinePageItem) => { this.onDismiss(); this.onOpenOfflinePage(it); },
-                      onDelete: (it: OfflinePageItem) => { this.pendingDeleteOfflineId = it.id; this.pendingDeleteOfflineTitle = UrlHelper.displayTitle(it.title, it.url, it.url); }
-                    })
+                    Column() {
+                      EmptyStateView({ palette: this.palette, icon: this.isSearching() ? $r('app.media.ic_search') : $r('app.media.ic_download'), title: this.isSearching() ? '未找到匹配项' : '暂无离线网页', subtitle: this.isSearching() ? '换个关键词试试' : '可在菜单中保存当前网页以便离线阅读' })
+                    }.width('100%').height('65%').constraintSize({ minHeight: 260 }).justifyContent(FlexAlign.Center)
                   }
-                }, (i: OfflinePageItem) => i.id)
-              }.cachedCount(6).layoutWeight(1).width('100%').constraintSize({ maxWidth: this.layout.settingsMaxWidth })
-                .padding({ left: this.windowSafeInsets.safeLeft, right: this.windowSafeInsets.safeRight }).contentEndOffset(20)
-                .expandSafeArea([SafeAreaType.SYSTEM], this.windowSafeInsets.isPortraitThreeButton ? [] : [SafeAreaEdge.BOTTOM])
-                .divider({ strokeWidth: 0.5, color: this.palette.divider, startMargin: 62, endMargin: 16 })
+                }
+              } else {
+                ListItemGroup() {
+                  LazyForEach(this.offlineDS, (item: OfflinePageItem) => {
+                    ListItem() {
+                      OfflineRow({
+                        item: item, onOpen: (it: OfflinePageItem) => { this.onDismiss(); this.onOpenOfflinePage(it); },
+                        onDelete: (it: OfflinePageItem) => { this.pendingDeleteOfflineId = it.id; this.pendingDeleteOfflineTitle = UrlHelper.displayTitle(it.title, it.url, it.url); }
+                      })
+                    }
+                  }, (i: OfflinePageItem) => i.id)
+                }.divider({ strokeWidth: 0.5, color: this.palette.divider, startMargin: 62, endMargin: 16 })
+              }
             }
-          }.layoutWeight(1).width('100%').alignItems(HorizontalAlign.Center)
+            .cachedCount(6).width('100%').height('100%').constraintSize({ maxWidth: this.layout.settingsMaxWidth })
+            .padding({ left: this.windowSafeInsets.safeLeft, right: this.windowSafeInsets.safeRight }).contentEndOffset(20)
+            .expandSafeArea([SafeAreaType.SYSTEM], this.windowSafeInsets.isPortraitThreeButton ? [SafeAreaEdge.TOP] : [SafeAreaEdge.TOP, SafeAreaEdge.BOTTOM])
+            .onDidScroll(() => this.updateScrolled(this.offlineScroller))
+          }.width('100%').height('100%').alignItems(HorizontalAlign.Center)
         } else if (this.panelType === ActivePanelType.HISTORY) {
           Column() {
-            SearchFilterBar({ palette: this.palette, value: this.searchQuery, placeholder: '搜索历史记录（标题或网址）...', maxWidth: this.layout.settingsMaxWidth, onChange: (v: string) => { this.searchQuery = v; } })
-            if (this.historyGroups.length === 0) {
-              EmptyStateView({ palette: this.palette, icon: this.isSearching() ? $r('app.media.ic_search') : $r('app.media.ic_history'), title: this.isSearching() ? '未找到匹配项' : '暂无浏览历史', subtitle: this.isSearching() ? '换个关键词试试' : '浏览过的网页会按日期自动记录在这里' })
-            } else {
-              List() {
+            List({ scroller: this.historyScroller }) {
+              ListItemGroup() {
+                ListItem() {
+                  Column() {
+                    SearchFilterBar({ palette: this.palette, value: this.searchQuery, placeholder: '搜索历史记录（标题或网址）...', maxWidth: this.layout.settingsMaxWidth, onChange: (v: string) => { this.searchQuery = v; } })
+                  }.width('100%').padding({ top: 56 })
+                }
+              }
+
+              if (this.historyGroups.length === 0) {
+                ListItemGroup() {
+                  ListItem() {
+                    Column() {
+                      EmptyStateView({ palette: this.palette, icon: this.isSearching() ? $r('app.media.ic_search') : $r('app.media.ic_history'), title: this.isSearching() ? '未找到匹配项' : '暂无浏览历史', subtitle: this.isSearching() ? '换个关键词试试' : '浏览过的网页会按日期自动记录在这里' })
+                    }.width('100%').height('65%').constraintSize({ minHeight: 260 }).justifyContent(FlexAlign.Center)
+                  }
+                }
+              } else {
                 ForEach(this.historyGroups, (group: HistoryDateGroup) => {
                   ListItemGroup({ header: this.HistoryGroupHeader(group.key, group.label) }) {
                     LazyForEach(group.ds, (item: HistoryItem) => {
@@ -452,30 +520,40 @@ export struct PanelsOverlay {
                         })
                       }
                     }, (i: HistoryItem) => `${i.id}_${i.visitedAt}`)
-                  }
+                  }.divider({ strokeWidth: 0.5, color: this.palette.divider, startMargin: 62, endMargin: 16 })
                 }, (g: HistoryDateGroup) => g.key)
-              }.cachedCount(6).layoutWeight(1).width('100%').constraintSize({ maxWidth: this.layout.settingsMaxWidth })
-                .padding({ left: this.windowSafeInsets.safeLeft, right: this.windowSafeInsets.safeRight }).contentEndOffset(20)
-                .expandSafeArea([SafeAreaType.SYSTEM], this.windowSafeInsets.isPortraitThreeButton ? [] : [SafeAreaEdge.BOTTOM])
-                .sticky(StickyStyle.Header).divider({ strokeWidth: 0.5, color: this.palette.divider, startMargin: 62, endMargin: 16 })
+              }
             }
-          }.layoutWeight(1).width('100%').alignItems(HorizontalAlign.Center)
+            .cachedCount(6).width('100%').height('100%').constraintSize({ maxWidth: this.layout.settingsMaxWidth })
+            .padding({ left: this.windowSafeInsets.safeLeft, right: this.windowSafeInsets.safeRight }).contentEndOffset(20)
+            .expandSafeArea([SafeAreaType.SYSTEM], this.windowSafeInsets.isPortraitThreeButton ? [SafeAreaEdge.TOP] : [SafeAreaEdge.TOP, SafeAreaEdge.BOTTOM])
+            .onDidScroll(() => this.updateScrolled(this.historyScroller))
+          }.width('100%').height('100%').alignItems(HorizontalAlign.Center)
         } else if (this.panelType === ActivePanelType.SETTINGS) {
           SettingsPanel({
             palette: this.palette, settings: this.settings,
             detectedHand: this.detectedHand, gripSource: this.gripSource, layout: this.layout,
             adBlockRuleCount: this.adBlockRuleCount,
             sitePermissionOverrideCount: this.sitePermissionOverrideCount,
+            topInset: 56,
             onUpdateSettings: (next: BrowserSettings) => this.onUpdateSettings(next),
             onOpenPerformanceCenter: () => { this.onDismiss(); this.onOpenPerformanceCenter(); },
             onOpenAdBlockRules: () => { this.onOpenAdBlockRules(); },
             onOpenSiteSettings: () => { this.onOpenSiteSettings(); },
             onOpenPrivacyPolicy: () => { this.onOpenPrivacyPolicy(); },
             onCopyUserAgent: (ua: string) => this.onCopyUserAgent(ua),
-            onRequestClearCache: () => { this.confirmAction = 'clear_cache'; }
+            onRequestClearCache: () => { this.confirmAction = 'clear_cache'; },
+            onScrolledChange: (s: boolean) => { if (s !== this.isScrolled) { this.isScrolled = s; } }
           })
         }
-      }.width('100%').height('100%')
+
+        OverlayHeader({
+          palette: this.palette, title: this.title(), rightLabel: this.panelType === ActivePanelType.HISTORY && this.history.length > 0 ? '清空' : '',
+          rightDanger: true, maxWidth: this.layout.settingsMaxWidth,
+          translucent: true, scrolled: this.isScrolled,
+          onClose: () => this.handleHeaderBack(), onRightTap: () => { this.confirmAction = 'clear_history'; }
+        })
+      }.width('100%').height('100%').expandSafeArea([SafeAreaType.SYSTEM], [SafeAreaEdge.TOP, SafeAreaEdge.BOTTOM])
 
       if (this.editingBookmarkId.length > 0) {
         TwoFieldDialog({

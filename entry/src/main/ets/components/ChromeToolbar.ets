@@ -1,3 +1,4 @@
+import { curves } from '@kit.ArkUI';
 import { SIDE_DOCK_RATIO_MAX, SIDE_DOCK_RATIO_MIN, ToolbarPosition } from '../model/BrowserTypes';
 import {
   ChromeViewportMetrics, createDefaultLayoutMetrics, createDefaultWindowSafeInsets,
@@ -5,9 +6,9 @@ import {
 } from '../model/LayoutMetrics';
 import {
   BrowserPalette, fastMotion, fireHaptic, HAPTIC_LONG_PRESS, HAPTIC_THRESHOLD, HAPTIC_TICK,
-  inlineRevealTransition, MOTION_MICRO, MOTION_SHEET, MOTION_STANDARD, MOTION_SWIPE_SNAP
+  inlineRevealTransition, isReducedMotion, MOTION_MICRO, MOTION_SHEET, MOTION_STANDARD, MOTION_SWIPE_SNAP
 } from '../theme/BrowserTheme';
-import { GlassSurface, glassSurface } from '../theme/GlassMaterial';
+import { GLASS_SPECULAR_ARC_DARK, GLASS_SPECULAR_ARC_LIGHT, GlassSurface, glassSurface } from '../theme/GlassMaterial';
 import { UrlHelper } from '../engine/UrlHelper';
 import { GestureController } from '../engine/GestureController';
 import { GripHand } from '../services/GripAwarenessService';
@@ -16,11 +17,20 @@ const DEFAULT_VIEWPORT: ChromeViewportMetrics = resolveChromeViewportMetrics(
   createDefaultLayoutMetrics(), createDefaultWindowSafeInsets(), ToolbarPosition.BOTTOM, true, true, true, false, false
 );
 
+const TOUCH_SHEEN_LIGHT: Array<[ResourceColor, number]> = [
+  ['#44FFFFFF', 0.0],
+  ['#00FFFFFF', 1.0]
+];
+const TOUCH_SHEEN_DARK: Array<[ResourceColor, number]> = [
+  ['#24FFFFFF', 0.0],
+  ['#00FFFFFF', 1.0]
+];
+
 @Component
 export struct ChromeToolbar {
   @Prop palette: BrowserPalette;
-  @Prop toolbarPosition: ToolbarPosition = ToolbarPosition.BOTTOM;
-  @Prop isVisible: boolean = true;
+  @Prop @Watch('clearTouchSheen') toolbarPosition: ToolbarPosition = ToolbarPosition.BOTTOM;
+  @Prop @Watch('clearTouchSheen') isVisible: boolean = true;
   @Prop viewport: ChromeViewportMetrics = DEFAULT_VIEWPORT;
   @Prop reducedMotion: boolean = false;
   @Prop currentUrl: string = '';
@@ -42,7 +52,7 @@ export struct ChromeToolbar {
   @Prop effectiveHand: GripHand = 'right';
   @Prop smartAdaptiveLayout: boolean = true;
   @Prop layout: LayoutMetrics = createDefaultLayoutMetrics();
-  @Prop sideExpanded: boolean = false;
+  @Prop @Watch('clearTouchSheen') sideExpanded: boolean = false;
   @Prop sideDockRatioY: number = 0.72;
 
   @State omniboxDragX: number = 0;
@@ -54,6 +64,9 @@ export struct ChromeToolbar {
   @State sideDragOffsetY: number = 0;
   @State isDraggingSideDock: boolean = false;
   @State sideContainerHeightVp: number = 0;
+  @State private touchSheenX: number = 0;
+  @State private touchSheenY: number = 0;
+  @State private touchSheenActive: boolean = false;
   private tabPulseTimerId: number = -1;
   private gestureController: GestureController = new GestureController();
   private hapticFired: boolean = false;
@@ -104,6 +117,89 @@ export struct ChromeToolbar {
     if (!this.isNewTab && this.blockedPopupCount > 0) { h += 42; }
     return h;
   }
+  private sideDockExactHeight(): number {
+    let h = 126;
+    if (!this.isNewTab && this.sniffedMediaCount > 0) { h += 40; }
+    if (!this.isNewTab && this.blockedPopupCount > 0) { h += 40; }
+    return h;
+  }
+  private clearTouchSheen(): void {
+    if (this.touchSheenActive) {
+      this.touchSheenActive = false;
+    }
+  }
+  private handleCapsuleTouch(e: TouchEvent): void {
+    if (!e) { return; }
+    if (e.type === TouchType.Up || e.type === TouchType.Cancel) {
+      this.clearTouchSheen();
+      return;
+    }
+    if (isReducedMotion(this.reducedMotion)) {
+      this.clearTouchSheen();
+      return;
+    }
+    if (e.type === TouchType.Move && (this.isDraggingGesture || this.isDraggingSideDock)) {
+      this.clearTouchSheen();
+      return;
+    }
+    if (e.type === TouchType.Down || e.type === TouchType.Move) {
+      if (!e.touches || e.touches.length === 0) { return; }
+      const pt = e.touches[0];
+      const nx = pt.x;
+      const ny = pt.y;
+      if (e.type === TouchType.Down) {
+        this.touchSheenX = nx;
+        this.touchSheenY = ny;
+        if (!this.touchSheenActive && !this.isDraggingGesture && !this.isDraggingSideDock) {
+          this.touchSheenActive = true;
+        }
+      } else {
+        if (Math.abs(nx - this.touchSheenX) >= 3 || Math.abs(ny - this.touchSheenY) >= 3) {
+          this.touchSheenX = nx;
+          this.touchSheenY = ny;
+        }
+        if (!this.touchSheenActive) {
+          this.touchSheenActive = true;
+        }
+      }
+    }
+  }
+  private isPressDeforming(): boolean {
+    return this.touchSheenActive
+      && !isReducedMotion(this.reducedMotion)
+      && !this.isDraggingGesture
+      && Math.abs(this.toolbarDragY) < 2
+      && Math.abs(this.omniboxDragX) < 2
+      && this.pullSwitcherProgress <= 0;
+  }
+  private floatingBarScaleX(): number {
+    if (this.pullSwitcherReady) { return 1.02; }
+    return this.isPressDeforming() ? 1.012 : 1.0;
+  }
+  private floatingBarScaleY(): number {
+    if (this.pullSwitcherReady) { return 1.02; }
+    return this.isPressDeforming() ? 0.992 : 1.0;
+  }
+  private sideExpandedScaleX(): number {
+    return (this.touchSheenActive && !isReducedMotion(this.reducedMotion)) ? 1.012 : 1.0;
+  }
+  private sideExpandedScaleY(): number {
+    return (this.touchSheenActive && !isReducedMotion(this.reducedMotion)) ? 0.992 : 1.0;
+  }
+  private sideDockScaleX(): number {
+    if (this.sideDockTucked()) { return 0.90; }
+    return (!this.isDraggingSideDock && this.touchSheenActive && !isReducedMotion(this.reducedMotion)) ? 1.015 : 1.0;
+  }
+  private sideDockScaleY(): number {
+    if (this.sideDockTucked()) { return 0.90; }
+    return (!this.isDraggingSideDock && this.touchSheenActive && !isReducedMotion(this.reducedMotion)) ? 0.992 : 1.0;
+  }
+  private pressSpringMotion(): AnimateParam {
+    if (isReducedMotion(this.reducedMotion)) {
+      return fastMotion(MOTION_MICRO, true);
+    }
+    return { curve: curves.springMotion(0.32, 0.78) };
+  }
   private sideDockBounds(expanded: boolean): [number, number] {
     const minY = 16;
     const dockH = expanded ? (this.layout.toolbarHeight + 2) : this.sideDockCollapsedHeight();
@@ -149,7 +245,7 @@ export struct ChromeToolbar {
     this.isDraggingGesture = false; this.omniboxDragX = 0; this.toolbarDragY = 0;
     this.pullSwitcherProgress = 0; this.pullSwitcherReady = false; this.hapticFired = false;
   }
-  private handlePanStart(): void { this.resetDragState(); this.isDraggingGesture = true; this.gestureController.onPanStart(this.toolbarPosition); }
+  private handlePanStart(): void { this.clearTouchSheen(); this.resetDragState(); this.isDraggingGesture = true; this.gestureController.onPanStart(this.toolbarPosition); }
   private handlePanUpdate(event: GestureEvent): void {
     if (!event) { return; }
     const res = this.gestureController.onPanUpdate(event.offsetX, event.offsetY, this.toolbarPosition);
@@ -199,11 +295,11 @@ export struct ChromeToolbar {
       Button({ type: ButtonType.Circle, stateEffect: true }) {
         Image($r('app.media.ic_back')).width(20).height(20).fillColor(this.canGoBack ? this.palette.iconPrimary : this.palette.iconDisabled)
       }.width(this.layout.toolbarBtnSize).height(this.layout.toolbarBtnSize).backgroundColor(Color.Transparent).enabled(this.canGoBack).onClick(() => this.onBack())
-        .gesture(LongPressGesture({ repeat: false, duration: 420 }).onAction(() => { if (this.canGoBack) { fireHaptic(HAPTIC_LONG_PRESS); this.onBackLongPress(); } }))
+        .gesture(LongPressGesture({ repeat: false, duration: 420 }).onAction(() => { this.clearTouchSheen(); if (this.canGoBack) { fireHaptic(HAPTIC_LONG_PRESS); this.onBackLongPress(); } }))
       Button({ type: ButtonType.Circle, stateEffect: true }) {
         Image($r('app.media.ic_forward')).width(20).height(20).fillColor(this.canGoForward ? this.palette.iconPrimary : this.palette.iconDisabled)
       }.width(this.layout.toolbarBtnSize).height(this.layout.toolbarBtnSize).backgroundColor(Color.Transparent).enabled(this.canGoForward).onClick(() => this.onForward())
-        .gesture(LongPressGesture({ repeat: false, duration: 420 }).onAction(() => { if (this.canGoForward) { fireHaptic(HAPTIC_LONG_PRESS); this.onForwardLongPress(); } }))
+        .gesture(LongPressGesture({ repeat: false, duration: 420 }).onAction(() => { this.clearTouchSheen(); if (this.canGoForward) { fireHaptic(HAPTIC_LONG_PRESS); this.onForwardLongPress(); } }))
     }
   }
   @Builder private TabCounterButton() {
@@ -221,7 +317,7 @@ export struct ChromeToolbar {
       .scale({ x: this.tabCounterPulsing ? 1.24 : 1.0, y: this.tabCounterPulsing ? 1.24 : 1.0 })
       .animation(fastMotion(MOTION_STANDARD, this.reducedMotion))
     }.width(this.layout.toolbarBtnSize).height(this.layout.toolbarBtnSize).backgroundColor(Color.Transparent).onClick(() => this.onTabSwitcherTap())
-      .gesture(LongPressGesture({ repeat: false, duration: 420 }).onAction(() => { fireHaptic(HAPTIC_LONG_PRESS); this.onTabCounterLongPress(); }))
+      .gesture(LongPressGesture({ repeat: false, duration: 420 }).onAction(() => { this.clearTouchSheen(); fireHaptic(HAPTIC_LONG_PRESS); this.onTabCounterLongPress(); }))
   }
   @Builder private MenuButton() {
     Button({ type: ButtonType.Circle, stateEffect: true }) {
@@ -313,16 +409,39 @@ export struct ChromeToolbar {
     })
     .alignItems(VerticalAlign.Center)
   }
+  @Builder private TopSpecularArc(w: Length = '100%', h: Length = '40%') {
+    Column()
+      .width(w).height(h)
+      .linearGradient({
+        direction: GradientDirection.Bottom,
+        colors: this.palette.isDark ? GLASS_SPECULAR_ARC_DARK : GLASS_SPECULAR_ARC_LIGHT
+      })
+      .hitTestBehavior(HitTestMode.None)
+  }
+  @Builder private TouchSheenLayer(isVerticalDock: boolean) {
+    Column()
+      .width(isVerticalDock ? 44 : '100%')
+      .height(isVerticalDock ? this.sideDockExactHeight() : '100%')
+      .radialGradient({
+        center: [this.touchSheenX, this.touchSheenY],
+        radius: isVerticalDock ? 64 : 96,
+        colors: this.palette.isDark ? TOUCH_SHEEN_DARK : TOUCH_SHEEN_LIGHT
+      })
+      .opacity(this.touchSheenActive && !isReducedMotion(this.reducedMotion) && !this.isDraggingGesture && !this.isDraggingSideDock ? 1 : 0)
+      .animation({ duration: this.touchSheenActive ? 110 : 240, curve: Curve.EaseOut })
+      .hitTestBehavior(HitTestMode.None)
+  }
   @Builder private SideCollapseButton() {
     Button({ type: ButtonType.Circle, stateEffect: true }) {
       Image($r('app.media.ic_close')).width(15).height(15).fillColor(this.palette.textSecondary)
     }
     .width(32).height(32).backgroundColor(this.palette.chipBg)
-    .onClick(() => { fireHaptic(HAPTIC_TICK); this.onToggleSideExpanded(false); })
+    .onClick(() => { this.touchSheenActive = false; fireHaptic(HAPTIC_TICK); this.onToggleSideExpanded(false); })
   }
   @Builder private SideExpandedCapsule() {
     Stack({ alignContent: Alignment.TopStart }) {
       Stack({ alignContent: Alignment.TopStart }) {
+        this.TouchSheenLayer(false)
         Row({ space: 2 }) {
           if (this.shouldMirror()) {
             this.SideCollapseButton()
@@ -341,6 +460,7 @@ export struct ChromeToolbar {
         .width('100%').height(this.layout.toolbarHeight + 2)
         .padding({ left: 8, right: 8 })
         .alignItems(VerticalAlign.Center)
+        this.TopSpecularArc('100%', '40%')
         this.ProgressBarLine()
       }
       .width('100%').height('100%').borderRadius((this.layout.toolbarHeight + 2) / 2).clip(true)
@@ -349,117 +469,132 @@ export struct ChromeToolbar {
     .borderRadius((this.layout.toolbarHeight + 2) / 2)
     .attributeModifier(glassSurface(GlassSurface.FLOATING_BAR, this.palette))
     .margin({ left: this.viewport.sideDockLeftMargin, right: this.viewport.sideDockRightMargin })
+    .scale({ x: this.sideExpandedScaleX(), y: this.sideExpandedScaleY() })
+    .animation(this.pressSpringMotion())
     .translate({ y: this.sideDockTopY(true) })
     .hitTestBehavior(HitTestMode.Default)
+    .onTouch((e: TouchEvent) => this.handleCapsuleTouch(e))
     .transition(this.sideExpandTransition())
   }
   @Builder private SideVerticalDock() {
-    Column({ space: 4 }) {
-      // On-demand top slot: Media Sniff button (0 footprint when no media captured)
-      if (!this.isNewTab && this.sniffedMediaCount > 0) {
-        Button({ type: ButtonType.Circle, stateEffect: true }) {
-          Stack({ alignContent: Alignment.TopEnd }) {
-            Stack({ alignContent: Alignment.Center }) {
-              Image($r('app.media.ic_play')).width(15).height(15).fillColor(this.palette.accent)
-            }.width(36).height(36)
-            Text(this.sniffedMediaCount > 9 ? '9+' : `${this.sniffedMediaCount}`)
-              .fontSize(9).fontWeight(FontWeight.Bold).fontColor(this.palette.onAccent)
-              .padding({ left: 4, right: 4, top: 1, bottom: 1 }).borderRadius(7)
-              .backgroundColor(this.palette.accent)
-          }.width(36).height(36)
-        }
-        .width(36).height(36).backgroundColor(this.palette.accentSoftBg)
-        .transition(inlineRevealTransition(this.reducedMotion))
-        .onClick(() => { fireHaptic(HAPTIC_TICK); this.onMediaSniffTap(); })
-      }
-
-      // On-demand slot: Blocked Popups indicator (0 footprint when no popup blocked)
-      if (!this.isNewTab && this.blockedPopupCount > 0) {
-        Button({ type: ButtonType.Circle, stateEffect: true }) {
-          Stack({ alignContent: Alignment.TopEnd }) {
-            Stack({ alignContent: Alignment.Center }) {
-              Image($r('app.media.ic_shield')).width(15).height(15).fillColor(this.palette.warning)
-            }.width(36).height(36)
-            Text(this.blockedPopupCount > 9 ? '9+' : `${this.blockedPopupCount}`)
-              .fontSize(9).fontWeight(FontWeight.Bold).fontColor(this.palette.onSolidBadge)
-              .padding({ left: 4, right: 4, top: 1, bottom: 1 }).borderRadius(7)
-              .backgroundColor(this.palette.warning)
-          }.width(36).height(36)
-        }
-        .width(36).height(36).backgroundColor(this.palette.warningSoftBg)
-        .transition(inlineRevealTransition(this.reducedMotion))
-        .onClick(() => { fireHaptic(HAPTIC_TICK); this.onBlockedPopupTap(); })
-      }
-
-      // Slot 1: Search / Expand horizontal bar (LongPress -> direct Omnibox)
-      Button({ type: ButtonType.Circle, stateEffect: true }) {
-        Stack({ alignContent: Alignment.Center }) {
-          if (this.isLoading && this.progress < 100) {
-            Progress({ value: Math.max(8, this.progress), total: 100, type: ProgressType.Ring })
-              .width(36).height(36).color(this.palette.onAccent).backgroundColor('rgba(255,255,255,0.22)')
-              .style({ strokeWidth: 2 })
+    Stack({ alignContent: Alignment.TopStart }) {
+      Stack({ alignContent: Alignment.TopStart }) {
+        this.TouchSheenLayer(true)
+        Column({ space: 4 }) {
+          // On-demand top slot: Media Sniff button (0 footprint when no media captured)
+          if (!this.isNewTab && this.sniffedMediaCount > 0) {
+            Button({ type: ButtonType.Circle, stateEffect: true }) {
+              Stack({ alignContent: Alignment.TopEnd }) {
+                Stack({ alignContent: Alignment.Center }) {
+                  Image($r('app.media.ic_play')).width(15).height(15).fillColor(this.palette.accent)
+                }.width(36).height(36)
+                Text(this.sniffedMediaCount > 9 ? '9+' : `${this.sniffedMediaCount}`)
+                  .fontSize(9).fontWeight(FontWeight.Bold).fontColor(this.palette.onAccent)
+                  .padding({ left: 4, right: 4, top: 1, bottom: 1 }).borderRadius(7)
+                  .backgroundColor(this.palette.accent)
+              }.width(36).height(36)
+            }
+            .width(36).height(36).backgroundColor(this.palette.accentSoftBg)
+            .transition(inlineRevealTransition(this.reducedMotion))
+            .onClick(() => { fireHaptic(HAPTIC_TICK); this.onMediaSniffTap(); })
           }
-          Image(this.isIncognito ? $r('app.media.ic_incognito') : $r('app.media.ic_search'))
-            .width(17).height(17).fillColor(this.palette.onAccent)
-        }.width(36).height(36)
-      }
-      .width(36).height(36).backgroundColor(this.palette.accent)
-      .onClick(() => { fireHaptic(HAPTIC_TICK); this.onToggleSideExpanded(true); })
-      .gesture(LongPressGesture({ repeat: false, duration: 380 }).onAction(() => {
-        fireHaptic(HAPTIC_LONG_PRESS);
-        this.onOmniboxTap();
-      }))
 
-      // Slot 2: Tab Counter (Tap -> Tab Switcher, LongPress -> Quick Tab Actions)
-      Button({ type: ButtonType.Circle, stateEffect: true }) {
-        Stack({ alignContent: Alignment.Center }) {
-          Text(this.tabCount > 99 ? ':D' : `${this.tabCount}`)
-            .fontSize(this.tabCount > 99 ? 9.5 : 10.5).fontWeight(FontWeight.Bold)
-            .fontColor(this.tabCounterPulsing ? this.palette.accent : this.palette.iconPrimary)
-            .textAlign(TextAlign.Center)
-            .animation(fastMotion(MOTION_MICRO, this.reducedMotion))
-        }
-        .width(19).height(19).borderRadius(5)
-        .backgroundColor(this.tabCounterPulsing ? this.palette.accentSoftBg : Color.Transparent)
-        .border({ width: 1.7, color: this.tabCounterPulsing ? this.palette.accent : this.palette.iconPrimary })
-        .scale({ x: this.tabCounterPulsing ? 1.24 : 1.0, y: this.tabCounterPulsing ? 1.24 : 1.0 })
-        .animation(fastMotion(MOTION_STANDARD, this.reducedMotion))
-      }
-      .width(36).height(36).backgroundColor(Color.Transparent)
-      .onClick(() => this.onTabSwitcherTap())
-      .gesture(LongPressGesture({ repeat: false, duration: 420 }).onAction(() => {
-        fireHaptic(HAPTIC_LONG_PRESS);
-        this.onTabCounterLongPress();
-      }))
-
-      // Slot 3: More Menu (with active download dot)
-      Button({ type: ButtonType.Circle, stateEffect: true }) {
-        Stack({ alignContent: Alignment.TopEnd }) {
-          Image($r('app.media.ic_more')).width(18).height(18).fillColor(this.palette.iconPrimary)
-          if (this.activeDownloadCount > 0) {
-            Row().width(7).height(7).borderRadius(4).backgroundColor(this.palette.accent).margin({ top: -1, right: -1 })
+          // On-demand slot: Blocked Popups indicator (0 footprint when no popup blocked)
+          if (!this.isNewTab && this.blockedPopupCount > 0) {
+            Button({ type: ButtonType.Circle, stateEffect: true }) {
+              Stack({ alignContent: Alignment.TopEnd }) {
+                Stack({ alignContent: Alignment.Center }) {
+                  Image($r('app.media.ic_shield')).width(15).height(15).fillColor(this.palette.warning)
+                }.width(36).height(36)
+                Text(this.blockedPopupCount > 9 ? '9+' : `${this.blockedPopupCount}`)
+                  .fontSize(9).fontWeight(FontWeight.Bold).fontColor(this.palette.onSolidBadge)
+                  .padding({ left: 4, right: 4, top: 1, bottom: 1 }).borderRadius(7)
+                  .backgroundColor(this.palette.warning)
+              }.width(36).height(36)
+            }
+            .width(36).height(36).backgroundColor(this.palette.warningSoftBg)
+            .transition(inlineRevealTransition(this.reducedMotion))
+            .onClick(() => { fireHaptic(HAPTIC_TICK); this.onBlockedPopupTap(); })
           }
+
+          // Slot 1: Search / Expand horizontal bar (LongPress -> direct Omnibox)
+          Button({ type: ButtonType.Circle, stateEffect: true }) {
+            Stack({ alignContent: Alignment.Center }) {
+              if (this.isLoading && this.progress < 100) {
+                Progress({ value: Math.max(8, this.progress), total: 100, type: ProgressType.Ring })
+                  .width(36).height(36).color(this.palette.onAccent).backgroundColor('rgba(255,255,255,0.22)')
+                  .style({ strokeWidth: 2 })
+              }
+              Image(this.isIncognito ? $r('app.media.ic_incognito') : $r('app.media.ic_search'))
+                .width(17).height(17).fillColor(this.palette.onAccent)
+            }.width(36).height(36)
+          }
+          .width(36).height(36).backgroundColor(this.palette.accent)
+          .onClick(() => { this.touchSheenActive = false; fireHaptic(HAPTIC_TICK); this.onToggleSideExpanded(true); })
+          .gesture(LongPressGesture({ repeat: false, duration: 380 }).onAction(() => {
+            this.clearTouchSheen();
+            fireHaptic(HAPTIC_LONG_PRESS);
+            this.onOmniboxTap();
+          }))
+
+          // Slot 2: Tab Counter (Tap -> Tab Switcher, LongPress -> Quick Tab Actions)
+          Button({ type: ButtonType.Circle, stateEffect: true }) {
+            Stack({ alignContent: Alignment.Center }) {
+              Text(this.tabCount > 99 ? ':D' : `${this.tabCount}`)
+                .fontSize(this.tabCount > 99 ? 9.5 : 10.5).fontWeight(FontWeight.Bold)
+                .fontColor(this.tabCounterPulsing ? this.palette.accent : this.palette.iconPrimary)
+                .textAlign(TextAlign.Center)
+                .animation(fastMotion(MOTION_MICRO, this.reducedMotion))
+            }
+            .width(19).height(19).borderRadius(5)
+            .backgroundColor(this.tabCounterPulsing ? this.palette.accentSoftBg : Color.Transparent)
+            .border({ width: 1.7, color: this.tabCounterPulsing ? this.palette.accent : this.palette.iconPrimary })
+            .scale({ x: this.tabCounterPulsing ? 1.24 : 1.0, y: this.tabCounterPulsing ? 1.24 : 1.0 })
+            .animation(fastMotion(MOTION_STANDARD, this.reducedMotion))
+          }
+          .width(36).height(36).backgroundColor(Color.Transparent)
+          .onClick(() => this.onTabSwitcherTap())
+          .gesture(LongPressGesture({ repeat: false, duration: 420 }).onAction(() => {
+            this.clearTouchSheen();
+            fireHaptic(HAPTIC_LONG_PRESS);
+            this.onTabCounterLongPress();
+          }))
+
+          // Slot 3: More Menu (with active download dot)
+          Button({ type: ButtonType.Circle, stateEffect: true }) {
+            Stack({ alignContent: Alignment.TopEnd }) {
+              Image($r('app.media.ic_more')).width(18).height(18).fillColor(this.palette.iconPrimary)
+              if (this.activeDownloadCount > 0) {
+                Row().width(7).height(7).borderRadius(4).backgroundColor(this.palette.accent).margin({ top: -1, right: -1 })
+              }
+            }
+          }
+          .width(36).height(36).backgroundColor(Color.Transparent)
+          .onClick(() => this.onMenuTap())
         }
+        .width(44).padding({ top: 5, bottom: 5 }).alignItems(HorizontalAlign.Center)
+        this.TopSpecularArc(44, 24)
       }
-      .width(36).height(36).backgroundColor(Color.Transparent)
-      .onClick(() => this.onMenuTap())
+      .width(44).borderRadius(22).clip(true)
     }
-    .width(44).padding({ top: 5, bottom: 5 }).borderRadius(22).alignItems(HorizontalAlign.Center)
+    .width(44).borderRadius(22)
     .attributeModifier(glassSurface(GlassSurface.FLOATING_BAR, this.palette, {
       shadowRadius: this.sideDockTucked() ? 8 : 20
     }))
     .margin({ left: this.viewport.sideDockLeftMargin, right: this.viewport.sideDockRightMargin })
     .opacity(this.sideDockTucked() ? 0.42 : 1.0)
-    .scale({ x: this.sideDockTucked() ? 0.90 : 1.0, y: this.sideDockTucked() ? 0.90 : 1.0 })
+    .scale({ x: this.sideDockScaleX(), y: this.sideDockScaleY() })
     .translate({
       x: this.sideDockTucked() ? (this.shouldMirror() ? -14 : 14) : 0,
       y: this.sideDockTopY(false)
     })
     .hitTestBehavior(HitTestMode.Default)
+    .onTouch((e: TouchEvent) => this.handleCapsuleTouch(e))
     .animation(this.isDraggingSideDock ? { duration: 0 } : fastMotion(MOTION_SHEET, this.reducedMotion))
     .parallelGesture(
       PanGesture({ direction: PanDirection.Vertical, distance: 12 })
         .onActionStart(() => {
+          this.clearTouchSheen();
           this.isDraggingSideDock = true;
           this.sideDragOffsetY = 0;
         })
@@ -559,7 +694,9 @@ export struct ChromeToolbar {
         Column() {
           Stack({ alignContent: Alignment.TopStart }) {
             Stack({ alignContent: Alignment.TopStart }) {
+              this.TouchSheenLayer(false)
               this.ToolbarInnerRow()
+              this.TopSpecularArc('100%', '40%')
               this.ProgressBarLine()
             }
             .width('100%').height('100%').borderRadius((this.layout.toolbarHeight + 2) / 2).clip(true)
@@ -567,8 +704,10 @@ export struct ChromeToolbar {
           .width('100%').constraintSize({ maxWidth: this.layout.floatingBarMaxWidth }).height(this.layout.toolbarHeight + 2)
           .borderRadius((this.layout.toolbarHeight + 2) / 2)
           .attributeModifier(glassSurface(GlassSurface.FLOATING_BAR, this.palette))
-          .scale({ x: this.pullSwitcherReady ? 1.02 : 1, y: this.pullSwitcherReady ? 1.02 : 1 })
+          .scale({ x: this.floatingBarScaleX(), y: this.floatingBarScaleY() })
+          .animation(this.pressSpringMotion())
           .hitTestBehavior(this.isVisible ? HitTestMode.Default : HitTestMode.None)
+          .onTouch((e: TouchEvent) => this.handleCapsuleTouch(e))
           .parallelGesture(
             PanGesture({ direction: PanDirection.All, distance: 6 })
               .onActionStart(() => this.handlePanStart())

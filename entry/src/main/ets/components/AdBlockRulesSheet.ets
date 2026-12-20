@@ -136,6 +136,8 @@ export struct AdBlockRulesSheet {
   @State showAddSubDialog: boolean = false;
   @State pendingDeleteSubId: string = '';
   @State pendingDeleteSubName: string = '';
+  @State isScrolled: boolean = false;
+  private contentScroller: Scroller = new Scroller();
 
   onDismiss: () => void = () => {};
   onRegisterBack: (handler: (() => boolean) | undefined) => void = () => {};
@@ -176,6 +178,18 @@ export struct AdBlockRulesSheet {
   }
 
   aboutToDisappear(): void { this.onRegisterBack(undefined); }
+
+  private syncScrollState(): void {
+    let y = 0;
+    try {
+      const off = this.contentScroller.currentOffset();
+      if (off !== undefined && off !== null) { y = off.yOffset; }
+    } catch (_e) {
+      y = 0;
+    }
+    const next = y > 4;
+    if (next !== this.isScrolled) { this.isScrolled = next; }
+  }
 
   private patch(fn: (d: BrowserSettings) => void): void {
     const d = cloneSettings(this.settings);
@@ -255,20 +269,8 @@ export struct AdBlockRulesSheet {
 
   build() {
     Stack({ alignContent: Alignment.Center }) {
-      Column() {
-        OverlayHeader({
-          palette: this.palette,
-          title: '广告拦截与规则管理',
-          badgeText: this.isIncognito
-            ? '无痕会话隔离'
-            : (this.settings.adBlockEnabled
-              ? (this.summary.nativeEngineActive ? '原生内核加速' : '高速本地引擎')
-              : '已暂停'),
-          maxWidth: this.layout.settingsMaxWidth,
-          onClose: () => this.onDismiss()
-        })
-
-        Scroll() {
+      Stack({ alignContent: Alignment.Top }) {
+        Scroll(this.contentScroller) {
           Column() {
             // 1. Overview Stats Card
             Column({ space: 12 }) {
@@ -437,11 +439,30 @@ export struct AdBlockRulesSheet {
 
             Blank().height(28)
           }.width('100%').constraintSize({ maxWidth: this.layout.settingsMaxWidth })
-            .padding({ left: Math.max(this.layout.horizontalPadding, this.windowSafeInsets.safeLeft), right: Math.max(this.layout.horizontalPadding, this.windowSafeInsets.safeRight) })
+            .padding({
+              left: Math.max(this.layout.horizontalPadding, this.windowSafeInsets.safeLeft),
+              right: Math.max(this.layout.horizontalPadding, this.windowSafeInsets.safeRight),
+              top: 56
+            })
             .alignItems(HorizontalAlign.Center)
-        }.width('100%').layoutWeight(1).align(Alignment.Top).scrollBar(BarState.Off)
-          .expandSafeArea([SafeAreaType.SYSTEM], this.windowSafeInsets.isPortraitThreeButton ? [] : [SafeAreaEdge.BOTTOM])
-      }.width('100%').height('100%')
+        }.width('100%').height('100%').align(Alignment.Top).scrollBar(BarState.Off)
+          .expandSafeArea([SafeAreaType.SYSTEM], this.windowSafeInsets.isPortraitThreeButton ? [SafeAreaEdge.TOP] : [SafeAreaEdge.TOP, SafeAreaEdge.BOTTOM])
+          .onDidScroll(() => this.syncScrollState())
+
+        OverlayHeader({
+          palette: this.palette,
+          title: '广告拦截与规则管理',
+          badgeText: this.isIncognito
+            ? '无痕会话隔离'
+            : (this.settings.adBlockEnabled
+              ? (this.summary.nativeEngineActive ? '原生内核加速' : '高速本地引擎')
+              : '已暂停'),
+          maxWidth: this.layout.settingsMaxWidth,
+          translucent: true,
+          scrolled: this.isScrolled,
+          onClose: () => this.onDismiss()
+        })
+      }.width('100%').height('100%').expandSafeArea([SafeAreaType.SYSTEM], [SafeAreaEdge.TOP, SafeAreaEdge.BOTTOM])
 
       if (this.showAddSubDialog) {
         TwoFieldDialog({
