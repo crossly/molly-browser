@@ -1,6 +1,7 @@
-import { isBottomToolbar, ToolbarPosition } from '../model/BrowserTypes';
+import { ToolbarPosition } from '../model/BrowserTypes';
 import { createDefaultLayoutMetrics, LayoutMetrics } from '../model/LayoutMetrics';
 import { BrowserPalette, popoverTransition, RADIUS_POPOVER } from '../theme/BrowserTheme';
+import { GlassSurface, glassSurface } from '../theme/GlassMaterial';
 import { CircleIconBtn } from './OverlayPrimitives';
 
 @Component
@@ -57,9 +58,9 @@ export struct FindInPageBar {
     .width('94%').constraintSize({ maxWidth: this.layout.settingsMaxWidth })
     .height(50).padding({ left: 12, right: 8 })
     .borderRadius(RADIUS_POPOVER)
-    .backgroundColor(this.palette.surfaceElevated)
-    .border({ width: 0.6, color: this.palette.divider })
-    .shadow({ radius: 20, color: this.palette.shadowColor, offsetX: 0, offsetY: 4 })
+    .attributeModifier(glassSurface(GlassSurface.FLOATING_PILL, this.palette, {
+      shadowRadius: 20
+    }))
     .margin({
       top: this.toolbarPosition === ToolbarPosition.TOP ? 6 : 0,
       bottom: this.toolbarPosition !== ToolbarPosition.TOP ? 8 : 0,

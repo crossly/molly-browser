@@ -4,9 +4,9 @@ import { KeyboardAvoidMode, window } from '@kit.ArkUI';
 import { common } from '@kit.AbilityKit';
 import { picker } from '@kit.CoreFileKit';
 import {
-  AdBlockSubscription, BookmarkItem, BrowserSettings, BrowserTab, cloneSettings, createDefaultSettings, DEFAULT_SHORTCUTS,
-  FabPositionMode, getSearchEngineOption, HistoryItem, OfflinePageItem, OmniboxRecentEntry, PersistedTabSnapshot, QuickShortcut,
-  RecentlyClosedTab, ToolbarPosition
+  AdBlockSubscription, BookmarkItem, BrowserSettings, BrowserTab, canCloseTab, cloneSettings, createDefaultSettings,
+  DEFAULT_SHORTCUTS, FabPositionMode, getSearchEngineOption, HistoryItem, OfflinePageItem, OmniboxRecentEntry,
+  partitionTabsForGroupClear, PersistedTabSnapshot, QuickShortcut, RecentlyClosedTab, ToolbarPosition
 } from '../model/BrowserTypes';
 import {
   ChromeViewportMetrics, classifyFormFactor, createDefaultLayoutMetrics, createDefaultWindowSafeInsets,
@@ -15,8 +15,9 @@ import {
 import {
   applySystemBarStyle, BrowserPalette, fastMotion, fireHaptic, fullPageTransition, getTodayStartMs,
   HAPTIC_LONG_PRESS, HAPTIC_THRESHOLD, HAPTIC_TICK, inlineRevealTransition, MOTION_MICRO, MOTION_SHEET, MOTION_STANDARD,
-  resolvePalette, snackbarTransition
+  resolvePalette, snackbarTransition, syncAppColorMode
 } from '../theme/BrowserTheme';
+import { GlassSurface, glassSurface } from '../theme/GlassMaterial';
 import { KernelOptimizer } from '../engine/KernelOptimizer';
 import { UserAgentManager } from '../engine/UserAgentManager';
 import { UrlHelper } from '../engine/UrlHelper';
@@ -118,7 +119,7 @@ struct Index {
   @State @Watch('syncViewport') activeIsNewTab: boolean = true; @State activeUrl: string = ''; @State activeTitle: string = '新标签页';
   @State activeIsIncognito: boolean = false; @State activeIsLoading: boolean = false; @State activeProgress: number = 0;
   @State activeCanGoBack: boolean = false; @State activeCanGoForward: boolean = false; @State activeIsDesktopMode: boolean = false;
-  @State activeIsReaderMode: boolean = false; @State activeIsMuted: boolean = false; @State activeBlockedCount: number = 0;
+  @State activeIsReaderMode: boolean = false; @State activeIsMuted: boolean = false; @State activeIsLocked: boolean = false; @State activeBlockedCount: number = 0;
   @State activeBlockedPopupCount: number = 0;
   @State activeBlockedPopups: BlockedPopupRecord[] = [];
   @State activeSitePermissions: SitePermissionEntry[] = [];
@@ -218,6 +219,7 @@ struct Index {
   private lastScrollY: number = 0; private scrollAccum: number = 0;
   private scrollFreezeUntil: number = 0;
   private tabSeq: number = 1; private loaded: boolean = false; private secondaryHydrated: boolean = false;
+  private adBlockerReady: boolean = false; private webMountReady: boolean = false; private firstAppearDone: boolean = false;
 
   aboutToAppear(): void {
     try { this.getUIContext().setKeyboardAvoidMode(KeyboardAvoidMode.RESIZE); } catch (_ke) {}
@@ -227,6 +229,7 @@ struct Index {
     this.consumeIncoming();
     if (this.openDownloadsRequest > 0) { this.openDownloads(); }
     this.syncGripRunning(); this.refreshPalette(); this.syncViewport();
+    this.firstAppearDone = true;
   }
 
   aboutToDisappear(): void {
@@ -307,9 +310,10 @@ struct Index {
   private patchSettings(mutator: (draft: BrowserSettings) => void): void {
     const next = cloneSettings(this.settings); mutator(next); this.updateSettings(next);
   }
-  private makeTab(url: string, incognito: boolean, desktop: boolean, title: string = ''): BrowserTab {
+  private makeTab(url: string, incognito: boolean, desktop: boolean, title: string = '', isLocked: boolean = false): BrowserTab {
     const tab = new BrowserTab(`tab_${Date.now()}_${this.tabSeq++}`, url, incognito, desktop);
     if (title.length > 0) { tab.title = title; }
+    tab.isLocked = isLocked;
     return tab;
   }
   private setSideDockExpanded(expanded: boolean): void {
@@ -777,12 +781,11 @@ struct Index {
     }
     const inc = active !== null ? active.isIncognito : this.activeIsIncognito;
     const originTabId = active !== null ? active.id : this.activeTabId;
-    this.showBlockedPopupsSheet = false;
     const spawned = this.makeTab(rec.targetUrl, inc, this.settings.desktopModeDefault);
     AdBlocker.allowSiteTemporarily(spawned.id, rec.targetUrl);
     this.tabs = [...this.tabs, spawned];
     this.tabAddedPulseSeq++;
-    this.activateTab(spawned.id);
+    this.activateTab(spawned.id, false, true);
     this.notifyNewTabOpened(spawned, originTabId, false);
     this.syncSitePermissionUiState(false);
   }
@@ -885,9 +888,9 @@ struct Index {
     for (let i = 0; i < this.tabs.length; i++) {
       const t = this.tabs[i]; if (t.isIncognito) { continue; }
       if (t.id === this.activeTabId) { activeIdx = snaps.length; }
-      snaps.push({ url: t.isNewTab ? '' : t.url, title: t.title, isDesktopMode: t.isDesktopMode });
+      snaps.push({ url: t.isNewTab ? '' : t.url, title: t.title, isDesktopMode: t.isDesktopMode, isLocked: t.isLocked });
     }
-    if (snaps.length === 0) { snaps.push({ url: '', title: '新标签页', isDesktopMode: false }); }
+    if (snaps.length === 0) { snaps.push({ url: '', title: '新标签页', isDesktopMode: false, isLocked: false }); }
     StorageService.saveSession({ activeIndex: Math.min(activeIdx, snaps.length - 1), tabs: snaps });
   }
   private restoreSession(): void {
@@ -895,7 +898,7 @@ struct Index {
     const session = StorageService.loadSession(); if (session === null || session.tabs.length === 0) { return; }
     const restored: BrowserTab[] = [];
     for (let i = 0; i < session.tabs.length; i++) {
-      const s = session.tabs[i]; const tab = this.makeTab(s.url, false, s.isDesktopMode, s.title);
+      const s = session.tabs[i]; const tab = this.makeTab(s.url, false, s.isDesktopMode, s.title, s.isLocked === true);
       if (!tab.isNewTab && i !== session.activeIndex) { tab.isSleeping = true; }
       restored.push(tab);
     }
@@ -925,15 +928,16 @@ struct Index {
       }
     }
   }
-  private loadData(): void {
-    if (this.loaded || !this.storageReady) { return; }
-    this.loaded = true; this.privacyAccepted = StorageService.isPrivacyAccepted();
-    AppStorage.setOrCreate<boolean>('privacyAccepted', this.privacyAccepted);
-    FaviconService.init(this.hostContext()?.filesDir || '/data/storage/el2/base/haps/entry/files');
-    this.settings = StorageService.loadSettings(); this.shortcuts = ShortcutService.loadShortcuts();
-    UserAgentManager.setGlobalPreset(this.settings.userAgentPreset, this.settings.customUserAgent);
-    AdBlocker.setEnabled(this.settings.adBlockEnabled);
-    AdBlocker.setPopupGuardEnabled(this.settings.adBlockBlockPopups);
+  private ensureWebKernelReady(): void {
+    if (KernelOptimizer.isInitialized()) { return; }
+    KernelOptimizer.bootKernel(this.settings.renderMode, this.privacyAccepted);
+    if (this.privacyAccepted) {
+      KernelOptimizer.preconnectUrl(getSearchEngineOption(this.settings.searchEngine).origin);
+    }
+  }
+  private ensureAdBlockerReady(): void {
+    if (this.adBlockerReady || !this.storageReady) { return; }
+    this.adBlockerReady = true;
     AdBlocker.init(
       this.hostContext(),
       StorageService.loadAdBlockWhitelist(),
@@ -942,20 +946,47 @@ struct Index {
       () => { this.syncAdBlockUiState(); }
     );
     this.syncAdBlockUiState();
+    this.totalBlockedRequests = AdBlocker.getTotalBlockedCount();
+  }
+  private hydrateAfterFirstFrame(): void {
+    if (!this.webMountReady) {
+      this.webMountReady = true;
+    }
+    // Strictly respect first-launch Privacy Policy gate: never boot ArkWeb or mount <Web> before consent.
+    if (this.privacyAccepted) {
+      this.ensureWebKernelReady();
+      this.ensureAdBlockerReady();
+    }
+    this.syncState();
+    this.ensureSecondaryHydrated();
+  }
+  private loadData(): void {
+    if (this.loaded || !this.storageReady) { return; }
+    this.loaded = true; this.privacyAccepted = StorageService.isPrivacyAccepted();
+    AppStorage.setOrCreate<boolean>('privacyAccepted', this.privacyAccepted);
+    FaviconService.init(this.hostContext()?.filesDir || '/data/storage/el2/base/haps/entry/files');
+    this.settings = StorageService.loadSettings(); this.shortcuts = ShortcutService.loadShortcuts();
+    UserAgentManager.setGlobalPreset(this.settings.userAgentPreset, this.settings.customUserAgent, false);
+    AdBlocker.setEnabled(this.settings.adBlockEnabled);
+    AdBlocker.setPopupGuardEnabled(this.settings.adBlockBlockPopups);
     SitePermissionManager.init(this.settings.adBlockBlockPopups, this.settings.blockAppSchemes);
     this.syncSitePermissionUiState();
     MediaSniffer.setEnabled(this.settings.mediaSnifferEnabled);
     this.totalBlockedRequests = AdBlocker.getTotalBlockedCount();
     if (this.privacyAccepted) {
-      KernelOptimizer.preconnectUrl(getSearchEngineOption(this.settings.searchEngine).origin);
       this.restoreSession(); this.syncGripRunning();
     }
     this.refreshPalette();
-    this.hydrateTimerId = setTimeout(() => { this.hydrateTimerId = -1; this.ensureSecondaryHydrated(); }, 0);
+    // Defer ArkWeb engine boot & AdBlock compilation past the first VSync frame so the Start Window dismisses immediately
+    this.hydrateTimerId = setTimeout(() => { this.hydrateTimerId = -1; this.hydrateAfterFirstFrame(); }, 16);
   }
   private acceptPrivacyPolicy(): void {
     this.privacyAccepted = true; AppStorage.setOrCreate<boolean>('privacyAccepted', true); StorageService.setPrivacyAccepted(true);
+    this.webMountReady = true;
+    this.ensureWebKernelReady();
+    this.ensureAdBlockerReady();
     KernelOptimizer.preconnectDefaultOrigins(); KernelOptimizer.preconnectUrl(getSearchEngineOption(this.settings.searchEngine).origin);
+    this.syncState();
     this.syncGripRunning();
   }
   private exitOnDisagree(): void { try { this.hostContext()?.terminateSelf().catch(() => {}); } catch (_e) {} }
@@ -1023,24 +1054,27 @@ struct Index {
   }
 
   private syncState(): void {
+    if (this.firstAppearDone && !this.webMountReady) {
+      this.webMountReady = true;
+    }
     const active = this.activeTab(); const incognito = active !== null ? active.isIncognito : false;
     let groupCount = 0; let sleeping = 0; const mounted: BrowserTab[] = [];
     for (let i = 0; i < this.tabs.length; i++) {
       const t = this.tabs[i];
       if (t.isIncognito === incognito) { groupCount++; }
       if (t.isSleeping) { sleeping++; }
-      if (!t.isNewTab && !t.isSleeping) { mounted.push(t); }
+      if (this.privacyAccepted && this.webMountReady && !t.isNewTab && !t.isSleeping) { mounted.push(t); }
     }
     if (active === null) {
       this.activeIsNewTab = true; this.activeUrl = ''; this.activeTitle = '新标签页'; this.activeIsIncognito = false;
       this.activeIsLoading = false; this.activeProgress = 0; this.activeCanGoBack = false; this.activeCanGoForward = false;
-      this.activeIsDesktopMode = false; this.activeIsReaderMode = false; this.activeIsMuted = false; this.activeBlockedCount = 0; this.activeLoadError = '';
+      this.activeIsDesktopMode = false; this.activeIsReaderMode = false; this.activeIsMuted = false; this.activeIsLocked = false; this.activeBlockedCount = 0; this.activeLoadError = '';
       this.activeSiteLocked = false; this.activeLockedSiteName = '';
       this.activePageThemeColor = ''; this.activePageThemeNativeDark = false;
     } else {
       this.activeIsNewTab = active.isNewTab; this.activeUrl = active.url; this.activeTitle = active.title; this.activeIsIncognito = active.isIncognito;
       this.activeIsLoading = active.isLoading; this.activeProgress = active.progress; this.activeCanGoBack = active.canGoBack; this.activeCanGoForward = active.canGoForward;
-      this.activeIsDesktopMode = active.isDesktopMode; this.activeIsReaderMode = active.isReaderMode; this.activeIsMuted = active.isMuted;
+      this.activeIsDesktopMode = active.isDesktopMode; this.activeIsReaderMode = active.isReaderMode; this.activeIsMuted = active.isMuted; this.activeIsLocked = active.isLocked;
       this.activeBlockedCount = active.blockedCount; this.activeLoadError = active.loadError;
       this.activeLockedSiteName = AdBlocker.getTabLockedSite(active.id);
       this.activeSiteLocked = this.activeLockedSiteName.length > 0;
@@ -1048,6 +1082,10 @@ struct Index {
       this.activePageThemeNativeDark = active.isNewTab ? false : active.themeColorNativeDark;
     }
     this.activeGroupTabCount = Math.max(1, groupCount); this.sleepingTabCount = sleeping;
+    if (mounted.length > 0) {
+      this.ensureWebKernelReady();
+      this.ensureAdBlockerReady();
+    }
     if (this.mountedChanged(this.mountedWebTabs, mounted)) { this.mountedWebTabs = mounted; }
     this.syncSitePermissionUiState(false);
     this.refreshPalette(); this.bumpUiRevisionIfNeeded();
@@ -1072,6 +1110,11 @@ struct Index {
 
   private closeNewTabAndReturn(newTabId: string, originTabId: string): void {
     const target = this.tabs.find((t: BrowserTab) => t.id === newTabId);
+    if (target && !canCloseTab(target)) {
+      fireHaptic(HAPTIC_TICK);
+      this.toast('该标签页已锁定，请先解锁后再关闭');
+      return;
+    }
     if (this.activePlayingMedia !== null && this.activePlayingTabId === newTabId) {
       this.closeMediaPlayer();
     }
@@ -1138,7 +1181,7 @@ struct Index {
     }
     return tab;
   }
-  private activateTab(id: string, keepTabSwitcher: boolean = false): void {
+  private activateTab(id: string, keepTabSwitcher: boolean = false, keepBlockedPopupsSheet: boolean = false): void {
     const target = this.tabs.find((t: BrowserTab) => t.id === id); if (!target) { return; }
     if (this.isElementPickerActive && this.activeTabId !== id) { this.closeElementPicker(); }
     if (this.activeTabId.length > 0 && this.activeTabId !== id) {
@@ -1154,7 +1197,7 @@ struct Index {
     this.scrollAccum = 0;
     if (!keepTabSwitcher) { this.showTabSwitcher = false; }
     this.showFindBar = false; this.showSiteInfo = false;
-    this.showMediaSniffSheet = false; this.showBlockedPopupsSheet = false;
+    this.showMediaSniffSheet = false; if (!keepBlockedPopupsSheet) { this.showBlockedPopupsSheet = false; }
     this.applyMemory(); KernelOptimizer.syncTabActivity(this.tabs, id); this.syncState(); this.syncActiveSniffedMedia(); this.persistSession();
     if (!target.isNewTab && !target.isSleeping && target.isControllerAttached && target.themeColor.length === 0) {
       this.scheduleThemeColorSample(target, 60);
@@ -1183,10 +1226,24 @@ struct Index {
     }
     return this.tabs[this.tabs.length - 1].id;
   }
+  private toggleTabLock(id: string): void {
+    const target = this.tabs.find((t: BrowserTab) => t.id === id);
+    if (!target) { return; }
+    target.isLocked = !target.isLocked;
+    fireHaptic(HAPTIC_TICK);
+    this.syncState();
+    this.persistSession();
+    this.toast(target.isLocked ? '已锁定标签页，防止误关' : '已解锁标签页');
+  }
   private closeTab(id: string): void {
     const wasInSwitcher = this.showTabSwitcher;
     const closedIdx = this.tabs.findIndex((t: BrowserTab) => t.id === id);
     const closed = closedIdx >= 0 ? this.tabs[closedIdx] : undefined;
+    if (closed && !canCloseTab(closed)) {
+      fireHaptic(HAPTIC_TICK);
+      this.toast('该标签页已锁定，请先解锁后再关闭');
+      return;
+    }
     if (closed) {
       if (!closed.isIncognito && !closed.isNewTab && closed.url.length > 0) {
         this.pushRecentlyClosed(closed);
@@ -1223,26 +1280,49 @@ struct Index {
     }
   }
   private closeGroup(incognito: boolean): void {
-    const keep: BrowserTab[] = [];
-    for (let i = 0; i < this.tabs.length; i++) {
-      if (this.tabs[i].isIncognito === incognito) { if (!incognito) { this.pushRecentlyClosed(this.tabs[i]); } this.disposeTab(this.tabs[i]); }
-      else { keep.push(this.tabs[i]); }
+    const part = partitionTabsForGroupClear(this.tabs, incognito);
+    if (part.closedTabs.length === 0) {
+      if (part.lockedKeptCount > 0) {
+        fireHaptic(HAPTIC_TICK);
+        this.toast(`当前全部 ${part.lockedKeptCount} 个标签页均已锁定，请先解锁后再清空`);
+      }
+      return;
     }
+    const closedIds: Set<string> = new Set<string>();
+    for (let i = 0; i < part.closedTabs.length; i++) {
+      const t = part.closedTabs[i];
+      closedIds.add(t.id);
+      if (!incognito) { this.pushRecentlyClosed(t); }
+      this.disposeTab(t);
+    }
+    const keep = part.keptTabs;
     if (incognito) {
-      if (this.activePlayingMedia !== null && this.activePlayingIsIncognito) {
+      const hasRemainingIncognito = keep.some((t: BrowserTab) => t.isIncognito);
+      if (!hasRemainingIncognito) {
+        if (this.activePlayingMedia !== null && this.activePlayingIsIncognito) {
+          this.closeMediaPlayer();
+        }
+        KernelOptimizer.clearIncognitoSession();
+        AdBlocker.clearIncognitoSession();
+        SitePermissionManager.clearIncognitoSession();
+        this.syncAdBlockUiState();
+        this.syncSitePermissionUiState();
+      } else if (this.activePlayingMedia !== null && closedIds.has(this.activePlayingTabId)) {
         this.closeMediaPlayer();
       }
-      KernelOptimizer.clearIncognitoSession();
-      AdBlocker.clearIncognitoSession();
-      SitePermissionManager.clearIncognitoSession();
-      this.syncAdBlockUiState();
-      this.syncSitePermissionUiState();
     }
     this.tabs = keep;
     if (keep.length === 0) { this.createTab('', false, true); }
-    else if (!keep.some((t: BrowserTab) => t.id === this.activeTabId)) { this.activateTab(keep[keep.length - 1].id, this.showTabSwitcher); }
-    else { this.syncState(); this.persistSession(); }
-    this.toast(incognito ? '已关闭全部无痕标签页' : '已关闭全部标签页');
+    else if (!keep.some((t: BrowserTab) => t.id === this.activeTabId)) {
+      const sameGroup = keep.filter((t: BrowserTab) => t.isIncognito === incognito);
+      const nextTab = sameGroup.length > 0 ? sameGroup[sameGroup.length - 1] : keep[keep.length - 1];
+      this.activateTab(nextTab.id, this.showTabSwitcher);
+    } else { this.syncState(); this.persistSession(); }
+    if (part.lockedKeptCount > 0) {
+      this.toast(`已关闭 ${part.closedTabs.length} 个标签页，保留 ${part.lockedKeptCount} 个已锁定标签`);
+    } else {
+      this.toast(incognito ? '已关闭全部无痕标签页' : '已关闭全部标签页');
+    }
   }
   private applyMemory(): number { return KernelOptimizer.applyMemorySaver(this.tabs, this.activeTabId, this.settings.memorySaverEnabled, this.settings.maxLiveTabs); }
 
@@ -1538,6 +1618,8 @@ struct Index {
     const popupsChanged = next.adBlockBlockPopups !== this.settings.adBlockBlockPopups;
     const appLaunchChanged = next.blockAppSchemes !== this.settings.blockAppSchemes;
     this.settings = next;
+    StorageService.saveSettings(next);
+    syncAppColorMode(this.hostContext(), next.themeMode);
     UserAgentManager.setGlobalPreset(next.userAgentPreset, next.customUserAgent);
     AdBlocker.setEnabled(next.adBlockEnabled);
     AdBlocker.setPopupGuardEnabled(next.adBlockBlockPopups);
@@ -1545,7 +1627,7 @@ struct Index {
     if (appLaunchChanged) { SitePermissionManager.setGlobalDefault('app_launch', next.blockAppSchemes ? 'block' : 'allow'); }
     if (popupsChanged || appLaunchChanged) { this.syncSitePermissionUiState(); }
     MediaSniffer.setEnabled(next.mediaSnifferEnabled);
-    StorageService.saveSettings(next); this.syncGripRunning();
+    this.syncGripRunning();
     if (!next.autoHideToolbar) { this.isToolbarVisible = true; }
     if (adBlockChanged) {
       this.applyAdBlockSettings(next.adBlockEnabled);
@@ -1782,6 +1864,7 @@ struct Index {
   }
 
   private openAdBlockRulesSheet(): void {
+    this.ensureAdBlockerReady();
     this.clearActiveWebSelection();
     this.syncAdBlockUiState();
     this.showAdBlockRulesSheet = true;
@@ -2254,7 +2337,6 @@ struct Index {
   private downloadSniffedMedia(item: SniffedMediaItem): void {
     if (item.isDrmProtected) { this.toast('该资源受版权保护，无法下载'); return; }
     this.ensureSecondaryHydrated();
-    this.showMediaSniffSheet = false;
     const active = this.activeTab();
     const pageUrl = item.pageUrl.length > 0 ? item.pageUrl : (active ? active.url : '');
     const ua = UserAgentManager.resolveUserAgent(this.settings.userAgentPreset, this.settings.customUserAgent, active ? active.isDesktopMode : false);
@@ -2300,7 +2382,6 @@ struct Index {
     const pageUrl = item.pageUrl.length > 0 ? item.pageUrl : (active ? active.url : '');
     const ua = UserAgentManager.resolveUserAgent(this.settings.userAgentPreset, this.settings.customUserAgent, active ? active.isDesktopMode : false);
     const incognito = active ? active.isIncognito : false;
-    this.showMediaSniffSheet = false;
     this.activePlayingTabId = active ? active.id : '';
     this.activePlayingIsIncognito = incognito;
     this.activePlayingHeaderCandidates = MediaSniffer.buildPlaybackHeaderCandidates(item, pageUrl, ua, incognito);
@@ -2839,8 +2920,8 @@ struct Index {
       if (this.showScrollTopFab && !this.isFullScreenVideo && !this.activeIsNewTab && !this.hasBlockingOverlay()) {
         PassThroughLayer({ alignContent: this.settings.smartAdaptiveLayout && this.effectiveHand() === 'left' ? Alignment.BottomStart : Alignment.BottomEnd }) {
           Button({ type: ButtonType.Circle, stateEffect: true }) { Image($r('app.media.ic_chevron_up')).width(20).height(20).fillColor(this.palette.iconPrimary) }
-            .width(42).height(42).backgroundColor(this.palette.floatingBarBg).backgroundBlurStyle(BlurStyle.Thin).border({ width: 0.7, color: this.palette.floatingBorder })
-            .shadow({ radius: 16, color: this.palette.shadowColor, offsetX: 0, offsetY: 4 })
+            .width(42).height(42)
+            .attributeModifier(glassSurface(GlassSurface.FLOATING_PILL, this.palette))
             .margin({
               left: this.viewport.effectiveToolbarPosition === ToolbarPosition.SIDE_FLOATING && this.settings.smartAdaptiveLayout && this.effectiveHand() === 'left'
                 ? 70 : Math.max(16, this.windowSafeInsets.safeLeft + 8),
@@ -2997,7 +3078,10 @@ struct Index {
           palette: this.palette, tabs: this.tabs, recentlyClosedTabs: this.recentlyClosedTabs,
           activeTabId: this.activeTabId, showingIncognito: this.tabSwitcherIncognito, fabPositionMode: this.settings.fabPositionMode,
           effectiveHand: this.effectiveHand(), smartAdaptiveLayout: this.settings.smartAdaptiveLayout, detectionSource: this.gripSource, layout: this.layout, uiRevision: this.uiRevision,
-          onSelectTab: (id: string) => this.activateTab(id), onCloseTab: (id: string) => this.closeTab(id), onNewTab: (inc: boolean) => this.createTab('', inc, true),
+          onSelectTab: (id: string) => this.activateTab(id), onCloseTab: (id: string) => this.closeTab(id),
+          onToggleLockTab: (id: string) => this.toggleTabLock(id),
+          onLockedCloseAttempt: () => { this.toast('已锁定，点锁图标解锁后可关闭'); },
+          onNewTab: (inc: boolean) => this.createTab('', inc, true),
           onCloseAllInGroup: (inc: boolean) => this.closeGroup(inc), onSwitchGroup: (inc: boolean) => { this.tabSwitcherIncognito = inc; },
           onChangeFabMode: (m: FabPositionMode) => {
             this.patchSettings((d: BrowserSettings) => { d.fabPositionMode = m; });
@@ -3229,7 +3313,10 @@ struct Index {
             Text(this.undoBannerText).fontSize(13).fontColor(this.palette.textPrimary).maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis }).layoutWeight(1)
             Button(this.undoActionLabel).height(32).fontSize(13).fontWeight(FontWeight.Medium).fontColor(this.palette.accent).backgroundColor(this.palette.accentSoftBg).borderRadius(16).padding({ left: 14, right: 14 }).onClick(() => this.triggerUndo())
           }.width('92%').constraintSize({ maxWidth: Math.min(this.layout.sheetMaxWidth, 440) }).height(48).padding({ left: 16, right: 10 })
-            .borderRadius(24).backgroundColor(this.palette.surfaceElevated).border({ width: 0.6, color: this.palette.divider }).shadow({ radius: 24, color: this.palette.shadowColor, offsetX: 0, offsetY: 6 })
+            .borderRadius(24)
+            .attributeModifier(glassSurface(GlassSurface.FLOATING_PILL, this.palette, {
+              shadowRadius: 24
+            }))
             .margin({
               left: this.windowSafeInsets.safeLeft,
               right: this.windowSafeInsets.safeRight,
@@ -3265,8 +3352,9 @@ struct Index {
       }
       if (this.showTabQuickActions) {
         TabQuickActionSheet({
-          palette: this.palette, layout: this.layout,
+          palette: this.palette, layout: this.layout, isCurrentTabLocked: this.activeIsLocked,
           onNewTab: () => this.createTab('', false, true), onNewIncognitoTab: () => this.createTab('', true, true),
+          onToggleLockCurrentTab: () => { if (this.activeTabId.length > 0) { this.toggleTabLock(this.activeTabId); } },
           onCloseCurrentTab: () => { if (this.activeTabId.length > 0) { this.closeTab(this.activeTabId); } }, onDismiss: () => { this.showTabQuickActions = false; }
         })
       }

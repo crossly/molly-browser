@@ -1,9 +1,10 @@
 import { image } from '@kit.ImageKit';
 import { createDefaultWindowSafeInsets, WindowSafeInsets } from '../model/LayoutMetrics';
 import {
-  BrowserPalette, bottomSheetTransition, centerDialogTransition, fastMotion, MOTION_MICRO,
-  RADIUS_DIALOG, RADIUS_ICON_BOX, RADIUS_INPUT, RADIUS_SHEET_TOP, resolveHostBadgeColor, scrimTransition
+  BrowserPalette, centerDialogTransition, fastMotion, MOTION_MICRO,
+  RADIUS_DIALOG, RADIUS_ICON_BOX, RADIUS_INPUT, resolveHostBadgeColor, scrimTransition
 } from '../theme/BrowserTheme';
+import { applyNativeSheetMaterial, GlassSurface, glassSurface } from '../theme/GlassMaterial';
 import { UrlHelper } from '../engine/UrlHelper';
 import { FaviconService } from '../services/FaviconService';
 import { TabPreviewCache } from '../services/TabPreviewCache';
@@ -290,8 +291,9 @@ export struct ModalDialogShell {
         .expandSafeArea([SafeAreaType.SYSTEM], [SafeAreaEdge.TOP, SafeAreaEdge.BOTTOM])
         .transition(scrimTransition()).onClick(() => { if (this.dismissible) { this.onDismiss(); } })
       Column() { this.content() }.width('86%').constraintSize({ maxWidth: Math.min(this.maxWidth, 380) }).padding(20)
-        .borderRadius(RADIUS_DIALOG).backgroundColor(this.palette.surfaceElevated).border({ width: 0.6, color: this.palette.divider })
-        .shadow({ radius: 28, color: this.palette.shadowColor, offsetX: 0, offsetY: 8 }).transition(centerDialogTransition()).onClick(() => {})
+        .borderRadius(RADIUS_DIALOG)
+        .attributeModifier(glassSurface(GlassSurface.MODAL_SHEET, this.palette))
+        .transition(centerDialogTransition()).onClick(() => {})
     }.width('100%').height('100%').expandSafeArea([SafeAreaType.SYSTEM], [SafeAreaEdge.TOP, SafeAreaEdge.BOTTOM])
   }
 }
@@ -383,45 +385,107 @@ export struct TwoFieldDialog {
 @Component
 export struct BottomSheetShell {
   @StorageProp('windowSafeInsets') windowSafeInsets: WindowSafeInsets = createDefaultWindowSafeInsets();
+  @StorageProp('windowWidthVp') windowWidthVp: number = 0;
+  @StorageProp('reducedMotion') reducedMotion: boolean = false;
   @Prop palette: BrowserPalette; @Prop maxWidth: number = 480;
   @Prop title: string = ''; @Prop subtitle: string = ''; @Prop showCloseButton: boolean = false;
+  @Prop @Watch('onCloseSeqChange') closeSeq: number = 0;
   onDismiss: () => void = () => {}; @BuilderParam content: () => void;
+  @State private sheetPresented: boolean = false;
+  private dismissNotified: boolean = false;
 
-  private sheetExpandEdges(): Array<SafeAreaEdge> {
-    return this.windowSafeInsets.isPortraitThreeButton ? [] : [SafeAreaEdge.BOTTOM];
+  aboutToAppear(): void {
+    this.dismissNotified = false;
+    this.sheetPresented = true;
   }
-  private sheetBottomPad(): number {
-    return 20;
+
+  aboutToDisappear(): void {
+    this.sheetPresented = false;
+  }
+
+  private onCloseSeqChange(): void {
+    if (this.closeSeq > 0) {
+      this.sheetPresented = false;
+    }
+  }
+
+  private notifyDismissOnce(): void {
+    if (this.dismissNotified) { return; }
+    this.dismissNotified = true;
+    this.sheetPresented = false;
+    this.onDismiss();
+  }
+
+  private hasHeader(): boolean {
+    return this.title.length > 0 || this.showCloseButton;
+  }
+
+  private resolveSheetWidth(): Dimension {
+    return this.windowWidthVp > this.maxWidth ? this.maxWidth : '100%';
+  }
+
+  private buildSheetOptions(): SheetOptions {
+    const opts: SheetOptions = {
+      detents: [SheetSize.FIT_CONTENT, SheetSize.LARGE],
+      preferType: SheetType.BOTTOM,
+      width: this.resolveSheetWidth(),
+      dragBar: true,
+      showClose: false,
+      maskColor: this.palette.scrim,
+      enableOutsideInteractive: false,
+      onWillDismiss: (action: DismissSheetAction) => {
+        // Let HarmonyOS play the full slide-down exit animation; notifyDismissOnce runs in onDisappear.
+        action.dismiss();
+      },
+      onDisappear: () => {
+        this.notifyDismissOnce();
+      }
+    };
+    if (this.hasHeader()) {
+      opts.title = () => { this.NativeSheetHeader(); };
+    }
+    return applyNativeSheetMaterial(opts, this.palette, this.reducedMotion);
+  }
+
+  @Builder
+  private NativeSheetHeader() {
+    // ArkUI OperationColumnNode applies system horizontal margin (16vp on phone) and fixes custom-builder
+    // title height at 48vp. Keep inner Row free of duplicate 16vp horizontal padding and total height <= 48vp.
+    Column() {
+      Row({ space: 10 }) {
+        Column({ space: 1 }) {
+          if (this.title.length > 0) {
+            Text(this.title).fontSize(15.5).lineHeight(20).fontWeight(FontWeight.Bold).fontColor(this.palette.textPrimary)
+              .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
+          }
+          if (this.subtitle.length > 0) {
+            Text(this.subtitle).fontSize(11.5).lineHeight(15).fontColor(this.palette.textSecondary)
+              .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
+          }
+        }.alignItems(HorizontalAlign.Start).layoutWeight(1)
+        if (this.showCloseButton) {
+          CircleIconBtn({
+            icon: $r('app.media.ic_close'), iconColor: this.palette.iconPrimary, btnBg: this.palette.chipBg,
+            btnSize: 32, iconSize: 15, onTap: () => { this.sheetPresented = false; }
+          })
+        }
+      }.width('100%').height(46).alignItems(VerticalAlign.Center)
+      Divider().strokeWidth(0.5).color(this.palette.divider)
+    }
+    .width('100%')
+    .padding({ left: this.windowSafeInsets.safeLeft, right: this.windowSafeInsets.safeRight })
+  }
+
+  @Builder
+  private NativeSheetContent() {
+    Column() { this.content() }
+      .width('100%')
+      .padding({ left: this.windowSafeInsets.safeLeft, right: this.windowSafeInsets.safeRight, bottom: 24 })
   }
 
   build() {
-    Stack({ alignContent: Alignment.Bottom }) {
-      Column().width('100%').height('100%').backgroundColor(this.palette.scrim)
-        .expandSafeArea([SafeAreaType.SYSTEM], [SafeAreaEdge.TOP, SafeAreaEdge.BOTTOM]).transition(scrimTransition()).onClick(() => this.onDismiss())
-      Column() {
-        Row().width(36).height(4).borderRadius(2).backgroundColor(this.palette.divider).margin({ top: 10, bottom: 6 })
-        if (this.title.length > 0 || this.showCloseButton) {
-          Row({ space: 10 }) {
-            Column({ space: 2 }) {
-              if (this.title.length > 0) { Text(this.title).fontSize(16).fontWeight(FontWeight.Bold).fontColor(this.palette.textPrimary).maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis }) }
-              if (this.subtitle.length > 0) { Text(this.subtitle).fontSize(12).fontColor(this.palette.textSecondary).maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis }) }
-            }.alignItems(HorizontalAlign.Start).layoutWeight(1)
-            if (this.showCloseButton) {
-              CircleIconBtn({ icon: $r('app.media.ic_close'), iconColor: this.palette.iconPrimary, btnBg: this.palette.chipBg, btnSize: 36, iconSize: 16, onTap: () => this.onDismiss() })
-            }
-          }.width('100%').padding({ left: 16, right: 16, top: 4, bottom: 10 }).alignItems(VerticalAlign.Center)
-          Divider().strokeWidth(0.5).color(this.palette.divider)
-        }
-        Scroll() {
-          Column() { this.content() }.width('100%').padding({ bottom: this.sheetBottomPad() })
-        }.scrollBar(BarState.Off).width('100%').constraintSize({ maxHeight: '78%' })
-      }
-      .width('100%').constraintSize({ maxWidth: this.maxWidth })
-      .padding({ left: this.windowSafeInsets.safeLeft, right: this.windowSafeInsets.safeRight })
-      .backgroundColor(this.palette.surfaceElevated)
-      .expandSafeArea([SafeAreaType.SYSTEM], this.sheetExpandEdges())
-      .borderRadius({ topLeft: RADIUS_SHEET_TOP, topRight: RADIUS_SHEET_TOP }).border({ width: { top: 0.6, left: 0.6, right: 0.6 }, color: this.palette.divider })
-      .shadow({ radius: 28, color: this.palette.shadowColor, offsetX: 0, offsetY: -6 }).transition(bottomSheetTransition()).onClick(() => {})
-    }.width('100%').height('100%').expandSafeArea([SafeAreaType.SYSTEM], [SafeAreaEdge.TOP, SafeAreaEdge.BOTTOM])
+    Stack()
+      .width(0).height(0)
+      .bindSheet($$this.sheetPresented, this.NativeSheetContent(), this.buildSheetOptions())
   }
 }

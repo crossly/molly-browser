@@ -3,6 +3,7 @@ import { createDefaultLayoutMetrics, LayoutMetrics } from '../model/LayoutMetric
 import {
   BrowserPalette, fastMotion, inlineRevealTransition, MOTION_MICRO, popoverTransition, RADIUS_POPOVER, scrimTransition
 } from '../theme/BrowserTheme';
+import { GlassSurface, glassSurface } from '../theme/GlassMaterial';
 import { UrlHelper } from '../engine/UrlHelper';
 import { UserAgentManager } from '../engine/UserAgentManager';
 import {
@@ -133,8 +134,9 @@ export struct SiteInfoSheet {
         .expandSafeArea([SafeAreaType.SYSTEM], [SafeAreaEdge.TOP, SafeAreaEdge.BOTTOM])
         .transition(scrimTransition()).onClick(() => this.onDismiss())
 
-      Scroll() {
-        Column() {
+      Column() {
+        Scroll() {
+          Column() {
           Row({ space: 12 }) {
             Stack({ alignContent: Alignment.BottomEnd }) {
               SiteFavicon({
@@ -387,11 +389,13 @@ export struct SiteInfoSheet {
               .onClick(() => { this.confirmingClear = true; })
           }
         }.width('100%')
+        }
+        .scrollBar(BarState.Off).width('100%').constraintSize({ maxHeight: '76%' })
+        .borderRadius(RADIUS_POPOVER).clip(true)
       }
-      .scrollBar(BarState.Off).width('92%').constraintSize({ maxWidth: this.layout.sheetMaxWidth, maxHeight: '76%' })
-      .borderRadius(RADIUS_POPOVER).clip(true).backgroundColor(this.palette.surfaceElevated)
-      .border({ width: 0.6, color: this.palette.divider })
-      .shadow({ radius: 28, color: this.palette.shadowColor, offsetX: 0, offsetY: 8 })
+      .width('92%').constraintSize({ maxWidth: this.layout.sheetMaxWidth })
+      .borderRadius(RADIUS_POPOVER)
+      .attributeModifier(glassSurface(GlassSurface.MENU_POPOVER, this.palette))
       .margin({
         top: this.topMargin,
         bottom: this.bottomMargin,

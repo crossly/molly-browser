@@ -1,4 +1,5 @@
 import { BrowserPalette, fastMotion, MOTION_MICRO } from '../theme/BrowserTheme';
+import { GlassSurface, glassSurface } from '../theme/GlassMaterial';
 
 @Component
 export struct PullToRefreshIndicator {
@@ -30,9 +31,13 @@ export struct PullToRefreshIndicator {
           .rotate({ angle: this.getIconAngle() })
           .animation(this.isRefreshing ? { duration: 720, curve: Curve.Linear, iterations: -1 } : { duration: 0 })
       }
-      .width(44).height(44).borderRadius(22).backgroundColor(this.palette.surfaceElevated)
-      .border({ width: this.isReached() ? 1.5 : 0.6, color: this.isReached() ? this.palette.accent : this.palette.divider })
-      .shadow({ radius: 18, color: this.palette.shadowColor, offsetX: 0, offsetY: 4 })
+      .width(44).height(44).borderRadius(22)
+      .attributeModifier(glassSurface(GlassSurface.FLOATING_PILL, this.palette, {
+        tintColor: this.isReached()
+          ? (this.palette.isIncognito ? '#42C58AF9' : (this.palette.isDark ? '#428AB4F8' : '#331A73E8'))
+          : undefined,
+        shadowRadius: 18
+      }))
       .scale({ x: this.getPuckScale(), y: this.getPuckScale() })
       .animation(fastMotion(MOTION_MICRO))
 
@@ -41,8 +46,9 @@ export struct PullToRefreshIndicator {
           .fontSize(11).fontWeight(FontWeight.Medium)
           .fontColor(this.isReached() || this.isRefreshing ? this.palette.accent : this.palette.textSecondary)
           .padding({ left: 10, right: 10, top: 4, bottom: 4 }).borderRadius(12)
-          .backgroundColor(this.palette.surfaceElevated).border({ width: 0.5, color: this.palette.divider })
-          .shadow({ radius: 10, color: this.palette.shadowColor, offsetX: 0, offsetY: 2 })
+          .attributeModifier(glassSurface(GlassSurface.FLOATING_PILL, this.palette, {
+            shadowRadius: 10
+          }))
           .transition(TransitionEffect.OPACITY.animation(fastMotion(MOTION_MICRO)))
       }
     }

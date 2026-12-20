@@ -49,10 +49,12 @@ export class UserAgentManager {
     return id === UserAgentPresetId.SAFARI_IPHONE || id === UserAgentPresetId.SAFARI_MAC;
   }
 
-  public static setGlobalPreset(presetId: UserAgentPresetId, customUa: string): void {
+  public static setGlobalPreset(presetId: UserAgentPresetId, customUa: string, applyToEngine: boolean = true): void {
     UserAgentManager.activePresetId = presetId;
     UserAgentManager.customUserAgent = customUa.trim();
-    UserAgentManager.applyGlobalChromeUserAgent();
+    if (applyToEngine) {
+      UserAgentManager.applyGlobalChromeUserAgent();
+    }
   }
 
   public static getPresetById(id: UserAgentPresetId): UserAgentPreset {

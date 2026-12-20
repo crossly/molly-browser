@@ -76,45 +76,59 @@ struct BlockedPopupItemRow {
 export struct BlockedPopupsSheet {
   @Prop palette: BrowserPalette;
   @Prop layout: LayoutMetrics = createDefaultLayoutMetrics();
-  @Prop sourceUrl: string = '';
-  @Prop isIncognito: boolean = false;
-  @Prop sitePopupDecision: SitePermissionDecision | null = null;
-  @Prop @Watch('syncList') records: BlockedPopupRecord[] = [];
+  @Prop @Watch('syncSnapshot') sourceUrl: string = '';
+  @Prop @Watch('syncSnapshot') isIncognito: boolean = false;
+  @Prop @Watch('syncSnapshot') sitePopupDecision: SitePermissionDecision | null = null;
+  @Prop @Watch('syncSnapshot') records: BlockedPopupRecord[] = [];
   @Provide('bpList') providedList: BlockedPopupRecord[] = [];
+
+  @State private displaySourceUrl: string = '';
+  @State private displayIsIncognito: boolean = false;
+  @State private displayDecision: SitePermissionDecision | null = null;
+  @State private closeSeq: number = 0;
 
   onDismiss: () => void = () => {};
   onOpenPopupOnce: (record: BlockedPopupRecord) => void = () => {};
   onSetSitePopupPolicy: (decision: SitePermissionDecision | null) => void = () => {};
   onOpenSiteSettings: () => void = () => {};
 
-  aboutToAppear(): void { this.syncList(); }
-  private syncList(): void { this.providedList = this.records.slice(); }
+  aboutToAppear(): void { this.syncSnapshot(); }
+  private syncSnapshot(): void {
+    // Freeze rendered content once exit animation starts so FIT_CONTENT height never collapses mid-dismiss.
+    if (this.closeSeq > 0) { return; }
+    this.providedList = this.records.slice();
+    this.displaySourceUrl = this.sourceUrl;
+    this.displayIsIncognito = this.isIncognito;
+    this.displayDecision = this.sitePopupDecision;
+  }
 
   private hostLabel(): string {
-    return SitePermissionManager.extractDisplayHost(this.sourceUrl) || '当前网站';
+    return SitePermissionManager.extractDisplayHost(this.displaySourceUrl) || '当前网站';
   }
 
   build() {
     BottomSheetShell({
       palette: this.palette,
       maxWidth: this.layout.sheetMaxWidth,
-      title: `已拦截弹出式窗口 (${this.records.length})`,
+      title: `已拦截弹出式窗口 (${this.providedList.length})`,
       subtitle: this.hostLabel(),
       showCloseButton: true,
+      closeSeq: this.closeSeq,
       onDismiss: () => this.onDismiss()
     }) {
       Column({ space: 0 }) {
         // Per-site popup override quick switch
-        if (SitePermissionManager.normalizeOrigin(this.sourceUrl).length > 0) {
+        if (SitePermissionManager.normalizeOrigin(this.displaySourceUrl).length > 0) {
           SwitchSettingRow({
             palette: this.palette,
             icon: $r('app.media.ic_shield'),
-            title: this.isIncognito ? '本次无痕允许此站弹窗' : '始终允许此站弹出式窗口',
-            sub: this.sitePopupDecision === 'allow'
+            title: this.displayIsIncognito ? '本次无痕允许此站弹窗' : '始终允许此站弹出式窗口',
+            sub: this.displayDecision === 'allow'
               ? '已放行此站常规弹窗与重定向（仍受广告规则保护）'
               : '若此站为登录授权或网银页面，可在此为本站放行',
-            isOn: this.sitePopupDecision === 'allow',
+            isOn: this.displayDecision === 'allow',
             onToggle: (isOn: boolean) => {
+              if (this.closeSeq > 0) { return; }
               fireHaptic(HAPTIC_TICK);
               this.onSetSitePopupPolicy(isOn ? 'allow' : null);
             }
@@ -122,7 +136,7 @@ export struct BlockedPopupsSheet {
           Divider().strokeWidth(0.5).color(this.palette.divider)
         }
 
-        if (this.records.length === 0) {
+        if (this.providedList.length === 0) {
           EmptyStateView({
             palette: this.palette,
             icon: $r('app.media.ic_shield'),
@@ -132,7 +146,7 @@ export struct BlockedPopupsSheet {
           })
         } else {
           Column() {
-            ForEach(this.records, (rec: BlockedPopupRecord, idx: number) => {
+            ForEach(this.providedList, (rec: BlockedPopupRecord, idx: number) => {
               Column() {
                 if (idx > 0) {
                   Divider().strokeWidth(0.5).color(this.palette.divider).margin({ left: 16, right: 16 })
@@ -140,7 +154,11 @@ export struct BlockedPopupsSheet {
                 BlockedPopupItemRow({
                   palette: this.palette,
                   popupId: rec.id,
-                  onOpenOnce: (r: BlockedPopupRecord) => this.onOpenPopupOnce(r)
+                  onOpenOnce: (r: BlockedPopupRecord) => {
+                    if (this.closeSeq > 0) { return; }
+                    this.closeSeq++;
+                    this.onOpenPopupOnce(r);
+                  }
                 })
               }.width('100%')
             }, (rec: BlockedPopupRecord) => rec.id)
@@ -153,7 +171,7 @@ export struct BlockedPopupsSheet {
             .fontSize(13).fontWeight(FontWeight.Medium).fontColor(this.palette.accent)
         }
         .width('100%').justifyContent(FlexAlign.Center).padding({ top: 13, bottom: 6 })
-        .onClick(() => { this.onDismiss(); this.onOpenSiteSettings(); })
+        .onClick(() => { if (this.closeSeq > 0) { return; } this.closeSeq++; this.onOpenSiteSettings(); })
       }.width('100%')
     }
   }

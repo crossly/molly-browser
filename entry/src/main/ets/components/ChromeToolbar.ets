@@ -7,6 +7,7 @@ import {
   BrowserPalette, fastMotion, fireHaptic, HAPTIC_LONG_PRESS, HAPTIC_THRESHOLD, HAPTIC_TICK,
   inlineRevealTransition, MOTION_MICRO, MOTION_SHEET, MOTION_STANDARD, MOTION_SWIPE_SNAP
 } from '../theme/BrowserTheme';
+import { GlassSurface, glassSurface } from '../theme/GlassMaterial';
 import { UrlHelper } from '../engine/UrlHelper';
 import { GestureController } from '../engine/GestureController';
 import { GripHand } from '../services/GripAwarenessService';
@@ -88,6 +89,14 @@ export struct ChromeToolbar {
   onSideDockRatioYChange: (ratioY: number) => void = () => {};
 
   private effectivePosition(): ToolbarPosition { return this.viewport.effectiveToolbarPosition; }
+  private isFloatingGlassMode(): boolean {
+    const pos = this.effectivePosition();
+    return pos === ToolbarPosition.BOTTOM || pos === ToolbarPosition.SIDE_FLOATING;
+  }
+  private pullReadyAccentTint(): string {
+    if (this.palette.isIncognito) { return '#CCC58AF9'; }
+    return this.palette.isDark ? '#CC8AB4F8' : '#CC1A73E8';
+  }
   private shouldMirror(): boolean { return this.smartAdaptiveLayout && this.effectiveHand === 'left'; }
   private sideDockCollapsedHeight(): number {
     let h = 132;
@@ -173,9 +182,10 @@ export struct ChromeToolbar {
           .fontSize(12).fontWeight(FontWeight.Medium).fontColor(this.pullSwitcherReady ? this.palette.onAccent : this.palette.textPrimary)
       }
       .padding({ left: 13, right: 14, top: 6, bottom: 6 }).borderRadius(16)
-      .backgroundColor(this.pullSwitcherReady ? this.palette.accent : this.palette.floatingBarBg).backgroundBlurStyle(BlurStyle.Thin)
-      .border({ width: 0.7, color: this.pullSwitcherReady ? this.palette.accent : this.palette.floatingBorder })
-      .shadow({ radius: 14, color: this.palette.shadowColor, offsetX: 0, offsetY: 4 })
+      .attributeModifier(glassSurface(GlassSurface.FLOATING_PILL, this.palette, {
+        tintColor: this.pullSwitcherReady ? this.pullReadyAccentTint() : undefined,
+        shadowRadius: 14
+      }))
       .opacity(Math.min(1, this.pullSwitcherProgress * 1.35))
       .scale({ x: this.pullSwitcherReady ? 1.03 : 0.96, y: this.pullSwitcherReady ? 1.03 : 0.96 })
       .translate({ y: this.toolbarPosition === ToolbarPosition.TOP ? 44 : -44 })
@@ -284,7 +294,9 @@ export struct ChromeToolbar {
           Image(this.isLoading ? $r('app.media.ic_close') : $r('app.media.ic_refresh')).width(16).height(16).fillColor(this.palette.iconPrimary)
         }.width(30).height(30).margin({ right: 3 }).backgroundColor(Color.Transparent).onClick(() => this.onReloadOrStop())
       } else { Blank().width(8) }
-    }.height(36).layoutWeight(1).borderRadius(18).backgroundColor(this.palette.omniboxBg).alignItems(VerticalAlign.Center)
+    }.height(36).layoutWeight(1).borderRadius(18)
+      .backgroundColor(this.isFloatingGlassMode() ? this.palette.glassOmniboxBg : this.palette.omniboxBg)
+      .alignItems(VerticalAlign.Center)
       .translate({ x: this.omniboxDragX })
       .animation(this.isDraggingGesture ? { duration: 0 } : fastMotion(MOTION_SWIPE_SNAP, this.reducedMotion))
   }
@@ -310,31 +322,32 @@ export struct ChromeToolbar {
   }
   @Builder private SideExpandedCapsule() {
     Stack({ alignContent: Alignment.TopStart }) {
-      Row({ space: 2 }) {
-        if (this.shouldMirror()) {
-          this.SideCollapseButton()
-          this.MenuButton()
-          this.TabCounterButton()
-          this.OmniboxPill()
-          this.NavButtons()
-        } else {
-          this.NavButtons()
-          this.OmniboxPill()
-          this.TabCounterButton()
-          this.MenuButton()
-          this.SideCollapseButton()
+      Stack({ alignContent: Alignment.TopStart }) {
+        Row({ space: 2 }) {
+          if (this.shouldMirror()) {
+            this.SideCollapseButton()
+            this.MenuButton()
+            this.TabCounterButton()
+            this.OmniboxPill()
+            this.NavButtons()
+          } else {
+            this.NavButtons()
+            this.OmniboxPill()
+            this.TabCounterButton()
+            this.MenuButton()
+            this.SideCollapseButton()
+          }
         }
+        .width('100%').height(this.layout.toolbarHeight + 2)
+        .padding({ left: 8, right: 8 })
+        .alignItems(VerticalAlign.Center)
+        this.ProgressBarLine()
       }
-      .width('100%').height(this.layout.toolbarHeight + 2)
-      .padding({ left: 8, right: 8 })
-      .alignItems(VerticalAlign.Center)
-      this.ProgressBarLine()
+      .width('100%').height('100%').borderRadius((this.layout.toolbarHeight + 2) / 2).clip(true)
     }
     .width(this.viewport.sideDockExpandedMaxWidth).height(this.layout.toolbarHeight + 2)
-    .borderRadius((this.layout.toolbarHeight + 2) / 2).clip(true)
-    .backgroundColor(this.palette.floatingBarBg).backgroundBlurStyle(BlurStyle.Thin)
-    .border({ width: 0.8, color: this.palette.floatingBorder })
-    .shadow({ radius: 22, color: this.palette.shadowColor, offsetX: 0, offsetY: 6 })
+    .borderRadius((this.layout.toolbarHeight + 2) / 2)
+    .attributeModifier(glassSurface(GlassSurface.FLOATING_BAR, this.palette))
     .margin({ left: this.viewport.sideDockLeftMargin, right: this.viewport.sideDockRightMargin })
     .translate({ y: this.sideDockTopY(true) })
     .hitTestBehavior(HitTestMode.Default)
@@ -432,9 +445,9 @@ export struct ChromeToolbar {
       .onClick(() => this.onMenuTap())
     }
     .width(44).padding({ top: 5, bottom: 5 }).borderRadius(22).alignItems(HorizontalAlign.Center)
-    .backgroundColor(this.palette.floatingBarBg).backgroundBlurStyle(BlurStyle.Thin)
-    .border({ width: 0.8, color: this.palette.floatingBorder })
-    .shadow({ radius: this.sideDockTucked() ? 8 : 20, color: this.palette.shadowColor, offsetX: 0, offsetY: 5 })
+    .attributeModifier(glassSurface(GlassSurface.FLOATING_BAR, this.palette, {
+      shadowRadius: this.sideDockTucked() ? 8 : 20
+    }))
     .margin({ left: this.viewport.sideDockLeftMargin, right: this.viewport.sideDockRightMargin })
     .opacity(this.sideDockTucked() ? 0.42 : 1.0)
     .scale({ x: this.sideDockTucked() ? 0.90 : 1.0, y: this.sideDockTucked() ? 0.90 : 1.0 })
@@ -545,14 +558,15 @@ export struct ChromeToolbar {
       Stack({ alignContent: Alignment.Top }) {
         Column() {
           Stack({ alignContent: Alignment.TopStart }) {
-            this.ToolbarInnerRow()
-            this.ProgressBarLine()
+            Stack({ alignContent: Alignment.TopStart }) {
+              this.ToolbarInnerRow()
+              this.ProgressBarLine()
+            }
+            .width('100%').height('100%').borderRadius((this.layout.toolbarHeight + 2) / 2).clip(true)
           }
           .width('100%').constraintSize({ maxWidth: this.layout.floatingBarMaxWidth }).height(this.layout.toolbarHeight + 2)
-          .borderRadius((this.layout.toolbarHeight + 2) / 2).clip(true)
-          .backgroundColor(this.palette.floatingBarBg).backgroundBlurStyle(BlurStyle.Thin)
-          .border({ width: 0.8, color: this.palette.floatingBorder })
-          .shadow({ radius: 22, color: this.palette.shadowColor, offsetX: 0, offsetY: 6 })
+          .borderRadius((this.layout.toolbarHeight + 2) / 2)
+          .attributeModifier(glassSurface(GlassSurface.FLOATING_BAR, this.palette))
           .scale({ x: this.pullSwitcherReady ? 1.02 : 1, y: this.pullSwitcherReady ? 1.02 : 1 })
           .hitTestBehavior(this.isVisible ? HitTestMode.Default : HitTestMode.None)
           .parallelGesture(

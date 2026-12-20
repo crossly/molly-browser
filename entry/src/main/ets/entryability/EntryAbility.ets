@@ -1,12 +1,13 @@
-import { AbilityConstant, Configuration, ConfigurationConstant, UIAbility, Want } from '@kit.AbilityKit';
-import { settings } from '@kit.BasicServicesKit';
+import { AbilityConstant, Configuration, ConfigurationConstant, systemConfiguration, UIAbility, Want } from '@kit.AbilityKit';
+import { deviceInfo, settings } from '@kit.BasicServicesKit';
 import { display, KeyboardAvoidMode, window } from '@kit.ArkUI';
 import { KernelOptimizer } from '../engine/KernelOptimizer';
 import { AdBlocker } from '../engine/AdBlocker';
 import { UserAgentManager } from '../engine/UserAgentManager';
 import { StorageService } from '../services/StorageService';
 import { ShortcutService } from '../services/ShortcutService';
-import { applySystemBarStyle, resolvePalette } from '../theme/BrowserTheme';
+import { applySystemBarStyle, resolvePalette, syncAppColorMode } from '../theme/BrowserTheme';
+import { ThemeMode } from '../model/BrowserTypes';
 import {
   buildWindowSafeInsets, createDefaultWindowSafeInsets, WindowSafeInsets, windowSafeInsetsEqual
 } from '../model/LayoutMetrics';
@@ -15,6 +16,7 @@ export default class EntryAbility extends UIAbility {
   private mainWindow: window.Window | null = null;
   private isMultiWindow: boolean = false;
   private foldListening: boolean = false;
+  private sysConfigCallback: systemConfiguration.UpdatedCallback | null = null;
   private lastInsets: WindowSafeInsets = createDefaultWindowSafeInsets();
 
   private onFoldStatusChange = (status: display.FoldStatus): void => {
@@ -39,14 +41,50 @@ export default class EntryAbility extends UIAbility {
     StorageService.initSync(this.context);
     ShortcutService.initSync(this.context);
     const saved = StorageService.loadSettings();
-    const privacyOk = StorageService.isPrivacyAccepted();
-    UserAgentManager.setGlobalPreset(saved.userAgentPreset, saved.customUserAgent);
+    UserAgentManager.setGlobalPreset(saved.userAgentPreset, saved.customUserAgent, false);
     AdBlocker.setEnabled(saved.adBlockEnabled);
     AdBlocker.loadWhitelist(StorageService.loadAdBlockWhitelist());
     AppStorage.setOrCreate<boolean>('storageReady', true);
+    this.registerSystemColorModeListener();
+    // Keep onCreate free of blocking ArkWeb engine init so pages/Index paints its first frame immediately
+    // and dismisses the system start window without stall. Index warms up KernelOptimizer right after first frame.
+  }
 
-    // Strictly skip network preconnect until user accepts Privacy Policy
-    KernelOptimizer.bootKernel(saved.renderMode, privacyOk);
+  onDestroy(): void {
+    this.unregisterSystemColorModeListener();
+  }
+
+  private registerSystemColorModeListener(): void {
+    if (this.sysConfigCallback !== null) { return; }
+    try {
+      if (deviceInfo.sdkApiVersion >= 26) {
+        if (deviceInfo.apiAvailable('26.0.0')) {
+          const cb: systemConfiguration.UpdatedCallback = {
+            onColorModeUpdated: (colorMode: ConfigurationConstant.ColorMode) => {
+              if (colorMode === ConfigurationConstant.ColorMode.COLOR_MODE_DARK ||
+                colorMode === ConfigurationConstant.ColorMode.COLOR_MODE_LIGHT) {
+                AppStorage.setOrCreate<boolean>('systemDarkMode', colorMode === ConfigurationConstant.ColorMode.COLOR_MODE_DARK);
+              }
+            }
+          };
+          this.context.getApplicationContext().onSystemConfigurationUpdated(cb);
+          this.sysConfigCallback = cb;
+        }
+      }
+    } catch (_e) {}
+  }
+
+  private unregisterSystemColorModeListener(): void {
+    if (this.sysConfigCallback === null) { return; }
+    const cb = this.sysConfigCallback;
+    this.sysConfigCallback = null;
+    try {
+      if (deviceInfo.sdkApiVersion >= 26) {
+        if (deviceInfo.apiAvailable('26.0.0')) {
+          this.context.getApplicationContext().offSystemConfigurationUpdated(cb);
+        }
+      }
+    } catch (_e) {}
   }
 
   onNewWant(want: Want, _launchParam: AbilityConstant.LaunchParam): void {
@@ -56,7 +94,12 @@ export default class EntryAbility extends UIAbility {
   }
 
   onConfigurationUpdate(cfg: Configuration): void {
-    AppStorage.setOrCreate<boolean>('systemDarkMode', cfg.colorMode === ConfigurationConstant.ColorMode.COLOR_MODE_DARK);
+    const savedTheme = StorageService.loadSettings().themeMode;
+    if (savedTheme === ThemeMode.SYSTEM &&
+      cfg.colorMode !== undefined &&
+      cfg.colorMode !== ConfigurationConstant.ColorMode.COLOR_MODE_NOT_SET) {
+      AppStorage.setOrCreate<boolean>('systemDarkMode', cfg.colorMode === ConfigurationConstant.ColorMode.COLOR_MODE_DARK);
+    }
     this.syncReducedMotion();
     if (this.mainWindow) { this.updateWindowMetrics(this.mainWindow); }
   }
@@ -115,6 +158,7 @@ export default class EntryAbility extends UIAbility {
     this.mainWindow = win;
     const systemDark = this.context.config.colorMode === ConfigurationConstant.ColorMode.COLOR_MODE_DARK;
     const savedTheme = StorageService.loadSettings().themeMode;
+    syncAppColorMode(this.context, savedTheme);
     const initialPalette = resolvePalette(savedTheme, systemDark, false);
     try {
       // Keep native safe-area layout (ignoreSafeArea=0) so ArkUI natively handles

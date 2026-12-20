@@ -11,6 +11,10 @@ export class KernelOptimizer {
 
   private static runSafe(fn: () => void): void { try { fn(); } catch (_e) {} }
 
+  public static isInitialized(): boolean {
+    return KernelOptimizer.initialized;
+  }
+
   public static bootKernel(renderMode: RenderModeSetting = RenderModeSetting.BALANCED_SINGLE, allowNetworkPreconnect: boolean = false): void {
     if (KernelOptimizer.initialized) { return; }
     KernelOptimizer.runSafe(() => {
@@ -49,6 +53,7 @@ export class KernelOptimizer {
   }
 
   public static preconnectUrl(url: string): void {
+    if (!KernelOptimizer.initialized) { return; }
     if (!url || (!url.startsWith('https://') && !url.startsWith('http://'))) { return; }
     const origin = KernelOptimizer.extractOrigin(url); if (origin.length === 0) { return; }
     const now = Date.now(); const last = KernelOptimizer.preconnectedOrigins.get(origin);
@@ -93,8 +98,14 @@ export class KernelOptimizer {
     if (tab.isSleeping) { tab.isSleeping = false; tab.isControllerAttached = false; tab.isWebActive = null; tab.controller = new webview.WebviewController(); }
     tab.lastActiveTime = Date.now();
   }
-  public static onAppBackground(): void { KernelOptimizer.runSafe(() => { webview.WebviewController.pauseAllTimers(); }); }
-  public static onAppForeground(): void { KernelOptimizer.runSafe(() => { webview.WebviewController.resumeAllTimers(); }); }
+  public static onAppBackground(): void {
+    if (!KernelOptimizer.initialized) { return; }
+    KernelOptimizer.runSafe(() => { webview.WebviewController.pauseAllTimers(); });
+  }
+  public static onAppForeground(): void {
+    if (!KernelOptimizer.initialized) { return; }
+    KernelOptimizer.runSafe(() => { webview.WebviewController.resumeAllTimers(); });
+  }
   public static clearBrowsingCache(tabs: BrowserTab[], clearCookies: boolean): void {
     for (let i = 0; i < tabs.length; i++) {
       if (tabs[i].isControllerAttached && !tabs[i].isSleeping) { KernelOptimizer.runSafe(() => { tabs[i].controller.removeCache(true); }); }

@@ -197,6 +197,8 @@ export struct MediaSniffSheet {
     return `全部 (${this.items.length})`;
   }
 
+  @State private closeSeq: number = 0;
+
   build() {
     BottomSheetShell({
       palette: this.palette,
@@ -204,6 +206,7 @@ export struct MediaSniffSheet {
       title: '网页媒体嗅探',
       subtitle: this.subtitleText(),
       showCloseButton: true,
+      closeSeq: this.closeSeq,
       onDismiss: () => this.onDismiss()
     }) {
       Column({ space: 10 }) {
@@ -250,8 +253,20 @@ export struct MediaSniffSheet {
               SniffedMediaCard({
                 palette: this.palette,
                 itemKey: item.normalizedKey,
-                onPlay: (m: SniffedMediaItem) => this.onPlay(m),
-                onDownload: (m: SniffedMediaItem) => this.onDownload(m),
+                onPlay: (m: SniffedMediaItem) => {
+                  if (!m.isDrmProtected) {
+                    if (this.closeSeq > 0) { return; }
+                    this.closeSeq++;
+                  }
+                  this.onPlay(m);
+                },
+                onDownload: (m: SniffedMediaItem) => {
+                  if (!m.isDrmProtected) {
+                    if (this.closeSeq > 0) { return; }
+                    this.closeSeq++;
+                  }
+                  this.onDownload(m);
+                },
                 onCopyUrl: (u: string) => this.onCopyUrl(u)
               })
             }, (item: SniffedMediaItem) => item.normalizedKey)

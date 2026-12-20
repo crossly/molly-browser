@@ -178,13 +178,15 @@ export struct AddShortcutSheet {
     this.breadcrumbs = crumbs;
   }
 
+  @State private closeSeq: number = 0;
+
   private submitManual(): void {
     const u = this.urlDraft.trim();
-    if (u.length === 0) { return; }
+    if (u.length === 0 || this.closeSeq > 0) { return; }
     const t = this.titleDraft.trim();
     fireHaptic(HAPTIC_TICK);
+    this.closeSeq++;
     this.onAddShortcut(t.length > 0 ? t : u, u);
-    this.onDismiss();
   }
 
   build() {
@@ -194,6 +196,7 @@ export struct AddShortcutSheet {
       title: '添加主页快捷方式',
       subtitle: this.mode === 'bookmarks' ? `点选收藏即可添加或取消 · 当前 ${this.shortcuts.length}/24` : '自定义名称与网址添加到主页',
       showCloseButton: true,
+      closeSeq: this.closeSeq,
       onDismiss: () => this.onDismiss()
     }) {
       Column() {

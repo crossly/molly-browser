@@ -99,6 +99,7 @@ export interface PersistedTabSnapshot {
   url: string;
   title: string;
   isDesktopMode: boolean;
+  isLocked?: boolean;
 }
 
 export interface PersistedSession {
@@ -205,6 +206,7 @@ export class BrowserTab {
   loadError: string = '';
   isReaderMode: boolean = false;
   isMuted: boolean = false;
+  isLocked: boolean = false;
   blockedCount: number = 0;
   blockedPopupCount: number = 0;
   themeColor: string = '';
@@ -225,4 +227,42 @@ export class BrowserTab {
 
 export function getSearchEngineOption(id: SearchEngineId): SearchEngineOption {
   return SEARCH_ENGINES.find((e: SearchEngineOption) => e.id === id) ?? SEARCH_ENGINES[0];
+}
+
+export interface GroupClearPartition {
+  keptTabs: BrowserTab[];
+  closedTabs: BrowserTab[];
+  lockedKeptCount: number;
+}
+
+export function canCloseTab(tab: BrowserTab | undefined | null): boolean {
+  return tab !== undefined && tab !== null && !tab.isLocked;
+}
+
+export function countLockedTabsInGroup(tabs: BrowserTab[], incognito: boolean): number {
+  let count = 0;
+  for (let i = 0; i < tabs.length; i++) {
+    if (tabs[i].isIncognito === incognito && tabs[i].isLocked) { count++; }
+  }
+  return count;
+}
+
+export function partitionTabsForGroupClear(tabs: BrowserTab[], incognito: boolean): GroupClearPartition {
+  const keptTabs: BrowserTab[] = [];
+  const closedTabs: BrowserTab[] = [];
+  let lockedKeptCount = 0;
+  for (let i = 0; i < tabs.length; i++) {
+    const t = tabs[i];
+    if (t.isIncognito === incognito) {
+      if (t.isLocked) {
+        keptTabs.push(t);
+        lockedKeptCount++;
+      } else {
+        closedTabs.push(t);
+      }
+    } else {
+      keptTabs.push(t);
+    }
+  }
+  return { keptTabs, closedTabs, lockedKeptCount };
 }

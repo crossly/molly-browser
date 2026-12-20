@@ -157,7 +157,7 @@
 ## 本地构建
 
 ### 方式一：DevEco Studio
-1. 使用 **DevEco Studio**（兼容 API 12+，推荐 Target API 20 / HarmonyOS 6.0+）打开项目根目录。
+1. 使用 **DevEco Studio**（Target SDK 26.0.1 / HarmonyOS 7.0，向下兼容 API 12+）打开项目根目录。
 2. 在 `File → Project Structure → Signing Configs` 中配置您的自动签名（请勿将 `.sign/` 等签名文件提交到仓库）。
 3. 连接真机或启动模拟器，直接点击运行。
 

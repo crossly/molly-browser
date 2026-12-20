@@ -1,7 +1,7 @@
 import { describe, beforeEach, afterEach, it, expect } from '@ohos/hypium';
 import {
-  BookmarkItem, BrowserTab, RenderModeSetting, SearchEngineId, SIDE_DOCK_RATIO_MAX, SIDE_DOCK_RATIO_MIN,
-  ThemeMode, ToolbarPosition, UserAgentPresetId
+  BookmarkItem, BrowserTab, canCloseTab, countLockedTabsInGroup, partitionTabsForGroupClear, RenderModeSetting,
+  SearchEngineId, SIDE_DOCK_RATIO_MAX, SIDE_DOCK_RATIO_MIN, ThemeMode, ToolbarPosition, UserAgentPresetId
 } from '../main/ets/model/BrowserTypes';
 import { resolvePalette } from '../main/ets/theme/BrowserTheme';
 import { GestureController } from '../main/ets/engine/GestureController';
@@ -1272,6 +1272,45 @@ export default function mollyCoreTest(): void {
       expect(script.includes('elementsFromPoint')).assertTrue();
       expect(script.includes('effectiveOpacity')).assertTrue();
       expect(script.includes('__mollyThemeProbeEl')).assertFalse();
+    });
+  });
+
+  describe('TabLockPolicyTest', () => {
+    it('preventsClosingLockedTabsAndPreservesThemOnGroupClear', 0, () => {
+      const t1 = new BrowserTab('t1', 'https://a.example', false, false);
+      const t2 = new BrowserTab('t2', 'https://b.example', false, false);
+      const t3 = new BrowserTab('t3', 'https://c.example', true, false);
+      const t4 = new BrowserTab('t4', 'https://d.example', true, false);
+      t1.isLocked = true;
+      t3.isLocked = true;
+
+      expect(canCloseTab(t1)).assertFalse();
+      expect(canCloseTab(t2)).assertTrue();
+      expect(canCloseTab(undefined)).assertFalse();
+
+      const all = [t1, t2, t3, t4];
+      expect(countLockedTabsInGroup(all, false)).assertEqual(1);
+      expect(countLockedTabsInGroup(all, true)).assertEqual(1);
+
+      const clearNormal = partitionTabsForGroupClear(all, false);
+      expect(clearNormal.closedTabs.length).assertEqual(1);
+      expect(clearNormal.closedTabs[0].id).assertEqual('t2');
+      expect(clearNormal.lockedKeptCount).assertEqual(1);
+      expect(clearNormal.keptTabs.length).assertEqual(3);
+      expect(clearNormal.keptTabs.some((t: BrowserTab) => t.id === 't1')).assertTrue();
+
+      const clearIncog = partitionTabsForGroupClear(all, true);
+      expect(clearIncog.closedTabs.length).assertEqual(1);
+      expect(clearIncog.closedTabs[0].id).assertEqual('t4');
+      expect(clearIncog.lockedKeptCount).assertEqual(1);
+      expect(clearIncog.keptTabs.some((t: BrowserTab) => t.id === 't3')).assertTrue();
+
+      // Unlocking allows closing again
+      t1.isLocked = false;
+      expect(canCloseTab(t1)).assertTrue();
+      const clearAllNormal = partitionTabsForGroupClear([t1, t2], false);
+      expect(clearAllNormal.closedTabs.length).assertEqual(2);
+      expect(clearAllNormal.lockedKeptCount).assertEqual(0);
     });
   });
 }

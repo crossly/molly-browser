@@ -50,7 +50,7 @@
 | `assets/icon.svg` | `64 × 64` | SVG | 矢量精简 | `< 1 KB` | 配套东方竹青莫比乌斯轻量矢量标识 |
 | `AppScope/resources/base/media/background.webp` | `512 × 512` | RGB | `cwebp -q 96 -m 6` | `~4.9 KB` | 二次多项式曲面拟合重构的无影纯净竹青渐变底图 |
 | `AppScope/resources/base/media/foreground.webp` | `512 × 512` | RGBA | `cwebp -q 96 -m 6 -alpha_q 100` | `~33 KB` | 圆形外扩羽化无损前景（含主体与完整自然投影） |
-| `entry/src/main/resources/base/media/startIcon.webp` | `256 × 256` | RGB | `cwebp -q 94 -m 6` | `~7.6 KB` | 2K 母图 Lanczos 直出启动页图标 |
+| `entry/src/main/resources/base/media/startIcon.webp` | `16 × 16` | RGBA | 无损透明 WebP | `~34 B` | 零 Logo 极速直入启动页兼容占位（配合 `$profile:start_window` 彻底消除冷启动闪屏） |
 | `entry/src/main/resources/base/media/ic_molly_logo.webp` | `192 × 192` | RGB | `cwebp -q 94 -m 6` | `~5.4 KB` | 2K 母图 Lanczos 直出应用内主页/设置页 Logo |
 
 ### 2. 渐变底「拟合背景 + 外扩羽化」无损分层工艺

@@ -1,6 +1,7 @@
 import { ToolbarPosition } from '../model/BrowserTypes';
 import { createDefaultLayoutMetrics, LayoutMetrics } from '../model/LayoutMetrics';
 import { BrowserPalette, fastMotion, MOTION_MICRO, popoverTransition, RADIUS_POPOVER, scrimTransition } from '../theme/BrowserTheme';
+import { GlassSurface, glassSurface } from '../theme/GlassMaterial';
 import { CircleIconBtn } from './OverlayPrimitives';
 
 @Component
@@ -119,8 +120,9 @@ export struct OverflowMenu {
         .expandSafeArea([SafeAreaType.SYSTEM], [SafeAreaEdge.TOP, SafeAreaEdge.BOTTOM])
         .transition(scrimTransition()).onClick(() => this.onDismiss())
 
-      Scroll() {
-        Column() {
+      Column() {
+        Scroll() {
+          Column() {
           Row() {
             OverflowQuickStripButton({
               palette: this.palette,
@@ -153,7 +155,7 @@ export struct OverflowMenu {
               onTap: () => { this.onDismiss(); this.onReload(); }
             })
           }.width('100%').justifyContent(FlexAlign.SpaceAround)
-            .padding({ left: 8, right: 8, top: 8, bottom: 8 }).backgroundColor(this.palette.cardBg)
+            .padding({ left: 8, right: 8, top: 8, bottom: 8 }).backgroundColor(this.palette.glassOmniboxBg)
             .animation(fastMotion(MOTION_MICRO))
 
           Divider().strokeWidth(0.5).color(this.palette.divider)
@@ -264,11 +266,13 @@ export struct OverflowMenu {
             onTap: () => { this.onDismiss(); this.onOpenSettings(); }
           })
         }.width('100%')
+        }
+        .width('100%').constraintSize({ maxHeight: this.layout.isCompactHeight ? '84%' : '78%' }).scrollBar(BarState.Off)
+        .borderRadius(RADIUS_POPOVER).clip(true)
       }
-      .width(this.layout.overflowMenuWidth).constraintSize({ maxHeight: this.layout.isCompactHeight ? '84%' : '78%' }).scrollBar(BarState.Off)
-      .borderRadius(RADIUS_POPOVER).clip(true).backgroundColor(this.palette.surfaceElevated)
-      .border({ width: 0.6, color: this.palette.divider })
-      .shadow({ radius: 28, color: this.palette.shadowColor, offsetX: 0, offsetY: 8 })
+      .width(this.layout.overflowMenuWidth)
+      .borderRadius(RADIUS_POPOVER)
+      .attributeModifier(glassSurface(GlassSurface.MENU_POPOVER, this.palette))
       .margin({
         top: this.topMargin,
         bottom: this.bottomMargin,

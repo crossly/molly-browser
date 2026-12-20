@@ -53,6 +53,14 @@ export struct WebContextMenuSheet {
 
   private primaryUrl(): string { return this.data.linkUrl.length > 0 ? this.data.linkUrl : this.data.imageUrl; }
 
+  @State private closeSeq: number = 0;
+
+  private runAndDismiss(action: () => void): void {
+    if (this.closeSeq > 0) { return; }
+    this.closeSeq++;
+    action();
+  }
+
   private headerTitle(): string {
     if (this.data.linkText.trim().length > 0) { return this.data.linkText.trim(); }
     if (this.data.linkUrl.length > 0) { return UrlHelper.formatDisplayHost(this.data.linkUrl) || '链接操作'; }
@@ -62,40 +70,40 @@ export struct WebContextMenuSheet {
   build() {
     BottomSheetShell({
       palette: this.palette, maxWidth: this.layout.sheetMaxWidth,
-      title: this.headerTitle(), subtitle: this.primaryUrl(), onDismiss: () => this.onDismiss()
+      title: this.headerTitle(), subtitle: this.primaryUrl(), closeSeq: this.closeSeq, onDismiss: () => this.onDismiss()
     }) {
       Column() {
         if (this.data.linkUrl.length > 0) {
           ContextActionRow({
             palette: this.palette, icon: $r('app.media.ic_add'), label: '在新标签页中打开', accent: true,
-            onTap: () => { const u = this.data.linkUrl; this.onDismiss(); this.onOpenForeground(u); }
+            onTap: () => { const u = this.data.linkUrl; this.runAndDismiss(() => this.onOpenForeground(u)); }
           })
           ContextActionRow({
             palette: this.palette, icon: $r('app.media.ic_dock_bottom'), label: '在后台标签页中打开',
-            onTap: () => { const u = this.data.linkUrl; this.onDismiss(); this.onOpenBackground(u); }
+            onTap: () => { const u = this.data.linkUrl; this.runAndDismiss(() => this.onOpenBackground(u)); }
           })
           ContextActionRow({
             palette: this.palette, icon: $r('app.media.ic_incognito'), label: '在无痕标签页中打开',
-            onTap: () => { const u = this.data.linkUrl; this.onDismiss(); this.onOpenIncognito(u); }
+            onTap: () => { const u = this.data.linkUrl; this.runAndDismiss(() => this.onOpenIncognito(u)); }
           })
           ContextActionRow({
             palette: this.palette, icon: $r('app.media.ic_copy'), label: '复制链接地址',
-            onTap: () => { const u = this.data.linkUrl; this.onDismiss(); this.onCopyUrl(u); }
+            onTap: () => { const u = this.data.linkUrl; this.runAndDismiss(() => this.onCopyUrl(u)); }
           })
         }
         if (this.data.imageUrl.length > 0) {
           if (this.data.linkUrl.length > 0) { Divider().strokeWidth(0.5).color(this.palette.divider).margin({ left: 16, right: 16 }) }
           ContextActionRow({
             palette: this.palette, icon: $r('app.media.ic_globe'), label: '在新标签页中查看图片', accent: this.data.linkUrl.length === 0,
-            onTap: () => { const u = this.data.imageUrl; this.onDismiss(); this.onOpenForeground(u); }
+            onTap: () => { const u = this.data.imageUrl; this.runAndDismiss(() => this.onOpenForeground(u)); }
           })
           ContextActionRow({
             palette: this.palette, icon: $r('app.media.ic_download'), label: '下载此图片',
-            onTap: () => { const u = this.data.imageUrl; this.onDismiss(); this.onDownloadImage(u); }
+            onTap: () => { const u = this.data.imageUrl; this.runAndDismiss(() => this.onDownloadImage(u)); }
           })
           ContextActionRow({
             palette: this.palette, icon: $r('app.media.ic_copy'), label: '复制图片链接',
-            onTap: () => { const u = this.data.imageUrl; this.onDismiss(); this.onCopyUrl(u); }
+            onTap: () => { const u = this.data.imageUrl; this.runAndDismiss(() => this.onCopyUrl(u)); }
           })
         }
       }.width('100%')
@@ -180,13 +188,15 @@ export struct TabHistorySheet {
   @Prop isIncognito: boolean = false;
   @Prop layout: LayoutMetrics = createDefaultLayoutMetrics();
 
+  @State private closeSeq: number = 0;
+
   onSelectStep: (step: number) => void = () => {};
   onDismiss: () => void = () => {};
 
   build() {
     BottomSheetShell({
       palette: this.palette, maxWidth: this.layout.sheetMaxWidth,
-      title: this.title, subtitle: `${this.entries.length} 条记录`, onDismiss: () => this.onDismiss()
+      title: this.title, subtitle: `${this.entries.length} 条记录`, closeSeq: this.closeSeq, onDismiss: () => this.onDismiss()
     }) {
       Column() {
         ForEach(this.entries, (entry: TabHistoryEntry, idx: number) => {
@@ -204,7 +214,7 @@ export struct TabHistorySheet {
                   .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
               }.alignItems(HorizontalAlign.Start).layoutWeight(1)
             }.width('100%').padding({ left: 16, right: 16, top: 11, bottom: 11 }).alignItems(VerticalAlign.Center)
-              .onClick(() => { this.onDismiss(); this.onSelectStep(entry.step); })
+              .onClick(() => { if (this.closeSeq > 0) { return; } this.closeSeq++; this.onSelectStep(entry.step); })
             if (idx < this.entries.length - 1) {
               Divider().strokeWidth(0.5).color(this.palette.divider).margin({ left: 58, right: 16 })
             }
@@ -219,31 +229,58 @@ export struct TabHistorySheet {
 export struct TabQuickActionSheet {
   @Prop palette: BrowserPalette;
   @Prop layout: LayoutMetrics = createDefaultLayoutMetrics();
+  @Prop @Watch('syncLockState') isCurrentTabLocked: boolean = false;
+
+  @State private displayLocked: boolean = false;
+  @State private closeSeq: number = 0;
 
   onNewTab: () => void = () => {};
   onNewIncognitoTab: () => void = () => {};
+  onToggleLockCurrentTab: () => void = () => {};
   onCloseCurrentTab: () => void = () => {};
   onDismiss: () => void = () => {};
+
+  aboutToAppear(): void { this.displayLocked = this.isCurrentTabLocked; }
+  private syncLockState(): void {
+    // Freeze lock-row visibility during slide-down dismissal to prevent FIT_CONTENT height jump.
+    if (this.closeSeq > 0) { return; }
+    this.displayLocked = this.isCurrentTabLocked;
+  }
+
+  private runAndDismiss(action: () => void): void {
+    if (this.closeSeq > 0) { return; }
+    this.closeSeq++;
+    action();
+  }
 
   build() {
     BottomSheetShell({
       palette: this.palette,
-      maxWidth: this.layout.sheetMaxWidth, onDismiss: () => this.onDismiss()
+      maxWidth: this.layout.sheetMaxWidth, closeSeq: this.closeSeq, onDismiss: () => this.onDismiss()
     }) {
       Column() {
         ContextActionRow({
           palette: this.palette, icon: $r('app.media.ic_add'), label: '新建标签页', accent: true,
-          onTap: () => { this.onDismiss(); this.onNewTab(); }
+          onTap: () => this.runAndDismiss(() => this.onNewTab())
         })
         ContextActionRow({
           palette: this.palette, icon: $r('app.media.ic_incognito'), label: '新建无痕标签页',
-          onTap: () => { this.onDismiss(); this.onNewIncognitoTab(); }
+          onTap: () => this.runAndDismiss(() => this.onNewIncognitoTab())
         })
         Divider().strokeWidth(0.5).color(this.palette.divider).margin({ left: 16, right: 16 })
         ContextActionRow({
-          palette: this.palette, icon: $r('app.media.ic_close'), label: '关闭当前标签页', danger: true,
-          onTap: () => { this.onDismiss(); this.onCloseCurrentTab(); }
+          palette: this.palette,
+          icon: this.displayLocked ? $r('app.media.ic_lock_open') : $r('app.media.ic_lock'),
+          label: this.displayLocked ? '解锁当前标签页' : '锁定当前标签页',
+          accent: this.displayLocked,
+          onTap: () => this.runAndDismiss(() => this.onToggleLockCurrentTab())
         })
+        if (!this.displayLocked) {
+          ContextActionRow({
+            palette: this.palette, icon: $r('app.media.ic_close'), label: '关闭当前标签页', danger: true,
+            onTap: () => this.runAndDismiss(() => this.onCloseCurrentTab())
+          })
+        }
       }.width('100%')
     }
   }

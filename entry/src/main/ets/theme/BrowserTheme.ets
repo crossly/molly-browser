@@ -1,10 +1,12 @@
 import { window } from '@kit.ArkUI';
+import { common, ConfigurationConstant } from '@kit.AbilityKit';
 import { vibrator } from '@kit.SensorServiceKit';
 import { ThemeMode } from '../model/BrowserTypes';
 import { UrlHelper } from '../engine/UrlHelper';
 
 export interface BrowserPalette {
-  isDark: boolean; pageBg: string; toolbarBg: string; floatingBarBg: string; floatingBorder: string;
+  isDark: boolean; isIncognito: boolean; pageBg: string; toolbarBg: string; floatingBarBg: string; floatingBorder: string;
+  glassOmniboxBg: string; glassFallbackBg: string; glassBorder: string;
   omniboxBg: string; omniboxFocusedBg: string; surfaceElevated: string; cardBg: string; cardBorder: string;
   textPrimary: string; textSecondary: string; iconPrimary: string; iconDisabled: string;
   accent: string; onAccent: string; accentSoftBg: string; brandTitle: string; progressColor: string;
@@ -39,7 +41,6 @@ export const RADIUS_SUBCARD: number = 14;
 export const RADIUS_POPOVER: number = 18;
 export const RADIUS_CARD: number = 18;
 export const RADIUS_DIALOG: number = 24;
-export const RADIUS_SHEET_TOP: number = 24;
 
 export const PREVIEW_SCRIM_START: string = '#00000000';
 export const PREVIEW_SCRIM_END: string = '#9E000000';
@@ -51,7 +52,8 @@ export const HAPTIC_THRESHOLD: number = 14;
 export const HAPTIC_LONG_PRESS: number = 16;
 
 const LIGHT: BrowserPalette = {
-  isDark: false, pageBg: '#FFFFFF', toolbarBg: '#FFFFFF', floatingBarBg: '#F7F9FC', floatingBorder: '#E1E6EE',
+  isDark: false, isIncognito: false, pageBg: '#FFFFFF', toolbarBg: '#FFFFFF', floatingBarBg: '#F7F9FC', floatingBorder: '#E1E6EE',
+  glassOmniboxBg: '#12000000', glassFallbackBg: '#C2F7F9FC', glassBorder: '#D9FFFFFF',
   omniboxBg: '#EFF3F8', omniboxFocusedBg: '#E8EEF6', surfaceElevated: '#FFFFFF', cardBg: '#F8F9FA', cardBorder: '#DADCE0',
   textPrimary: '#1F1F1F', textSecondary: '#5F6368', iconPrimary: '#3C4043', iconDisabled: '#C4C7C5',
   accent: '#1A73E8', onAccent: '#FFFFFF', accentSoftBg: '#E8F0FE', brandTitle: '#1B8AC6', progressColor: '#1A73E8',
@@ -61,7 +63,8 @@ const LIGHT: BrowserPalette = {
   chipBg: '#F1F3F4', shadowColor: '#24000000'
 };
 const DARK: BrowserPalette = {
-  isDark: true, pageBg: '#202124', toolbarBg: '#202124', floatingBarBg: '#2B2D31', floatingBorder: '#3E4147',
+  isDark: true, isIncognito: false, pageBg: '#202124', toolbarBg: '#202124', floatingBarBg: '#2B2D31', floatingBorder: '#3E4147',
+  glassOmniboxBg: '#1AFFFFFF', glassFallbackBg: '#C226282C', glassBorder: '#33FFFFFF',
   omniboxBg: '#303134', omniboxFocusedBg: '#3C4043', surfaceElevated: '#292A2D', cardBg: '#292A2D', cardBorder: '#3C4043',
   textPrimary: '#E8EAED', textSecondary: '#9AA0A6', iconPrimary: '#E8EAED', iconDisabled: '#5F6368',
   accent: '#8AB4F8', onAccent: '#132642', accentSoftBg: '#1F3A5F', brandTitle: '#8AB4F8', progressColor: '#8AB4F8',
@@ -71,7 +74,8 @@ const DARK: BrowserPalette = {
   chipBg: '#303134', shadowColor: '#66000000'
 };
 const INCOGNITO: BrowserPalette = {
-  isDark: true, pageBg: '#1F2023', toolbarBg: '#242529', floatingBarBg: '#2C2D33', floatingBorder: '#43454E',
+  isDark: true, isIncognito: true, pageBg: '#1F2023', toolbarBg: '#242529', floatingBarBg: '#2C2D33', floatingBorder: '#43454E',
+  glassOmniboxBg: '#20FFFFFF', glassFallbackBg: '#CC282433', glassBorder: '#42C58AF9',
   omniboxBg: '#35363C', omniboxFocusedBg: '#3F4148', surfaceElevated: '#2A2B30', cardBg: '#2B2C32', cardBorder: '#44464F',
   textPrimary: '#F1F3F4', textSecondary: '#A8ABB3', iconPrimary: '#E8EAED', iconDisabled: '#61646C',
   accent: '#C58AF9', onAccent: '#231336', accentSoftBg: '#3A2A4D', brandTitle: '#C58AF9', progressColor: '#C58AF9',
@@ -84,6 +88,34 @@ const INCOGNITO: BrowserPalette = {
 export function resolvePalette(mode: ThemeMode, systemDark: boolean, incognito: boolean): BrowserPalette {
   if (incognito) { return INCOGNITO; }
   return (mode === ThemeMode.DARK || (mode === ThemeMode.SYSTEM && systemDark)) ? DARK : LIGHT;
+}
+
+let lastAppliedAppColorMode: ConfigurationConstant.ColorMode | null = null;
+
+/**
+ * Keeps HarmonyOS application-level color mode aligned with Molly's theme setting
+ * so native Liquid Glass (`uiMaterial.ImmersiveMaterial`), system menus, and toasts
+ * always match the active light/dark palette.
+ */
+export function syncAppColorMode(context: common.Context | undefined, mode: ThemeMode): void {
+  if (!context) { return; }
+  const target = mode === ThemeMode.DARK
+    ? ConfigurationConstant.ColorMode.COLOR_MODE_DARK
+    : (mode === ThemeMode.LIGHT
+      ? ConfigurationConstant.ColorMode.COLOR_MODE_LIGHT
+      : ConfigurationConstant.ColorMode.COLOR_MODE_NOT_SET);
+  if (lastAppliedAppColorMode === target) { return; }
+  try {
+    context.getApplicationContext().setColorMode(target);
+    lastAppliedAppColorMode = target;
+    if (target === ConfigurationConstant.ColorMode.COLOR_MODE_NOT_SET) {
+      const resolved = (context as common.UIAbilityContext).config?.colorMode;
+      if (resolved === ConfigurationConstant.ColorMode.COLOR_MODE_DARK ||
+        resolved === ConfigurationConstant.ColorMode.COLOR_MODE_LIGHT) {
+        AppStorage.setOrCreate<boolean>('systemDarkMode', resolved === ConfigurationConstant.ColorMode.COLOR_MODE_DARK);
+      }
+    }
+  } catch (_e) {}
 }
 
 function fadeEffect(duration: number): TransitionEffect {
@@ -100,7 +132,6 @@ const T_REDUCED_FADE: TransitionEffect = fadeEffect(70);
 const T_INLINE_REVEAL: TransitionEffect = fadeEffect(MOTION_MICRO);
 const T_SCRIM: TransitionEffect = fadeEffect(MOTION_STANDARD);
 const T_FULL_PAGE: TransitionEffect = fadeEffect(MOTION_STANDARD);
-const T_BOTTOM_SHEET: TransitionEffect = fadeSlideY(44, MOTION_SHEET);
 const T_SNACKBAR: TransitionEffect = fadeSlideY(20, MOTION_STANDARD);
 const T_CENTER_DIALOG: TransitionEffect = fadeScale(0.94);
 const T_POPOVER: TransitionEffect = fadeScale(0.92);
@@ -108,7 +139,6 @@ const T_POPOVER: TransitionEffect = fadeScale(0.92);
 export function scrimTransition(reduced?: boolean): TransitionEffect { return isReducedMotion(reduced) ? T_REDUCED_FADE : T_SCRIM; }
 export function fullPageTransition(reduced?: boolean): TransitionEffect { return isReducedMotion(reduced) ? T_REDUCED_FADE : T_FULL_PAGE; }
 export function inlineRevealTransition(reduced?: boolean): TransitionEffect { return isReducedMotion(reduced) ? T_REDUCED_FADE : T_INLINE_REVEAL; }
-export function bottomSheetTransition(reduced?: boolean): TransitionEffect { return isReducedMotion(reduced) ? T_REDUCED_FADE : T_BOTTOM_SHEET; }
 export function snackbarTransition(reduced?: boolean): TransitionEffect { return isReducedMotion(reduced) ? T_REDUCED_FADE : T_SNACKBAR; }
 export function centerDialogTransition(reduced?: boolean): TransitionEffect { return isReducedMotion(reduced) ? T_REDUCED_FADE : T_CENTER_DIALOG; }
 export function popoverTransition(reduced?: boolean): TransitionEffect { return isReducedMotion(reduced) ? T_REDUCED_FADE : T_POPOVER; }
