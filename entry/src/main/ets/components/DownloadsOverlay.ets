@@ -1,6 +1,6 @@
 import {
   BrowserPalette, fastMotion, fireHaptic, formatShortDateTime, fullPageTransition, HAPTIC_TICK,
-  MOTION_MICRO, MOTION_STANDARD, RADIUS_ICON_BOX, RADIUS_SUBCARD, resolveExtBadgeColor
+  MOTION_MICRO, RADIUS_ICON_BOX, RADIUS_SUBCARD, resolveExtBadgeColor
 } from '../theme/BrowserTheme';
 import { UrlHelper } from '../engine/UrlHelper';
 import { createDefaultLayoutMetrics, createDefaultWindowSafeInsets, LayoutMetrics, WindowSafeInsets } from '../model/LayoutMetrics';
@@ -11,6 +11,7 @@ type DownloadFilterTab = 'all' | 'active' | 'completed';
 
 @Component
 struct DownloadItemCard {
+  @StorageProp('reducedMotion') reducedMotion: boolean = false;
   @ObjectLink item: DownloadRecord;
   @Consume('dlPalette') palette: BrowserPalette;
   @Consume('dlOpeningGuid') openingGuid: string;
@@ -34,8 +35,8 @@ struct DownloadItemCard {
   private statusColor(): string {
     return this.item.state === 'completed' ? this.palette.success : (this.item.state === 'failed' ? this.palette.danger : (this.item.state === 'downloading' ? this.palette.accent : this.palette.textSecondary));
   }
-  private progressWidth(): string {
-    return this.item.totalBytes <= 0 ? (this.item.state === 'downloading' ? '32%' : '0%') : `${Math.max(4, Math.min(100, this.item.percent))}%`;
+  private progressValue(): number {
+    return Math.max(4, Math.min(100, this.item.percent));
   }
 
   build() {
@@ -50,14 +51,20 @@ struct DownloadItemCard {
         if (UrlHelper.formatDisplayHost(this.item.url).length > 0) {
           Text(UrlHelper.formatDisplayHost(this.item.url)).fontSize(11).fontColor(this.palette.textSecondary).maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
         }
-        if (this.item.state === 'downloading' || this.item.state === 'paused') {
-          Row() {
-            Row().width(this.progressWidth()).height(4).borderRadius(2)
-              .backgroundColor(this.item.state === 'downloading' ? this.palette.accent : this.palette.textSecondary)
-              .animation(fastMotion(MOTION_STANDARD))
-          }.width('100%').height(4).borderRadius(2).backgroundColor(this.palette.chipBg).margin({ top: 2, bottom: 2 })
+        if ((this.item.state === 'downloading' || this.item.state === 'paused') && this.item.totalBytes > 0) {
+          Progress({ value: this.progressValue(), total: 100, type: ProgressType.Linear })
+            .width('100%').height(4)
+            .color(this.item.state === 'downloading' ? this.palette.accent : this.palette.textSecondary)
+            .backgroundColor(this.palette.chipBg)
+            .style({ strokeWidth: 4, enableSmoothEffect: !this.reducedMotion })
+            .margin({ top: 2, bottom: 2 })
         }
-        Text(this.statusSummary()).fontSize(12).fontColor(this.statusColor()).maxLines(this.item.state === 'failed' ? 2 : 1).textOverflow({ overflow: TextOverflow.Ellipsis })
+        Row({ space: 5 }) {
+          if (this.item.state === 'downloading' && this.item.totalBytes <= 0) {
+            LoadingProgress().width(14).height(14).color(this.palette.accent)
+          }
+          Text(this.statusSummary()).fontSize(12).fontColor(this.statusColor()).maxLines(this.item.state === 'failed' ? 2 : 1).textOverflow({ overflow: TextOverflow.Ellipsis }).layoutWeight(1)
+        }.width('100%').alignItems(VerticalAlign.Center)
       }.alignItems(HorizontalAlign.Start).layoutWeight(1)
 
       Row({ space: 4 }) {

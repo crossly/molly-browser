@@ -18,7 +18,6 @@ export struct PullToRefreshIndicator {
   }
 
   private getIconAngle(): number {
-    if (this.isRefreshing) { return 360; }
     const progress = this.thresholdVp <= 0 ? 0 : Math.max(0, Math.min(1.2, this.pullDistanceVp / this.thresholdVp));
     return Math.min(340, progress * 320);
   }
@@ -28,10 +27,16 @@ export struct PullToRefreshIndicator {
       Stack({ alignContent: Alignment.Center }) {
         Stack({ alignContent: Alignment.TopStart }) {
           Stack({ alignContent: Alignment.Center }) {
-            SymbolGlyph($r('sys.symbol.arrow_clockwise')).fontSize(20).fontWeight(FontWeight.Medium)
-              .fontColor([this.isReached() || this.isRefreshing ? this.palette.accent : this.palette.iconPrimary])
-              .rotate({ angle: this.getIconAngle() })
-              .animation(this.isRefreshing ? { duration: 720, curve: Curve.Linear, iterations: -1 } : { duration: 0 })
+            if (this.isRefreshing) {
+              LoadingProgress()
+                .width(24)
+                .height(24)
+                .color(this.palette.accent)
+            } else {
+              SymbolGlyph($r('sys.symbol.arrow_clockwise')).fontSize(20).fontWeight(FontWeight.Medium)
+                .fontColor([this.isReached() ? this.palette.accent : this.palette.iconPrimary])
+                .rotate({ angle: this.getIconAngle() })
+            }
           }.width('100%').height('100%')
 
           Column()

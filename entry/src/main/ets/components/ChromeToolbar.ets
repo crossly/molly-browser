@@ -369,7 +369,9 @@ export struct ChromeToolbar {
   @Builder private OmniboxPill() {
     Row({ space: 2 }) {
       Stack({ alignContent: Alignment.Center }) {
-        if (this.isIncognito) {
+        if (!this.isNewTab && this.isLoading && this.progress < 100) {
+          LoadingProgress().width(17).height(17).color(this.palette.accent)
+        } else if (this.isIncognito) {
           Image($r('app.media.ic_incognito')).width(15).height(15).fillColor(this.palette.textSecondary)
         } else {
           SymbolGlyph(this.getLeadingSymbol()).fontSize(15)
@@ -639,7 +641,7 @@ export struct ChromeToolbar {
             if (this.isLoading && this.progress < 100) {
               Progress({ value: Math.max(8, this.progress), total: 100, type: ProgressType.Ring })
                 .width(38).height(38).color(this.palette.onAccent).backgroundColor('rgba(255,255,255,0.22)')
-                .style({ strokeWidth: 2 })
+                .style({ strokeWidth: 2, enableSmoothEffect: !this.reducedMotion })
             }
             if (this.isIncognito) {
               Image($r('app.media.ic_incognito')).width(17).height(17).fillColor(this.palette.onAccent)
@@ -860,11 +862,14 @@ export struct ChromeToolbar {
     }
   }
   @Builder private ProgressBarLine() {
-    Row() {
-      Row().width(`${Math.max(6, Math.min(100, this.progress))}%`).height(2.5).backgroundColor(this.palette.progressColor)
-        .animation(fastMotion(MOTION_MICRO, this.reducedMotion))
-    }.width('100%').height(2.5).opacity(this.isLoading && this.progress < 100 ? 1 : 0)
+    Progress({ value: Math.max(6, Math.min(100, this.progress)), total: 100, type: ProgressType.Linear })
+      .width('100%').height(2.5)
+      .color(this.palette.progressColor)
+      .backgroundColor(Color.Transparent)
+      .style({ strokeWidth: 2.5, enableSmoothEffect: !this.reducedMotion })
+      .opacity(this.isLoading && this.progress < 100 ? 1 : 0)
       .animation(fastMotion(MOTION_STANDARD, this.reducedMotion))
+      .hitTestBehavior(HitTestMode.None)
   }
 
   build() {

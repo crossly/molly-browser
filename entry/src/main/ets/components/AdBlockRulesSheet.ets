@@ -79,14 +79,19 @@ struct AdBlockSubscriptionRow {
               .fontSize(11.5).fontColor(this.curSub!.lastError.length > 0 ? this.palette.danger : this.palette.textSecondary)
               .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
           }.alignItems(HorizontalAlign.Start).layoutWeight(1)
-          CircleIconBtn({
-            symbol: $r('sys.symbol.arrow_clockwise'),
-            iconColor: this.palette.accent,
-            btnBg: this.palette.accentSoftBg,
-            btnSize: 32, iconSize: 15,
-            isEnabled: !this.curUpdating,
-            onTap: () => this.onRefresh(this.subId)
-          })
+          if (this.curUpdating) {
+            Stack({ alignContent: Alignment.Center }) {
+              LoadingProgress().width(18).height(18).color(this.palette.accent)
+            }.width(32).height(32).borderRadius(16).backgroundColor(this.palette.accentSoftBg)
+          } else {
+            CircleIconBtn({
+              symbol: $r('sys.symbol.arrow_clockwise'),
+              iconColor: this.palette.accent,
+              btnBg: this.palette.accentSoftBg,
+              btnSize: 32, iconSize: 15,
+              onTap: () => this.onRefresh(this.subId)
+            })
+          }
           CircleIconBtn({
             symbol: $r('sys.symbol.trash'),
             iconColor: this.palette.textSecondary,
@@ -371,9 +376,17 @@ export struct AdBlockRulesSheet {
                   topPad: 0
                 })
               }.layoutWeight(1)
-              Button(this.subscriptions.length > 0 ? (this.hasAnyUpdating() ? '更新中...' : '全部更新') : '添加订阅', { type: ButtonType.Capsule, stateEffect: true })
-                .height(28).fontSize(12).fontWeight(FontWeight.Medium)
-                .fontColor(this.palette.accent).backgroundColor(this.palette.accentSoftBg)
+              Button({ type: ButtonType.Capsule, stateEffect: true }) {
+                Row({ space: 5 }) {
+                  if (this.subscriptions.length > 0 && this.hasAnyUpdating()) {
+                    LoadingProgress().width(14).height(14).color(this.palette.accent)
+                  }
+                  Text(this.subscriptions.length > 0 ? (this.hasAnyUpdating() ? '更新中...' : '全部更新') : '添加订阅')
+                    .fontSize(12).fontWeight(FontWeight.Medium).fontColor(this.palette.accent)
+                }.alignItems(VerticalAlign.Center)
+              }
+                .height(28)
+                .backgroundColor(this.palette.accentSoftBg)
                 .padding({ left: 11, right: 11 })
                 .enabled(this.subscriptions.length === 0 || (this.hasEnabledSubs() && !this.hasAnyUpdating()))
                 .margin({ bottom: 7 })

@@ -210,10 +210,9 @@ export struct SwitchSettingRow {
   build() {
     Row({ space: 12 }) {
       Stack({ alignContent: Alignment.Center }) {
-        Image(this.icon).width(18).height(18).fillColor(this.isOn ? this.palette.accent : this.palette.iconPrimary)
+        Image(this.icon).width(18).height(18).fillColor(this.palette.accent)
       }.width(34).height(34).borderRadius(RADIUS_ICON_BOX)
-        .backgroundColor(this.isOn ? this.palette.accentSoftBg : this.palette.chipBg)
-        .animation(fastMotion(MOTION_MICRO))
+        .backgroundColor(this.palette.accentSoftBg)
       Column({ space: 2 }) {
         Text(this.title).fontSize(15).fontWeight(FontWeight.Medium).fontColor(this.palette.textPrimary)
         if (this.sub.length > 0) {
