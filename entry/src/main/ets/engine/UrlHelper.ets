@@ -34,6 +34,31 @@ export class UrlHelper {
       UrlHelper.IP_REGEX.test(trimmed) || UrlHelper.DOMAIN_REGEX.test(trimmed);
   }
 
+  public static isHttpUrl(url: string): boolean {
+    if (!url || url.length < 7) { return false; }
+    const prefix = url.substring(0, 8).toLowerCase();
+    return prefix.startsWith('http://') || prefix.startsWith('https://');
+  }
+
+  public static stripQueryAndHash(url: string): string {
+    if (!url || url.length === 0) { return ''; }
+    let end = url.length;
+    const q = url.indexOf('?');
+    if (q >= 0 && q < end) { end = q; }
+    const h = url.indexOf('#');
+    if (h >= 0 && h < end) { end = h; }
+    return end < url.length ? url.substring(0, end) : url;
+  }
+
+  public static extractOrigin(url: string): string {
+    if (!UrlHelper.isHttpUrl(url)) { return ''; }
+    const schemeEnd = url.indexOf('://');
+    if (schemeEnd < 0) { return ''; }
+    const clean = UrlHelper.stripQueryAndHash(url);
+    const slash = clean.indexOf('/', schemeEnd + 3);
+    return slash >= 0 ? clean.substring(0, slash + 1) : `${clean}/`;
+  }
+
   public static formatDisplayHost(url: string): string {
     if (!url || url.length === 0) { return ''; }
     if (url.startsWith('file://')) { return '离线网页'; }
@@ -41,14 +66,9 @@ export class UrlHelper {
     if (cleaned.startsWith('https://')) { cleaned = cleaned.substring(8); }
     else if (cleaned.startsWith('http://')) { cleaned = cleaned.substring(7); }
     if (cleaned.startsWith('www.')) { cleaned = cleaned.substring(4); }
-    let end = cleaned.length;
+    cleaned = UrlHelper.stripQueryAndHash(cleaned);
     const slashIdx = cleaned.indexOf('/');
-    if (slashIdx >= 0 && slashIdx < end) { end = slashIdx; }
-    const queryIdx = cleaned.indexOf('?');
-    if (queryIdx >= 0 && queryIdx < end) { end = queryIdx; }
-    const hashIdx = cleaned.indexOf('#');
-    if (hashIdx >= 0 && hashIdx < end) { end = hashIdx; }
-    return end < cleaned.length ? cleaned.substring(0, end) : cleaned;
+    return slashIdx >= 0 ? cleaned.substring(0, slashIdx) : cleaned;
   }
 
   public static displayTitle(title: string, url: string, fallback: string = ''): string {

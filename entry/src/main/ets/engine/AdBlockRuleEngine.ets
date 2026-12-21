@@ -51,6 +51,16 @@ export interface AdBlockScriptConfig {
   inlineDomainExceptions: Record<string, string[]>;
 }
 
+export interface AdBlockWorkerCompileResult {
+  combinedText: string;
+  hash: string;
+  builtinRuleCount: number;
+  subscriptionRuleCount: number;
+  subscriptionNetworkCount: number;
+  subEssentialText: string;
+  subNetworkText: string;
+}
+
 interface NativeCosmeticBudget {
   count: number;
 }
@@ -382,9 +392,18 @@ export class AdBlockRuleEngine {
 
   /**
    * Parses raw EasyList/AdGuard text into an existing CompiledRuleSet.
+   * When `skipNetworkRules` is true (e.g. ArkWeb C++ AdsBlockManager is active for
+   * external subscriptions), skips populating ArkTS L2 network block structures
+   * (`blockedDomains`, `thirdPartyBlockedDomains`, `hostPathBlocks`, `pathSubstrings`)
+   * while preserving ALL `$popup` rules, `@@` exceptions, cosmetic rules, and native lines.
    * Returns statistics for the newly parsed source.
    */
-  public static parseRulesInto(rawText: string, target: CompiledRuleSet, nativeNetworkLines?: string[]): RuleParseStats {
+  public static parseRulesInto(
+    rawText: string,
+    target: CompiledRuleSet,
+    nativeNetworkLines?: string[],
+    skipNetworkRules: boolean = false
+  ): RuleParseStats {
     const stats: RuleParseStats = { networkCount: 0, cosmeticCount: 0, totalCount: 0 };
     if (!rawText || rawText.length === 0) { return stats; }
 
@@ -422,7 +441,7 @@ export class AdBlockRuleEngine {
         continue;
       }
 
-      if (AdBlockRuleEngine.parseNetworkLine(line, target, pathSeen, excPathSeen, nativeNetworkLines)) {
+      if (AdBlockRuleEngine.parseNetworkLine(line, target, pathSeen, excPathSeen, nativeNetworkLines, skipNetworkRules)) {
         stats.networkCount++;
         stats.totalCount++;
         target.networkRuleCount++;
@@ -634,7 +653,8 @@ export class AdBlockRuleEngine {
     target: CompiledRuleSet,
     pathSeen: Set<string>,
     excPathSeen: Set<string>,
-    nativeNetworkLines?: string[]
+    nativeNetworkLines?: string[],
+    skipNetworkRules: boolean = false
   ): boolean {
     const isException = line.startsWith('@@');
     let body = (isException ? line.substring(2) : line).trim();
@@ -724,7 +744,7 @@ export class AdBlockRuleEngine {
 
       // Pure $third-party / $3p rule (no domain= or resource-type restriction)
       if (thirdParty === 1) {
-        if (!isException) {
+        if (!isException && !skipNetworkRules) {
           const tpDomain = AdBlockRuleEngine.extractPureAnchorDomain(preBody);
           if (tpDomain.length > 0 && target.thirdPartyBlockedDomains.size < MAX_ARKTS_BLOCKED_DOMAINS) {
             target.thirdPartyBlockedDomains.add(tpDomain);
@@ -760,7 +780,7 @@ export class AdBlockRuleEngine {
           if (nativeNetworkLines) { nativeNetworkLines.push(`@@||${rest}^`); }
           return true;
         }
-        if (target.blockedDomains.size < MAX_ARKTS_BLOCKED_DOMAINS) {
+        if (!skipNetworkRules && target.blockedDomains.size < MAX_ARKTS_BLOCKED_DOMAINS) {
           target.blockedDomains.add(rest);
         }
         if (nativeNetworkLines) { nativeNetworkLines.push(`||${rest}^`); }
@@ -779,9 +799,11 @@ export class AdBlockRuleEngine {
           if (nativeNetworkLines) { nativeNetworkLines.push(`@@||${host}${pathPart}`); }
           return true;
         }
-        let list = target.hostPathBlocks.get(host);
-        if (!list) { list = []; target.hostPathBlocks.set(host, list); }
-        if (list.indexOf(pathPart) < 0 && list.length < 32) { list.push(pathPart); }
+        if (!skipNetworkRules) {
+          let list = target.hostPathBlocks.get(host);
+          if (!list) { list = []; target.hostPathBlocks.set(host, list); }
+          if (list.indexOf(pathPart) < 0 && list.length < 32) { list.push(pathPart); }
+        }
         if (nativeNetworkLines) { nativeNetworkLines.push(`||${host}${pathPart}`); }
         return true;
       }
@@ -801,7 +823,7 @@ export class AdBlockRuleEngine {
         if (nativeNetworkLines) { nativeNetworkLines.push(`@@${body}`); }
         return true;
       }
-      if (!pathSeen.has(body) && target.pathSubstrings.length < MAX_ARKTS_PATH_RULES) {
+      if (!skipNetworkRules && !pathSeen.has(body) && target.pathSubstrings.length < MAX_ARKTS_PATH_RULES) {
         pathSeen.add(body);
         target.pathSubstrings.push(body);
       }
@@ -1394,4 +1416,468 @@ window.addEventListener('scroll',onViewportChange,{capture:true,passive:true});
 window.addEventListener('resize',onViewportChange,{passive:true});
 })();`;
   }
+}
+
+/**
+ * Self-contained `@Concurrent` taskpool worker that compiles multi-MB EasyList
+ * subscriptions off the UI main thread:
+ * - Assembles `combined_easylist.txt` text + 32-bit FNV-1a digest for ArkWeb C++ AdsBlockManager
+ * - Pre-filters subscription rules into compact `subEssentialText` ($popup + @@ exceptions +
+ *   surviving ##/#@# cosmetic rules) and optional `subNetworkText` (omitted when
+ *   `skipSubscriptionNetworkRules` is true), cutting main-thread parse work by 90%+ with
+ *   zero Set/Map structured-clone overhead.
+ *
+ * Strictly zero module-scope references inside body to satisfy ArkTS `@Concurrent` verification.
+ */
+@Concurrent
+export function compileAdBlockRulesWorker(
+  builtinRawText: string,
+  subRawTexts: string[],
+  customRules: string[],
+  skipSubscriptionNetworkRules: boolean
+): AdBlockWorkerCompileResult {
+  const MAX_BLOCKED_DOMAINS: number = 40000;
+  const MAX_POPUP_RULES: number = 2000;
+  const MAX_POPUP_EXCEPTIONS: number = 1000;
+  const MAX_PATH_RULES: number = 600;
+  const MAX_EXC_PATHS: number = 200;
+  const MAX_GLOBAL_COS: number = 500;
+  const MAX_DOMAIN_COS_HOSTS: number = 15000;
+  const MAX_NATIVE_COS: number = 25000;
+  const ROOT_RE: RegExp = /^(?:html|body|head|:root|\*)(?:\s*[,>+~]\s*(?:html|body|head|:root|\*))*$/i;
+  const EDGE_RE: RegExp = /^[>+~,]|[>+~,]$/;
+  const REGEX_META: RegExp = /[\\*()[\]{}+?^$|]/;
+
+  const isValidDomain = (d: string): boolean => {
+    if (d.length < 3 || d.length > 253 || d.indexOf('.') < 0) { return false; }
+    for (let i = 0; i < d.length; i++) {
+      const ch = d.charCodeAt(i);
+      const ok = (ch >= 97 && ch <= 122) || (ch >= 48 && ch <= 57) || ch === 45 || ch === 46 || ch === 95;
+      if (!ok) { return false; }
+    }
+    return d.charCodeAt(0) !== 46 && d.charCodeAt(d.length - 1) !== 46 && d.indexOf('..') < 0;
+  };
+
+  const sanitizeSel = (raw: string): string => {
+    const sel = raw.trim();
+    if (sel.length === 0 || sel.length > 240) { return ''; }
+    if (ROOT_RE.test(sel) || EDGE_RE.test(sel)) { return ''; }
+    if (sel.indexOf('/*') >= 0 || sel.indexOf('*/') >= 0) { return ''; }
+    if (sel.indexOf('{') >= 0 || sel.indexOf('}') >= 0 || sel.indexOf(';') >= 0 ||
+      sel.indexOf('<') >= 0 || sel.indexOf('\r') >= 0 || sel.indexOf('\n') >= 0 || sel.indexOf('\0') >= 0) {
+      return '';
+    }
+    const low = sel.toLowerCase();
+    if (low.indexOf('@import') >= 0 || low.indexOf('expression(') >= 0 || low.indexOf('javascript:') >= 0 ||
+      low.indexOf('url(') >= 0 || low.indexOf(':has-text(') >= 0 || low.indexOf(':-abp-') >= 0 ||
+      low.indexOf(':xpath(') >= 0 || low.indexOf(':style(') >= 0 || low.indexOf(':matches-css(') >= 0 ||
+      low.indexOf(':upward(') >= 0 || low.indexOf(':remove(') >= 0) {
+      return '';
+    }
+    return sel;
+  };
+
+  const findCosDelim = (line: string): number => {
+    const hash = line.indexOf('#');
+    if (hash < 0 || hash + 1 >= line.length) { return -1; }
+    const next = line.charCodeAt(hash + 1);
+    if (next === 35) { return hash; }
+    if (next === 64 && hash + 2 < line.length && line.charCodeAt(hash + 2) === 35) { return hash; }
+    return -1;
+  };
+
+  const isRegexBody = (body: string): boolean => {
+    if (body.length > 2 && body.startsWith('/') && body.endsWith('/')) {
+      return REGEX_META.test(body.substring(1, body.length - 1));
+    }
+    return false;
+  };
+
+  const extractPureDomain = (body: string): string => {
+    if (!body.startsWith('||')) { return ''; }
+    let rest = body.substring(2);
+    if (rest.endsWith('^')) { rest = rest.substring(0, rest.length - 1); }
+    if (rest.indexOf('/') >= 0 || rest.indexOf('^') >= 0 || rest.indexOf('*') >= 0 || rest.indexOf('?') >= 0) { return ''; }
+    return isValidDomain(rest) ? rest : '';
+  };
+
+  const hasValidDomainOpt = (rawVal: string): boolean => {
+    const parts = rawVal.split('|');
+    for (let i = 0; i < parts.length; i++) {
+      let tok = parts[i].trim().toLowerCase();
+      if (tok.length === 0) { continue; }
+      if (tok.charCodeAt(0) === 126) { tok = tok.substring(1).trim(); }
+      if (tok.startsWith('www.') && tok.length > 4) { tok = tok.substring(4); }
+      if (isValidDomain(tok)) { return true; }
+    }
+    return false;
+  };
+
+  const isValidPopupBody = (preBody: string): boolean => {
+    if (preBody.startsWith('||')) {
+      const rest = preBody.substring(2);
+      let delimIdx = -1;
+      for (let i = 0; i < rest.length; i++) {
+        const ch = rest.charCodeAt(i);
+        if (ch === 47 || ch === 94 || ch === 63 || ch === 42) {
+          delimIdx = i;
+          break;
+        }
+      }
+      return isValidDomain(delimIdx < 0 ? rest : rest.substring(0, delimIdx));
+    }
+    return preBody.startsWith('/') && preBody.length >= 4;
+  };
+
+  const nativeLines: string[] = ['[Adblock Plus 2.0]', '! Molly Combined Rules'];
+  const subEssentialLines: string[] = [];
+  const subNetworkLines: string[] = [];
+
+  const globalSeen = new Set<string>();
+  const domainCosMap = new Map<string, Set<string>>();
+  const blockedDomains = new Set<string>();
+  const tpBlockedDomains = new Set<string>();
+  const popupBlockedDomains = new Set<string>();
+  const hostPathBlocks = new Map<string, Set<string>>();
+  const pathSeen = new Set<string>();
+  const excPathSeen = new Set<string>();
+  let popupRuleCount = 0;
+  let popupExcCount = 0;
+
+  const scanSource = (rawText: string, isSub: boolean): number[] => {
+    let totalCount = 0;
+    let networkCount = 0;
+    if (!rawText || rawText.length === 0) { return [0, 0]; }
+    let nativeCosBudget = 0;
+    const pushNativeCos = (ln: string): void => {
+      if (nativeCosBudget < MAX_NATIVE_COS) {
+        nativeLines.push(ln);
+        nativeCosBudget++;
+      }
+    };
+
+    let lineStart = 0;
+    const len = rawText.length;
+    while (lineStart < len) {
+      let lineEnd = rawText.indexOf('\n', lineStart);
+      if (lineEnd < 0) { lineEnd = len; }
+      const line = rawText.substring(lineStart, lineEnd).trim();
+      lineStart = lineEnd + 1;
+
+      if (line.length === 0) { continue; }
+      const c0 = line.charCodeAt(0);
+      if (c0 === 33 || c0 === 91) { continue; }
+      if (line.indexOf('#?#') >= 0 || line.indexOf('#$#') >= 0 || line.indexOf('#%#') >= 0 ||
+        line.indexOf('#@?#') >= 0 || line.indexOf('#@$#') >= 0 || line.indexOf('#@%#') >= 0) {
+        continue;
+      }
+
+      const cosIdx = findCosDelim(line);
+      if (cosIdx >= 0) {
+        const isExc = line.startsWith('#@#', cosIdx);
+        const sel = sanitizeSel(line.substring(cosIdx + (isExc ? 3 : 2)));
+        if (sel.length === 0) { continue; }
+
+        if (cosIdx === 0) {
+          if (isExc) {
+            pushNativeCos(line);
+            if (isSub) { subEssentialLines.push(line); }
+            totalCount++;
+          } else if (globalSeen.size < MAX_GLOBAL_COS && !globalSeen.has(sel)) {
+            globalSeen.add(sel);
+            pushNativeCos(line);
+            if (isSub) { subEssentialLines.push(line); }
+            totalCount++;
+          } else {
+            pushNativeCos(line);
+          }
+          continue;
+        }
+
+        const tokens = line.substring(0, cosIdx).trim().toLowerCase().split(',');
+        const positives: string[] = [];
+        for (let i = 0; i < tokens.length; i++) {
+          let tok = tokens[i].trim();
+          if (tok.length === 0) { continue; }
+          const neg = tok.charCodeAt(0) === 126;
+          if (neg) { tok = tok.substring(1).trim(); }
+          if (tok.startsWith('www.') && tok.length > 4) { tok = tok.substring(4); }
+          if (!isValidDomain(tok)) { continue; }
+          if (!neg) { positives.push(tok); }
+        }
+
+        if (isExc) {
+          pushNativeCos(line);
+          if (isSub) { subEssentialLines.push(line); }
+          totalCount++;
+          continue;
+        }
+        if (positives.length === 0) {
+          if (globalSeen.size < MAX_GLOBAL_COS && !globalSeen.has(sel)) {
+            globalSeen.add(sel);
+          }
+          pushNativeCos(line);
+          if (isSub) { subEssentialLines.push(line); }
+          totalCount++;
+          continue;
+        }
+
+        let added = false;
+        for (let i = 0; i < positives.length; i++) {
+          const d = positives[i];
+          let set = domainCosMap.get(d);
+          if (!set) {
+            if (domainCosMap.size >= MAX_DOMAIN_COS_HOSTS) { continue; }
+            set = new Set<string>();
+            domainCosMap.set(d, set);
+          }
+          if (set.size < 60 && !set.has(sel)) {
+            set.add(sel);
+            added = true;
+          }
+        }
+        if (added) {
+          pushNativeCos(line);
+          if (isSub) { subEssentialLines.push(line); }
+          totalCount++;
+        }
+        continue;
+      }
+
+      // Network line
+      const isExc = line.startsWith('@@');
+      let body = (isExc ? line.substring(2) : line).trim();
+      if (body.length < 3) { continue; }
+
+      if (body.startsWith('/')) {
+        if (isRegexBody(body)) { continue; }
+        const lastSlash = body.lastIndexOf('/');
+        if (lastSlash > 0 && lastSlash + 1 < body.length && body.charCodeAt(lastSlash + 1) === 36) {
+          if (isRegexBody(body.substring(0, lastSlash + 1))) { continue; }
+        }
+      }
+
+      const dollarIdx = body.lastIndexOf('$');
+      if (dollarIdx >= 0) {
+        const optTokens = body.substring(dollarIdx + 1).toLowerCase().split(',');
+        let hasPopup = false;
+        let hasDocument = false;
+        let hasDomain = false;
+        let parsedDomainAny = false;
+        let thirdParty = 0;
+        let hasTypeOpt = false;
+        let hasUnsupported = false;
+
+        for (let i = 0; i < optTokens.length; i++) {
+          const opt = optTokens[i].trim();
+          if (opt.length === 0) { continue; }
+          if (opt.startsWith('redirect=') || opt.startsWith('redirect-rule=') ||
+            opt.startsWith('csp=') || opt.startsWith('removeparam=') ||
+            opt.startsWith('replace=') || opt.startsWith('header=') ||
+            opt === 'badfilter' || opt === 'generichide' || opt === 'ghide' ||
+            opt === 'elemhide' || opt === 'ehide') {
+            hasUnsupported = true;
+            break;
+          }
+          if (opt === 'popup') {
+            hasPopup = true;
+          } else if (opt === 'document' || opt === 'doc') {
+            hasDocument = true;
+          } else if (opt.startsWith('domain=')) {
+            hasDomain = true;
+            if (hasValidDomainOpt(opt.substring(7))) { parsedDomainAny = true; }
+          } else if (opt === 'third-party' || opt === '3p') {
+            thirdParty = 1;
+          } else if (opt === '~third-party' || opt === '~3p' || opt === 'first-party' || opt === '1p') {
+            thirdParty = -1;
+          } else if (opt !== 'important' && opt !== 'match-case') {
+            hasTypeOpt = true;
+          }
+        }
+
+        if (hasUnsupported || (hasDocument && !hasPopup)) { continue; }
+        const preBody = body.substring(0, dollarIdx).trim().toLowerCase();
+        if (preBody.length < 4 || isRegexBody(preBody)) { continue; }
+
+        if (hasPopup) {
+          if (hasTypeOpt || (hasDomain && !parsedDomainAny)) { continue; }
+          const purePopDom = (!isExc && thirdParty === 0 && !hasDomain) ? extractPureDomain(preBody) : '';
+          if (purePopDom.length > 0) {
+            if (popupBlockedDomains.size < MAX_BLOCKED_DOMAINS && !popupBlockedDomains.has(purePopDom)) {
+              popupBlockedDomains.add(purePopDom);
+              if (isSub) { subEssentialLines.push(line); }
+            }
+            networkCount++;
+            totalCount++;
+            continue;
+          }
+          if (!isValidPopupBody(preBody)) { continue; }
+          if (isExc) {
+            if (popupExcCount < MAX_POPUP_EXCEPTIONS) {
+              popupExcCount++;
+              if (isSub) { subEssentialLines.push(line); }
+            }
+          } else if (popupRuleCount < MAX_POPUP_RULES) {
+            popupRuleCount++;
+            if (isSub) { subEssentialLines.push(line); }
+          }
+          networkCount++;
+          totalCount++;
+          continue;
+        }
+
+        if (hasDomain || hasTypeOpt || thirdParty === -1) {
+          if (line.indexOf(' ') < 0) {
+            nativeLines.push(line);
+            networkCount++;
+            totalCount++;
+          }
+          continue;
+        }
+
+        if (thirdParty === 1) {
+          if (!isExc && (!isSub || !skipSubscriptionNetworkRules)) {
+            const tpDomain = extractPureDomain(preBody);
+            if (tpDomain.length > 0 && tpBlockedDomains.size < MAX_BLOCKED_DOMAINS && !tpBlockedDomains.has(tpDomain)) {
+              tpBlockedDomains.add(tpDomain);
+              if (isSub) { subNetworkLines.push(line); }
+            }
+          }
+          if (line.indexOf(' ') < 0) { nativeLines.push(line); }
+          networkCount++;
+          totalCount++;
+          continue;
+        }
+
+        if (line.indexOf(' ') < 0) {
+          nativeLines.push(line);
+          networkCount++;
+          totalCount++;
+        }
+        continue;
+      }
+
+      body = body.toLowerCase();
+      if (body.length < 4) { continue; }
+
+      if (body.startsWith('||')) {
+        let rest = body.substring(2);
+        if (rest.endsWith('^')) { rest = rest.substring(0, rest.length - 1); }
+        const slashIdx = rest.indexOf('/');
+        const caretIdx = rest.indexOf('^');
+        const starIdx = rest.indexOf('*');
+
+        if (slashIdx < 0 && caretIdx < 0 && starIdx < 0) {
+          if (!isValidDomain(rest)) { continue; }
+          if (isExc) {
+            const normLine = `@@||${rest}^`;
+            nativeLines.push(normLine);
+            if (isSub) { subEssentialLines.push(normLine); }
+          } else {
+            const normLine = `||${rest}^`;
+            nativeLines.push(normLine);
+            if ((!isSub || !skipSubscriptionNetworkRules) && blockedDomains.size < MAX_BLOCKED_DOMAINS && !blockedDomains.has(rest)) {
+              blockedDomains.add(rest);
+              if (isSub) { subNetworkLines.push(normLine); }
+            }
+          }
+          networkCount++;
+          totalCount++;
+          continue;
+        }
+
+        if (slashIdx > 0 && starIdx < 0) {
+          const host = rest.substring(0, slashIdx);
+          let pathPart = rest.substring(slashIdx);
+          if (pathPart.endsWith('^')) { pathPart = pathPart.substring(0, pathPart.length - 1); }
+          if (!isValidDomain(host) || pathPart.length < 2) { continue; }
+          if (isExc) {
+            const normLine = `@@||${host}${pathPart}`;
+            nativeLines.push(normLine);
+            if (isSub) { subEssentialLines.push(normLine); }
+          } else {
+            const normLine = `||${host}${pathPart}`;
+            nativeLines.push(normLine);
+            if (!isSub || !skipSubscriptionNetworkRules) {
+              let set = hostPathBlocks.get(host);
+              if (!set) {
+                set = new Set<string>();
+                hostPathBlocks.set(host, set);
+              }
+              if (set.size < 32 && !set.has(pathPart)) {
+                set.add(pathPart);
+                if (isSub) { subNetworkLines.push(normLine); }
+              }
+            }
+          }
+          networkCount++;
+          totalCount++;
+          continue;
+        }
+
+        nativeLines.push(line);
+        networkCount++;
+        totalCount++;
+        continue;
+      }
+
+      if (body.startsWith('/') && body.indexOf('*') < 0 && body.indexOf('^') < 0 && body.indexOf('|') < 0) {
+        if (isExc) {
+          const normLine = `@@${body}`;
+          nativeLines.push(normLine);
+          if (!excPathSeen.has(body) && excPathSeen.size < MAX_EXC_PATHS) {
+            excPathSeen.add(body);
+            if (isSub) { subEssentialLines.push(normLine); }
+          }
+        } else {
+          nativeLines.push(body);
+          if ((!isSub || !skipSubscriptionNetworkRules) && !pathSeen.has(body) && pathSeen.size < MAX_PATH_RULES) {
+            pathSeen.add(body);
+            if (isSub) { subNetworkLines.push(body); }
+          }
+        }
+        networkCount++;
+        totalCount++;
+        continue;
+      }
+
+      if (body.indexOf(' ') < 0) {
+        nativeLines.push(line);
+        networkCount++;
+        totalCount++;
+      }
+    }
+    return [totalCount, networkCount];
+  };
+
+  // Priority order matches AdBlocker: 1. Custom rules -> 2. Built-in rules -> 3. External subscriptions
+  if (customRules.length > 0) {
+    scanSource(customRules.join('\n'), false);
+  }
+  const builtinCounts = scanSource(builtinRawText, false);
+  let subTotal = 0;
+  let subNetTotal = 0;
+  for (let i = 0; i < subRawTexts.length; i++) {
+    const sc = scanSource(subRawTexts[i], true);
+    subTotal += sc[0];
+    subNetTotal += sc[1];
+  }
+
+  const combinedText = nativeLines.join('\n');
+  let h = 0x811c9dc5;
+  for (let i = 0; i < combinedText.length; i++) {
+    h ^= combinedText.charCodeAt(i);
+    h = Math.imul(h, 0x01000193) >>> 0;
+  }
+  const hash = `${nativeLines.length}_${h.toString(16)}`;
+
+  return {
+    combinedText,
+    hash,
+    builtinRuleCount: builtinCounts[0],
+    subscriptionRuleCount: subTotal,
+    subscriptionNetworkCount: subNetTotal,
+    subEssentialText: subEssentialLines.join('\n'),
+    subNetworkText: subNetworkLines.join('\n')
+  };
 }

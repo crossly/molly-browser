@@ -1,5 +1,7 @@
 import { webview } from '@kit.ArkWeb';
 import { http } from '@kit.NetworkKit';
+import { formatBytes } from '../services/DownloadManager';
+import { UrlHelper } from './UrlHelper';
 
 export type MediaKind = 'hls' | 'dash' | 'video' | 'audio' | 'probe';
 
@@ -63,6 +65,9 @@ const MAX_ITEMS_PER_TAB: number = 40;
 
 const VIDEO_EXTS: string[] = ['.mp4', '.m4v', '.webm', '.mov', '.mkv', '.flv', '.3gp', '.ogv'];
 const AUDIO_EXTS: string[] = ['.mp3', '.m4a', '.aac', '.ogg', '.opus', '.flac', '.wav'];
+const KNOWN_MEDIA_EXTS: Set<string> = new Set<string>([
+  'mp4', 'm4v', 'webm', 'mov', 'mkv', 'flv', 'mp3', 'm4a', 'aac', 'ogg', 'opus', 'flac', 'wav'
+]);
 const STATIC_ASSET_EXTS: string[] = [
   '.js', '.mjs', '.css', '.png', '.jpg', '.jpeg', '.gif', '.webp', '.svg', '.ico', '.bmp',
   '.woff', '.woff2', '.ttf', '.otf', '.eot', '.map', '.wasm'
@@ -586,16 +591,31 @@ export class MediaSniffer {
   }
 
   public static stripQueryAndHash(url: string): string {
-    let end = url.length;
-    const q = url.indexOf('?');
-    if (q >= 0 && q < end) { end = q; }
-    const h = url.indexOf('#');
-    if (h >= 0 && h < end) { end = h; }
-    return url.substring(0, end);
+    return UrlHelper.stripQueryAndHash(url);
   }
 
   private static isVolatileNavParam(keyLower: string): boolean {
     return keyLower.startsWith('utm_') || keyLower === 'fbclid' || keyLower === 'gclid' || keyLower === 'msclkid';
+  }
+
+  private static isRangeParam(keyLower: string): boolean {
+    return keyLower === 'bytestart' || keyLower === 'byteend' || keyLower === 'range';
+  }
+
+  private static filterQueryString(mainPart: string, shouldDrop: (keyLower: string) => boolean): string {
+    const qIdx = mainPart.indexOf('?');
+    if (qIdx < 0) { return mainPart; }
+    const base = mainPart.substring(0, qIdx);
+    const parts = mainPart.substring(qIdx + 1).split('&');
+    const kept: string[] = [];
+    for (let i = 0; i < parts.length; i++) {
+      const seg = parts[i];
+      if (seg.length === 0) { continue; }
+      const eq = seg.indexOf('=');
+      const keyLower = (eq >= 0 ? seg.substring(0, eq) : seg).toLowerCase();
+      if (!shouldDrop(keyLower)) { kept.push(seg); }
+    }
+    return kept.length > 0 ? `${base}?${kept.join('&')}` : base;
   }
 
   // Strip non-routing #anchor fragments & volatile tracking/playback-timestamp query params,
@@ -611,45 +631,16 @@ export class MediaSniffer {
       mainPart = trimmed.substring(0, hashIdx);
       if (frag.startsWith('#/') || frag.startsWith('#!/')) { routeHash = frag; }
     }
-    const qIdx = mainPart.indexOf('?');
-    if (qIdx < 0) { return mainPart + routeHash; }
-    const base = mainPart.substring(0, qIdx);
-    const query = mainPart.substring(qIdx + 1);
-    const parts = query.split('&');
-    const kept: string[] = [];
-    for (let i = 0; i < parts.length; i++) {
-      const seg = parts[i];
-      if (seg.length === 0) { continue; }
-      const eq = seg.indexOf('=');
-      const keyLower = (eq >= 0 ? seg.substring(0, eq) : seg).toLowerCase();
-      if (MediaSniffer.isVolatileNavParam(keyLower)) { continue; }
-      kept.push(seg);
-    }
-    const normalizedMain = kept.length > 0 ? `${base}?${kept.join('&')}` : base;
-    return normalizedMain + routeHash;
+    return MediaSniffer.filterQueryString(mainPart, MediaSniffer.isVolatileNavParam) + routeHash;
   }
 
   public static normalizeMediaUrl(raw: string): string {
     if (!raw || raw.length < 10) { return ''; }
     const trimmed = raw.trim();
-    const lo = trimmed.toLowerCase();
-    if (!lo.startsWith('http://') && !lo.startsWith('https://')) { return ''; }
+    if (!UrlHelper.isHttpUrl(trimmed)) { return ''; }
     const hashIdx = trimmed.indexOf('#');
     const noHash = hashIdx >= 0 ? trimmed.substring(0, hashIdx) : trimmed;
-    const qIdx = noHash.indexOf('?');
-    if (qIdx < 0) { return noHash; }
-    const base = noHash.substring(0, qIdx);
-    const query = noHash.substring(qIdx + 1);
-    const parts = query.split('&');
-    const kept: string[] = [];
-    for (let i = 0; i < parts.length; i++) {
-      const seg = parts[i];
-      const eq = seg.indexOf('=');
-      const key = (eq >= 0 ? seg.substring(0, eq) : seg).toLowerCase();
-      if (key === 'bytestart' || key === 'byteend' || key === 'range') { continue; }
-      if (seg.length > 0) { kept.push(seg); }
-    }
-    return kept.length > 0 ? `${base}?${kept.join('&')}` : base;
+    return MediaSniffer.filterQueryString(noHash, MediaSniffer.isRangeParam);
   }
 
   private static hasRangeQueryParams(url: string): boolean {
@@ -661,15 +652,14 @@ export class MediaSniffer {
     for (let i = 0; i < parts.length; i++) {
       const seg = parts[i];
       const eq = seg.indexOf('=');
-      const key = eq >= 0 ? seg.substring(0, eq) : seg;
-      if (key === 'bytestart' || key === 'byteend' || key === 'range') { return true; }
+      if (MediaSniffer.isRangeParam(eq >= 0 ? seg.substring(0, eq) : seg)) { return true; }
     }
     return false;
   }
 
   public static detectKindFromUrl(url: string): MediaKind | '' {
     if (!url || url.length < 10) { return ''; }
-    const pathLower = MediaSniffer.stripQueryAndHash(url).toLowerCase();
+    const pathLower = UrlHelper.stripQueryAndHash(url).toLowerCase();
     if (pathLower.endsWith('.m3u8')) { return 'hls'; }
     if (pathLower.endsWith('.mpd')) { return 'dash'; }
     for (let i = 0; i < VIDEO_EXTS.length; i++) {
@@ -698,10 +688,9 @@ export class MediaSniffer {
   }
 
   public static isIgnoredUrl(url: string, resolvedKind: MediaKind | ''): boolean {
-    if (!url || url.length < 10) { return true; }
+    if (!url || url.length < 10 || !UrlHelper.isHttpUrl(url)) { return true; }
     const lo = url.toLowerCase();
-    if (!lo.startsWith('http://') && !lo.startsWith('https://')) { return true; }
-    const pathLower = MediaSniffer.stripQueryAndHash(lo);
+    const pathLower = UrlHelper.stripQueryAndHash(lo);
     for (let i = 0; i < STATIC_ASSET_EXTS.length; i++) {
       if (pathLower.endsWith(STATIC_ASSET_EXTS[i])) { return true; }
     }
@@ -761,19 +750,27 @@ export class MediaSniffer {
     return false;
   }
 
+  private static extractKnownMediaExt(url: string): string {
+    const pathLower = UrlHelper.stripQueryAndHash(url).toLowerCase();
+    const dot = pathLower.lastIndexOf('.');
+    if (dot >= 0 && pathLower.length - dot <= 5) {
+      const ext = pathLower.substring(dot + 1);
+      if (KNOWN_MEDIA_EXTS.has(ext)) { return ext; }
+    }
+    return '';
+  }
+
+  private static cleanValidPageTitle(raw: string): string {
+    const clean = raw ? raw.trim() : '';
+    if (clean.length === 0 || MediaSniffer.isGenericPlayerTitle(clean) || UrlHelper.isHttpUrl(clean)) { return ''; }
+    return clean;
+  }
+
   public static resolveFormatLabel(kind: MediaKind, url: string, mime: string): string {
     if (kind === 'hls') { return 'HLS 流媒体'; }
     if (kind === 'dash') { return 'DASH 流媒体'; }
-    const pathLower = MediaSniffer.stripQueryAndHash(url).toLowerCase();
-    const dot = pathLower.lastIndexOf('.');
-    if (dot >= 0 && pathLower.length - dot <= 5) {
-      const ext = pathLower.substring(dot + 1).toUpperCase();
-      if (ext === 'MP4' || ext === 'M4V' || ext === 'WEBM' || ext === 'MOV' || ext === 'MKV' ||
-        ext === 'FLV' || ext === 'MP3' || ext === 'M4A' || ext === 'AAC' || ext === 'OGG' ||
-        ext === 'OPUS' || ext === 'FLAC' || ext === 'WAV') {
-        return ext;
-      }
-    }
+    const ext = MediaSniffer.extractKnownMediaExt(url);
+    if (ext.length > 0) { return ext.toUpperCase(); }
     const m = mime.toLowerCase();
     if (m.includes('mp4')) { return 'MP4'; }
     if (m.includes('webm')) { return 'WEBM'; }
@@ -792,11 +789,9 @@ export class MediaSniffer {
   }
 
   public static extractDisplayTitle(pageTitle: string, url: string, kind: MediaKind): string {
-    const cleanPage = pageTitle ? pageTitle.trim() : '';
-    if (cleanPage.length > 0 && !MediaSniffer.isGenericPlayerTitle(cleanPage) && !cleanPage.startsWith('http://') && !cleanPage.startsWith('https://')) {
-      return cleanPage;
-    }
-    const path = MediaSniffer.stripQueryAndHash(url);
+    const cleanPage = MediaSniffer.cleanValidPageTitle(pageTitle);
+    if (cleanPage.length > 0) { return cleanPage; }
+    const path = UrlHelper.stripQueryAndHash(url);
     const slash = path.lastIndexOf('/');
     const tail = slash >= 0 ? path.substring(slash + 1) : '';
     if (tail.length >= 3 && tail.length <= 64) {
@@ -806,7 +801,7 @@ export class MediaSniffer {
   }
 
   public static extractUrlLeafTag(url: string): string {
-    const path = MediaSniffer.stripQueryAndHash(url);
+    const path = UrlHelper.stripQueryAndHash(url);
     const segs = path.split('/').filter((s: string) => s.length > 0);
     if (segs.length <= 2) { return ''; } // only scheme/host
     const last = segs[segs.length - 1];
@@ -862,17 +857,7 @@ export class MediaSniffer {
   }
 
   public static suggestFileName(item: SniffedMediaItem, disambiguateTag: string = ''): string {
-    const pathLower = MediaSniffer.stripQueryAndHash(item.url).toLowerCase();
-    let ext = '';
-    const dot = pathLower.lastIndexOf('.');
-    if (dot >= 0 && pathLower.length - dot <= 5) {
-      const cand = pathLower.substring(dot + 1);
-      if (cand === 'mp4' || cand === 'm4v' || cand === 'webm' || cand === 'mov' || cand === 'mkv' ||
-        cand === 'flv' || cand === 'mp3' || cand === 'm4a' || cand === 'aac' || cand === 'ogg' ||
-        cand === 'opus' || cand === 'flac' || cand === 'wav') {
-        ext = cand;
-      }
-    }
+    let ext = MediaSniffer.extractKnownMediaExt(item.url);
     if (ext.length === 0) {
       const m = item.mime.toLowerCase();
       if (m.includes('webm')) { ext = 'webm'; }
@@ -904,9 +889,7 @@ export class MediaSniffer {
 
   public static formatSize(bytes: number): string {
     if (!Number.isFinite(bytes) || bytes <= 0) { return ''; }
-    if (bytes < 1024 * 1024) { return `${(bytes / 1024).toFixed(0)} KB`; }
-    if (bytes < 1024 * 1024 * 1024) { return `${(bytes / (1024 * 1024)).toFixed(1)} MB`; }
-    return `${(bytes / (1024 * 1024 * 1024)).toFixed(2)} GB`;
+    return formatBytes(bytes);
   }
 
   public static formatResolution(w: number, h: number): string {
@@ -979,8 +962,7 @@ export class MediaSniffer {
   public static onSpaNavigation(tabId: string, newUrl: string, newTitle: string = ''): void {
     if (!MediaSniffer.enabled || tabId.length === 0) { return; }
     MediaSniffer.resetTab(tabId, newUrl);
-    const cleanTitle = (newTitle && !MediaSniffer.isGenericPlayerTitle(newTitle) &&
-      !newTitle.startsWith('http://') && !newTitle.startsWith('https://')) ? newTitle.trim() : '';
+    const cleanTitle = MediaSniffer.cleanValidPageTitle(newTitle);
     if (cleanTitle.length > 0) {
       MediaSniffer.tabPageMeta.set(tabId, { title: cleanTitle, poster: '' });
     }
@@ -988,11 +970,8 @@ export class MediaSniffer {
 
   public static onTopTitleChanged(tabId: string, title: string): boolean {
     if (!MediaSniffer.enabled || tabId.length === 0 || !title) { return false; }
-    const clean = title.trim();
-    if (clean.length === 0 || MediaSniffer.isGenericPlayerTitle(clean) ||
-      clean.startsWith('http://') || clean.startsWith('https://')) {
-      return false;
-    }
+    const clean = MediaSniffer.cleanValidPageTitle(title);
+    if (clean.length === 0) { return false; }
     const prev = MediaSniffer.tabPageMeta.get(tabId);
     const metaChanged = !prev || prev.title !== clean;
     MediaSniffer.tabPageMeta.set(tabId, { title: clean, poster: prev ? prev.poster : '' });
@@ -1010,13 +989,7 @@ export class MediaSniffer {
   }
 
   public static removeTab(tabId: string): void {
-    MediaSniffer.abortProbesForTab(tabId);
-    MediaSniffer.clearProbedSizesForTab(tabId);
-    MediaSniffer.tabMedia.delete(tabId);
-    MediaSniffer.tabPageUrl.delete(tabId);
-    MediaSniffer.tabPageMeta.delete(tabId);
-    MediaSniffer.tabVariantUrls.delete(tabId);
-    MediaSniffer.tabAudioVariantUrls.delete(tabId);
+    MediaSniffer.resetTab(tabId);
   }
 
   public static getCountForTab(tabId: string): number {
@@ -1070,7 +1043,7 @@ export class MediaSniffer {
 
   private static applyTopMeta(tabId: string, title: string, poster: string): boolean {
     const cleanTitle = (title && !MediaSniffer.isGenericPlayerTitle(title)) ? title.trim() : '';
-    const cleanPoster = (poster && poster.startsWith('http')) ? poster.trim() : '';
+    const cleanPoster = (poster && UrlHelper.isHttpUrl(poster)) ? poster.trim() : '';
     if (cleanTitle.length === 0 && cleanPoster.length === 0) { return false; }
     const prev = MediaSniffer.tabPageMeta.get(tabId);
     const nextMeta: TabPageMeta = {
@@ -1158,11 +1131,11 @@ export class MediaSniffer {
     }
     if (parsed.kind === '__mse_meta') {
       const inFrameMse = parsed.inFrame === true;
-      const fUrl = (inFrameMse && typeof parsed.pageUrl === 'string' && parsed.pageUrl.startsWith('http')) ? parsed.pageUrl : '';
+      const fUrl = (inFrameMse && typeof parsed.pageUrl === 'string' && UrlHelper.isHttpUrl(parsed.pageUrl)) ? parsed.pageUrl : '';
       const mw = typeof parsed.width === 'number' && parsed.width > 0 ? Math.round(parsed.width) : 0;
       const mh = typeof parsed.height === 'number' && parsed.height > 0 ? Math.round(parsed.height) : 0;
       const md = typeof parsed.duration === 'number' && Number.isFinite(parsed.duration) && parsed.duration > 0 ? parsed.duration : 0;
-      const mp = (typeof parsed.poster === 'string' && parsed.poster.startsWith('http')) ? parsed.poster : '';
+      const mp = (typeof parsed.poster === 'string' && UrlHelper.isHttpUrl(parsed.poster)) ? parsed.poster : '';
       return MediaSniffer.applyMseMeta(tabId, fUrl, mw, mh, md, mp);
     }
     if (typeof parsed.url !== 'string' || parsed.url.length < 10) { return false; }
@@ -1183,7 +1156,7 @@ export class MediaSniffer {
     }
     if (kind === '') { return false; }
     const topMeta = MediaSniffer.tabPageMeta.get(tabId);
-    const parsedPageUrl = (typeof parsed.pageUrl === 'string' && parsed.pageUrl.startsWith('http')) ? parsed.pageUrl : '';
+    const parsedPageUrl = (typeof parsed.pageUrl === 'string' && UrlHelper.isHttpUrl(parsed.pageUrl)) ? parsed.pageUrl : '';
     const frameUrl = inFrame ? parsedPageUrl : '';
     const pageUrl = (!inFrame && parsedPageUrl.length > 0) ? parsedPageUrl : fallbackPageUrl;
     const reportedTitle = typeof parsed.title === 'string' ? parsed.title.trim() : '';
@@ -1194,7 +1167,7 @@ export class MediaSniffer {
     } else if (!inFrame && reportedTitle.length > 0 && !MediaSniffer.isGenericPlayerTitle(reportedTitle)) {
       title = reportedTitle;
     }
-    const reportedPoster = (typeof parsed.poster === 'string' && parsed.poster.startsWith('http')) ? parsed.poster : '';
+    const reportedPoster = (typeof parsed.poster === 'string' && UrlHelper.isHttpUrl(parsed.poster)) ? parsed.poster : '';
     const poster = reportedPoster.length > 0 ? reportedPoster : (topMeta ? topMeta.poster : '');
     const width = typeof parsed.width === 'number' && parsed.width > 0 ? Math.round(parsed.width) : 0;
     const height = typeof parsed.height === 'number' && parsed.height > 0 ? Math.round(parsed.height) : 0;
@@ -1341,11 +1314,7 @@ export class MediaSniffer {
   }
 
   public static extractOrigin(url: string): string {
-    if (!url || (!url.startsWith('http://') && !url.startsWith('https://'))) { return ''; }
-    const schemeEnd = url.indexOf('://');
-    if (schemeEnd < 0) { return ''; }
-    const slash = url.indexOf('/', schemeEnd + 3);
-    return slash >= 0 ? url.substring(0, slash + 1) : `${url}/`;
+    return UrlHelper.extractOrigin(url);
   }
 
   private static makeHeaders(userAgent: string, cookie: string, referer: string): Record<string, string> {
@@ -1385,19 +1354,19 @@ export class MediaSniffer {
 
     if (item.hasCapturedReferer) { pushRef(item.capturedReferer); }
     pushRef('');
-    if (item.frameUrl && item.frameUrl.startsWith('http')) {
-      const frameOrigin = MediaSniffer.extractOrigin(item.frameUrl);
+    if (item.frameUrl && UrlHelper.isHttpUrl(item.frameUrl)) {
+      const frameOrigin = UrlHelper.extractOrigin(item.frameUrl);
       if (frameOrigin.length > 0) { pushRef(frameOrigin); }
       pushRef(item.frameUrl);
     }
-    const pageRef = (item.pageUrl && item.pageUrl.startsWith('http')) ? item.pageUrl :
-      ((fallbackPageUrl && fallbackPageUrl.startsWith('http')) ? fallbackPageUrl : '');
+    const pageRef = (item.pageUrl && UrlHelper.isHttpUrl(item.pageUrl)) ? item.pageUrl :
+      ((fallbackPageUrl && UrlHelper.isHttpUrl(fallbackPageUrl)) ? fallbackPageUrl : '');
     if (pageRef.length > 0) {
-      const pageOrigin = MediaSniffer.extractOrigin(pageRef);
+      const pageOrigin = UrlHelper.extractOrigin(pageRef);
       if (pageOrigin.length > 0) { pushRef(pageOrigin); }
       pushRef(pageRef);
     }
-    const mediaOrigin = MediaSniffer.extractOrigin(item.url);
+    const mediaOrigin = UrlHelper.extractOrigin(item.url);
     if (mediaOrigin.length > 0) { pushRef(mediaOrigin); }
 
     const out: Array<Record<string, string>> = [];

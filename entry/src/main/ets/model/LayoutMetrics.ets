@@ -84,6 +84,13 @@ const FORM_FACTOR_SPECS: Record<ScreenFormFactor, FormFactorSpec> = {
   'wide_phone': { compactH: false, tbH: 52, tbBtn: 36, floatW: 720, sideAnchor: false, ntpCols: 4, ntpW: 560, ntpTop: 32, ntpIcon: 50, ntpLogo: 50, tabCols: 2, tabH: 220, setW: 640, uaPct: '48.6%', sheetW: 410, menuW: 286, hPad: 16 },
   'compact_phone': { compactH: false, tbH: 52, tbBtn: 36, floatW: 720, sideAnchor: false, ntpCols: 4, ntpW: 540, ntpTop: 28, ntpIcon: 46, ntpLogo: 46, tabCols: 2, tabH: 210, setW: 600, uaPct: '48.6%', sheetW: 380, menuW: 274, hPad: 14 }
 };
+const EDGES_NONE: Array<SafeAreaEdge> = [];
+const EDGES_TOP: Array<SafeAreaEdge> = [SafeAreaEdge.TOP];
+const EDGES_BOTTOM: Array<SafeAreaEdge> = [SafeAreaEdge.BOTTOM];
+const EDGES_TOP_BOTTOM: Array<SafeAreaEdge> = [SafeAreaEdge.TOP, SafeAreaEdge.BOTTOM];
+const GRID_COL_TEMPLATES: Array<string> = [
+  '1fr', '1fr 1fr', '1fr 1fr 1fr', '1fr 1fr 1fr 1fr', '1fr 1fr 1fr 1fr 1fr', '1fr 1fr 1fr 1fr 1fr 1fr'
+];
 
 export function createDefaultWindowSafeInsets(): WindowSafeInsets {
   return {
@@ -216,9 +223,9 @@ export function resolveChromeViewportMetrics(
     shouldExpandWebBottom = true;
   }
 
-  const webSafeAreaEdges: Array<SafeAreaEdge> = [];
-  if (shouldExpandWebTop) { webSafeAreaEdges.push(SafeAreaEdge.TOP); }
-  if (shouldExpandWebBottom) { webSafeAreaEdges.push(SafeAreaEdge.BOTTOM); }
+  const webSafeAreaEdges: Array<SafeAreaEdge> = shouldExpandWebTop
+    ? (shouldExpandWebBottom ? EDGES_TOP_BOTTOM : EDGES_TOP)
+    : (shouldExpandWebBottom ? EDGES_BOTTOM : EDGES_NONE);
 
   const findBarClearance = 58;
   const webPadTop = (!isFullScreenVideo && effectiveToolbarPosition === ToolbarPosition.TOP)
@@ -304,8 +311,5 @@ export function resolveChromeViewportMetrics(
 }
 
 export function buildGridColumnsTemplate(cols: number): string {
-  const n = Math.max(1, Math.min(6, Math.round(cols)));
-  const parts: string[] = [];
-  for (let i = 0; i < n; i++) { parts.push('1fr'); }
-  return parts.join(' ');
+  return GRID_COL_TEMPLATES[Math.max(1, Math.min(6, Math.round(cols))) - 1];
 }

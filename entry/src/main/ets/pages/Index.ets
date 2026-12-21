@@ -21,17 +21,17 @@ import { GlassSurface, glassSurface } from '../theme/GlassMaterial';
 import { KernelOptimizer } from '../engine/KernelOptimizer';
 import { UserAgentManager } from '../engine/UserAgentManager';
 import { UrlHelper } from '../engine/UrlHelper';
-import { AdBlockBridgeProxy, AdBlocker, AdBlockSummary, NavBlockReason } from '../engine/AdBlocker';
+import { AdBlocker, AdBlockSummary, NavBlockReason } from '../engine/AdBlocker';
 import { AdBlockRuleEngine, MOLLY_ADBLOCK_BRIDGE_NAME } from '../engine/AdBlockRuleEngine';
 import { ResourceAccelerator } from '../engine/ResourceAccelerator';
 import { DEFAULT_READER_FONT_PX, READER_EXIT_SIGNAL, ReaderModeEngine } from '../engine/ReaderModeEngine';
 import { GestureController } from '../engine/GestureController';
 import { PerformanceMonitor, PerformanceSnapshot } from '../engine/PerformanceMonitor';
-import { MediaBridgeProxy, MediaSniffer, MOLLY_MEDIA_BRIDGE_NAME, SniffedMediaItem } from '../engine/MediaSniffer';
+import { MediaSniffer, MOLLY_MEDIA_BRIDGE_NAME, SniffedMediaItem } from '../engine/MediaSniffer';
 import {
   BlockedPopupRecord, SitePermissionDecision, SitePermissionEntry, SitePermissionManager, SitePermissionType
 } from '../engine/SitePermissionManager';
-import { SystemPermissionService } from '../services/SystemPermissionService';
+import { SystemPermissionCheckResult, SystemPermissionService } from '../services/SystemPermissionService';
 import { StorageService } from '../services/StorageService';
 import { ShortcutService } from '../services/ShortcutService';
 import { ShareService } from '../services/ShareService';
@@ -40,7 +40,7 @@ import { OfflineArchiveService } from '../services/OfflineArchiveService';
 import { TabPreviewCache } from '../services/TabPreviewCache';
 import { FaviconService } from '../services/FaviconService';
 import { DownloadManager, DownloadRecord } from '../services/DownloadManager';
-import { AdBlockSubscriptionService } from '../services/AdBlockSubscriptionService';
+import { AdBlockSubscriptionService, SubscriptionFetchResult } from '../services/AdBlockSubscriptionService';
 import { GripAwarenessService, GripDetectionSource, GripHand, GripState } from '../services/GripAwarenessService';
 import { ChromeToolbar } from '../components/ChromeToolbar';
 import { OmniboxOverlay } from '../components/OmniboxOverlay';
@@ -81,8 +81,7 @@ interface PendingWebPermission {
   geoOrigin?: string;
   screenHandler?: ScreenCaptureHandler;
 }
-interface PtrBridgeProxy { report: (payload: string) => void; }
-interface ThemeColorBridgeProxy { report: (payload: string) => void; }
+interface WebReportBridgeProxy { report: (payload: string) => void; }
 const DEEP_PULL_DEADZONE_VP = 28;
 const DEEP_PULL_THRESHOLD_VP = 152;
 const DEEP_PULL_MAX_VP = 260;
@@ -212,8 +211,10 @@ struct Index {
   private ptrPullGestureSeq: number = 0;
   private cachedDocStartNormal: Array<ScriptItem> = [];
   private cachedDocStartNormalKey: string = '';
+  private cachedDocStartNormalAbRef: Array<ScriptItem> | null = null;
   private cachedDocStartIncognito: Array<ScriptItem> = [];
   private cachedDocStartIncognitoKey: string = '';
+  private cachedDocStartIncognitoAbRef: Array<ScriptItem> | null = null;
   private streamDownloadStates: Map<string, string> = new Map<string, string>();
   private vpW: number = 380; private vpH: number = 800; private touchAreaW: number = 380; private touchAreaH: number = 800;
   private lastScrollY: number = 0; private scrollAccum: number = 0;
@@ -292,13 +293,11 @@ struct Index {
   }
 
   private hasBlockingOverlay(): boolean {
-    return this.showOmnibox || this.showOverflowMenu || this.showSiteInfo ||
-      this.showTabSwitcher || this.showDownloads || this.activePanel !== ActivePanelType.NONE ||
-      this.showPerformanceSheet || this.showAdBlockRulesSheet || this.showSiteSettingsOverlay || this.showBlockedPopupsSheet ||
-      this.showAddShortcutSheet || this.showMediaSniffSheet ||
-      (this.activePlayingMedia !== null && !this.isMediaPlayerMini) ||
+    return this.hasFullScreenOverlay() || this.showOverflowMenu || this.showSiteInfo ||
+      this.showPerformanceSheet || this.showBlockedPopupsSheet || this.showAddShortcutSheet ||
+      this.showMediaSniffSheet || (this.activePlayingMedia !== null && !this.isMediaPlayerMini) ||
       this.showContextMenu || this.showJsDialog || this.showTabHistorySheet ||
-      this.showTabQuickActions || this.showPermissionDialog || this.showPrivacySheet || !this.privacyAccepted;
+      this.showTabQuickActions || this.showPermissionDialog;
   }
   private hostContext(): common.UIAbilityContext | undefined {
     try { return this.getUIContext().getHostContext() as common.UIAbilityContext | undefined; } catch (_e) { return undefined; }
@@ -308,9 +307,10 @@ struct Index {
     const ctx = this.hostContext(); if (!ctx) { return; }
     window.getLastWindow(ctx).then((win: window.Window) => { this.cachedWin = win; fn(win); }).catch(() => {});
   }
-  private appSubDir(sub: string): string {
-    const ctx = this.hostContext(); return ctx?.filesDir ? `${ctx.filesDir}/${sub}` : `/data/storage/el2/base/haps/entry/files/${sub}`;
+  private filesBaseDir(): string {
+    return this.hostContext()?.filesDir || '/data/storage/el2/base/haps/entry/files';
   }
+  private appSubDir(sub: string): string { return `${this.filesBaseDir()}/${sub}`; }
   private patchSettings(mutator: (draft: BrowserSettings) => void): void {
     const next = cloneSettings(this.settings); mutator(next); this.updateSettings(next);
   }
@@ -449,14 +449,27 @@ struct Index {
     } catch (_e) {}
   }
 
-  private openOmnibox(): void { this.setSideDockExpanded(false); this.ensureSecondaryHydrated(); this.clearActiveWebSelection(true); this.showOmnibox = true; }
-  private dismissOmnibox(): void { this.showOmnibox = false; this.restoreActiveWebIfNeeded(); }
-  private openDownloads(): void { this.setSideDockExpanded(false); this.ensureSecondaryHydrated(); this.clearActiveWebSelection(); this.showDownloads = true; }
-  private openPanel(panel: ActivePanelType): void { this.setSideDockExpanded(false); this.ensureSecondaryHydrated(); this.clearActiveWebSelection(); this.activePanel = panel; }
-  private openPerformanceCenter(): void { this.setSideDockExpanded(false); this.clearActiveWebSelection(); this.uiRevision++; this.showPerformanceSheet = true; }
-  private openTabSwitcher(): void {
+  private prepareOverlay(hydrateSecondary: boolean = false, deferReactivate: boolean = false): void {
     this.setSideDockExpanded(false);
-    this.clearActiveWebSelection();
+    if (hydrateSecondary) { this.ensureSecondaryHydrated(); }
+    this.clearActiveWebSelection(deferReactivate);
+  }
+  private dismissTabScopedOverlays(keepTabSwitcher: boolean = false, keepBlockedPopupsSheet: boolean = false): void {
+    if (!keepTabSwitcher) { this.showTabSwitcher = false; }
+    this.showFindBar = false; this.showSiteInfo = false; this.showMediaSniffSheet = false;
+    if (!keepBlockedPopupsSheet) { this.showBlockedPopupsSheet = false; }
+  }
+  private cancelPullGesture(): void {
+    this.pullEligible = false; this.pullHapticFired = false;
+    if (this.pullDistanceVp !== 0) { this.pullDistanceVp = 0; }
+  }
+  private openOmnibox(): void { this.prepareOverlay(true, true); this.showOmnibox = true; }
+  private dismissOmnibox(): void { this.showOmnibox = false; this.restoreActiveWebIfNeeded(); }
+  private openDownloads(): void { this.prepareOverlay(true); this.showDownloads = true; }
+  private openPanel(panel: ActivePanelType): void { this.prepareOverlay(true); this.activePanel = panel; }
+  private openPerformanceCenter(): void { this.prepareOverlay(); this.uiRevision++; this.showPerformanceSheet = true; }
+  private openTabSwitcher(): void {
+    this.prepareOverlay();
     this.captureTabPreview(this.activeTab(), false);
     this.tabSwitcherIncognito = this.activeIsIncognito; this.uiRevision++; this.showTabSwitcher = true;
     // Defer background tab snapshots until after the tab-switcher entrance animation settles
@@ -541,38 +554,38 @@ struct Index {
     }
   }
 
+  private handleSystemPermissionDenied(item: PendingWebPermission, res: SystemPermissionCheckResult, fallbackToast: string): void {
+    this.denyPendingPermission(item);
+    const desc = SitePermissionManager.describePermissionTypes(item.types);
+    if (res.permanentlyDenied && res.deniedPermissions.length > 0) {
+      const perms = res.deniedPermissions.slice();
+      this.showUndo(`系统未授予${desc}权限`, () => {
+        SystemPermissionService.requestPermissionInSettings(this.hostContext() ?? null, perms);
+      }, '去开启', 4500, false);
+    } else {
+      this.toast(fallbackToast.replace('{desc}', desc));
+    }
+  }
+
   private enqueuePermissionRequest(item: PendingWebPermission): void {
     const decision = item.kind === 'screen_capture'
       ? (SitePermissionManager.resolveDecision(item.origin, 'screen_capture', item.isIncognito) === 'block' ? 'block' : 'ask')
       : SitePermissionManager.resolveMultiDecision(item.origin, item.types, item.isIncognito);
 
     if (decision === 'block') {
-      for (let i = 0; i < item.types.length; i++) {
-        SitePermissionManager.markTabPermissionObserved(item.tabId, item.types[i], 'block');
-      }
+      for (let i = 0; i < item.types.length; i++) { SitePermissionManager.markTabPermissionObserved(item.tabId, item.types[i], 'block'); }
       this.denyPendingPermission(item);
       if (item.tabId === this.activeTabId) { this.syncSitePermissionUiState(false); }
       return;
     }
 
     if (decision === 'allow' && item.kind !== 'screen_capture') {
-      SystemPermissionService.ensureSystemPermissions(this.hostContext() ?? null, item.types).then((res) => {
+      SystemPermissionService.ensureSystemPermissions(this.hostContext() ?? null, item.types).then((res: SystemPermissionCheckResult) => {
         if (res.granted) {
-          for (let i = 0; i < item.types.length; i++) {
-            SitePermissionManager.markTabPermissionObserved(item.tabId, item.types[i], 'allow');
-          }
+          for (let i = 0; i < item.types.length; i++) { SitePermissionManager.markTabPermissionObserved(item.tabId, item.types[i], 'allow'); }
           this.grantPendingPermission(item);
         } else {
-          this.denyPendingPermission(item);
-          const desc = SitePermissionManager.describePermissionTypes(item.types);
-          if (res.permanentlyDenied && res.deniedPermissions.length > 0) {
-            const perms = res.deniedPermissions.slice();
-            this.showUndo(`系统未授予${desc}权限`, () => {
-              SystemPermissionService.requestPermissionInSettings(this.hostContext() ?? null, perms);
-            }, '去开启', 4500, false);
-          } else {
-            this.toast(`需要系统${desc}权限才能使用此功能`);
-          }
+          this.handleSystemPermissionDenied(item, res, '需要系统{desc}权限才能使用此功能');
         }
         if (item.tabId === this.activeTabId) { this.syncSitePermissionUiState(false); }
       });
@@ -580,21 +593,15 @@ struct Index {
     }
 
     // Only prompt interactively for active tab (background tabs denied safely)
-    if (item.tabId !== this.activeTabId) {
-      this.denyPendingPermission(item);
-      return;
-    }
+    if (item.tabId !== this.activeTabId) { this.denyPendingPermission(item); return; }
     this.permissionQueue.push(item);
     if (this.activePermItem === null) {
       this.presentNextPermission();
     } else {
+      const d = this.permissionDialogData;
       this.permissionDialogData = {
-        origin: this.permissionDialogData.origin,
-        resourceDesc: this.permissionDialogData.resourceDesc,
-        canRememberAllow: this.permissionDialogData.canRememberAllow,
-        isIncognito: this.permissionDialogData.isIncognito,
-        isSecure: this.permissionDialogData.isSecure,
-        queueTotal: this.permissionQueue.length + 1
+        origin: d.origin, resourceDesc: d.resourceDesc, canRememberAllow: d.canRememberAllow,
+        isIncognito: d.isIncognito, isSecure: d.isSecure, queueTotal: this.permissionQueue.length + 1
       };
     }
   }
@@ -683,7 +690,7 @@ struct Index {
       return;
     }
 
-    SystemPermissionService.ensureSystemPermissions(this.hostContext() ?? null, item.types).then((res) => {
+    SystemPermissionService.ensureSystemPermissions(this.hostContext() ?? null, item.types).then((res: SystemPermissionCheckResult) => {
       if (res.granted) {
         for (let i = 0; i < item.types.length; i++) {
           if (mode === 'allow_always' && SitePermissionManager.canRememberAllow(item.origin, item.types[i], item.isIncognito)) {
@@ -693,16 +700,7 @@ struct Index {
         }
         this.grantPendingPermission(item);
       } else {
-        this.denyPendingPermission(item);
-        const desc = SitePermissionManager.describePermissionTypes(item.types);
-        if (res.permanentlyDenied && res.deniedPermissions.length > 0) {
-          const perms = res.deniedPermissions.slice();
-          this.showUndo(`系统未授予${desc}权限`, () => {
-            SystemPermissionService.requestPermissionInSettings(this.hostContext() ?? null, perms);
-          }, '去开启', 4500, false);
-        } else {
-          this.toast(`系统未授予${desc}权限`);
-        }
+        this.handleSystemPermissionDenied(item, res, '系统未授予{desc}权限');
       }
       this.syncSitePermissionUiState();
       this.presentNextPermission();
@@ -711,38 +709,44 @@ struct Index {
 
   private openSiteSettings(initialOrigin: string = '', initialPerm: SitePermissionType | '' = ''): void {
     this.clearActiveWebSelection();
-    this.siteSettingsInitialOrigin = initialOrigin;
-    this.siteSettingsInitialPerm = initialPerm;
-    this.syncSitePermissionUiState(false);
-    this.showSiteSettingsOverlay = true;
+    this.siteSettingsInitialOrigin = initialOrigin; this.siteSettingsInitialPerm = initialPerm;
+    this.syncSitePermissionUiState(false); this.showSiteSettingsOverlay = true;
   }
 
   private openBlockedPopupsSheet(): void {
-    this.setSideDockExpanded(false);
-    this.clearActiveWebSelection();
-    this.syncSitePermissionUiState(false, true);
-    this.showBlockedPopupsSheet = true;
+    this.prepareOverlay();
+    this.syncSitePermissionUiState(false, true); this.showBlockedPopupsSheet = true;
+  }
+
+  private resetSitePermissionsWithUndo(origin: string, isIncognito: boolean = false, emptyToast: string = ''): void {
+    const norm = SitePermissionManager.normalizeOrigin(origin);
+    if (norm.length === 0) { return; }
+    const snap = SitePermissionManager.getEntriesForOrigin(norm, isIncognito);
+    const host = SitePermissionManager.extractDisplayHost(norm);
+    SitePermissionManager.resetOriginOverrides(norm, isIncognito);
+    this.syncSitePermissionUiState(true);
+    if (snap.length > 0) {
+      this.showUndo(`已重置 ${host} 的权限`, () => {
+        for (let i = 0; i < snap.length; i++) {
+          const e = snap[i];
+          SitePermissionManager.setSiteOverride(e.origin, e.type, e.decision, isIncognito);
+        }
+        this.syncSitePermissionUiState(true);
+      });
+    } else {
+      this.toast(emptyToast.length > 0 ? emptyToast : `已重置 ${host} 的所有权限`);
+    }
   }
 
   private handleGlobalPermissionDefaultChanged(type: SitePermissionType, decision: SitePermissionDecision): void {
     SitePermissionManager.setGlobalDefault(type, decision);
-    if (type === 'popups') {
-      const nextBlock = decision === 'block';
-      if (this.settings.adBlockBlockPopups !== nextBlock) {
-        const d = cloneSettings(this.settings);
-        d.adBlockBlockPopups = nextBlock;
-        this.settings = d;
-        AdBlocker.setPopupGuardEnabled(nextBlock);
-        StorageService.saveSettings(d);
-      }
-    } else if (type === 'app_launch') {
-      const nextBlock = decision === 'block';
-      if (this.settings.blockAppSchemes !== nextBlock) {
-        const d = cloneSettings(this.settings);
-        d.blockAppSchemes = nextBlock;
-        this.settings = d;
-        StorageService.saveSettings(d);
-      }
+    const nextBlock = decision === 'block';
+    if (type === 'popups' && this.settings.adBlockBlockPopups !== nextBlock) {
+      const d = cloneSettings(this.settings); d.adBlockBlockPopups = nextBlock; this.settings = d;
+      AdBlocker.setPopupGuardEnabled(nextBlock); StorageService.saveSettings(d);
+    } else if (type === 'app_launch' && this.settings.blockAppSchemes !== nextBlock) {
+      const d = cloneSettings(this.settings); d.blockAppSchemes = nextBlock; this.settings = d;
+      StorageService.saveSettings(d);
     }
     this.syncSitePermissionUiState();
     this.toast(`${SitePermissionManager.getMeta(type).label}默认策略：${SitePermissionManager.decisionLabel(type, decision)}`);
@@ -975,7 +979,7 @@ struct Index {
     if (this.loaded || !this.storageReady) { return; }
     this.loaded = true; this.privacyAccepted = StorageService.isPrivacyAccepted();
     AppStorage.setOrCreate<boolean>('privacyAccepted', this.privacyAccepted);
-    FaviconService.init(this.hostContext()?.filesDir || '/data/storage/el2/base/haps/entry/files');
+    FaviconService.init(this.filesBaseDir());
     this.settings = StorageService.loadSettings(); this.shortcuts = ShortcutService.loadShortcuts();
     UserAgentManager.setGlobalPreset(this.settings.userAgentPreset, this.settings.customUserAgent, false);
     AdBlocker.setEnabled(this.settings.adBlockEnabled);
@@ -1010,14 +1014,15 @@ struct Index {
       this.showAdBlockRulesSheet || this.showSiteSettingsOverlay;
   }
 
+  private isChromeStatusBarMode(): boolean {
+    const isTop = this.viewport.effectiveToolbarPosition === ToolbarPosition.TOP;
+    return this.activeIsNewTab || this.activeLoadError.length > 0 || this.hasFullScreenOverlay() ||
+      (isTop && (this.viewport.effectiveToolbarVisible || this.showFindBar));
+  }
+
   private effectiveStatusBarBg(): string {
     if (this.isFullScreenVideo) { return '#000000'; }
-    const topBarOccupyingStatus = this.viewport.effectiveToolbarPosition === ToolbarPosition.TOP && this.viewport.effectiveToolbarVisible;
-    const topFindBar = this.showFindBar && this.viewport.effectiveToolbarPosition === ToolbarPosition.TOP;
-    if (this.activeIsNewTab || this.activeLoadError.length > 0 || this.hasFullScreenOverlay() ||
-      topBarOccupyingStatus || topFindBar) {
-      return this.palette.pageBg;
-    }
+    if (this.isChromeStatusBarMode()) { return this.palette.pageBg; }
     return StatusBarColorEngine.resolveEffectiveStatusBarColor(
       this.activePageThemeColor, this.activePageThemeNativeDark, this.palette, this.settings.forceWebDark
     );
@@ -1025,25 +1030,19 @@ struct Index {
 
   private syncSystemStatusBar(): void {
     const mediaOverlayActive = this.activePlayingMedia !== null && !this.isMediaPlayerMini;
-    const topBarOccupyingStatus = this.viewport.effectiveToolbarPosition === ToolbarPosition.TOP && this.viewport.effectiveToolbarVisible;
-    const topFindBar = this.showFindBar && this.viewport.effectiveToolbarPosition === ToolbarPosition.TOP;
+    const immersiveDark = mediaOverlayActive || this.isFullScreenVideo;
     let darkStatusBar: boolean;
     let contentColor: string;
-    if (mediaOverlayActive || this.isFullScreenVideo) {
-      darkStatusBar = true;
-      contentColor = '#FFFFFF';
-    } else if (this.activeIsNewTab || this.activeLoadError.length > 0 || this.hasFullScreenOverlay() ||
-      topBarOccupyingStatus || topFindBar) {
-      darkStatusBar = this.palette.isDark;
-      contentColor = this.palette.textPrimary;
+    if (immersiveDark) {
+      darkStatusBar = true; contentColor = '#FFFFFF';
+    } else if (this.isChromeStatusBarMode()) {
+      darkStatusBar = this.palette.isDark; contentColor = this.palette.textPrimary;
     } else {
-      const bg = this.effectiveStatusBarBg();
-      const light = StatusBarColorEngine.isLightColor(bg);
-      darkStatusBar = !light;
-      contentColor = light ? '#1F1F1F' : '#FFFFFF';
+      const light = StatusBarColorEngine.isLightColor(this.effectiveStatusBarBg());
+      darkStatusBar = !light; contentColor = light ? '#1F1F1F' : '#FFFFFF';
     }
-    const navDark = (mediaOverlayActive || this.isFullScreenVideo) ? true : this.palette.isDark;
-    const navFg = (mediaOverlayActive || this.isFullScreenVideo) ? '#FFFFFF' : this.palette.textPrimary;
+    const navDark = immersiveDark ? true : this.palette.isDark;
+    const navFg = immersiveDark ? '#FFFFFF' : this.palette.textPrimary;
     const barKey = `${darkStatusBar ? '1' : '0'}_${contentColor}_${navDark ? '1' : '0'}_${navFg}`;
     if (this.lastSystemBarKey === barKey) { return; }
     this.lastSystemBarKey = barKey;
@@ -1119,34 +1118,30 @@ struct Index {
     return this.settings.fabPositionMode === FabPositionMode.LEFT ? 'left' : (this.settings.fabPositionMode === FabPositionMode.RIGHT ? 'right' : this.detectedHand);
   }
 
+  private clearIncognitoSessionIfEmpty(remainingTabs: BrowserTab[]): boolean {
+    if (remainingTabs.some((t: BrowserTab) => t.isIncognito)) { return false; }
+    if (this.activePlayingMedia !== null && this.activePlayingIsIncognito) { this.closeMediaPlayer(); }
+    KernelOptimizer.clearIncognitoSession();
+    AdBlocker.clearIncognitoSession();
+    SitePermissionManager.clearIncognitoSession();
+    this.syncAdBlockUiState(true);
+    this.syncSitePermissionUiState();
+    return true;
+  }
+
   private closeNewTabAndReturn(newTabId: string, originTabId: string): void {
     const target = this.tabs.find((t: BrowserTab) => t.id === newTabId);
     if (target && !canCloseTab(target)) {
-      fireHaptic(HAPTIC_TICK);
-      this.toast('该标签页已锁定，请先解锁后再关闭');
-      return;
+      fireHaptic(HAPTIC_TICK); this.toast('该标签页已锁定，请先解锁后再关闭'); return;
     }
-    if (this.activePlayingMedia !== null && this.activePlayingTabId === newTabId) {
-      this.closeMediaPlayer();
-    }
+    if (this.activePlayingMedia !== null && this.activePlayingTabId === newTabId) { this.closeMediaPlayer(); }
     if (target) { this.disposeTab(target); }
     this.tabs = this.tabs.filter((t: BrowserTab) => t.id !== newTabId);
-    if (target?.isIncognito && !this.tabs.some((t: BrowserTab) => t.isIncognito)) {
-      if (this.activePlayingMedia !== null && this.activePlayingIsIncognito) {
-        this.closeMediaPlayer();
-      }
-      KernelOptimizer.clearIncognitoSession();
-      AdBlocker.clearIncognitoSession();
-      SitePermissionManager.clearIncognitoSession();
-      this.syncAdBlockUiState();
-      this.syncSitePermissionUiState();
-    }
+    if (target?.isIncognito) { this.clearIncognitoSessionIfEmpty(this.tabs); }
     if (this.tabs.length === 0) { this.createTab('', false, true); return; }
-    if (originTabId.length > 0 && this.tabs.some((t: BrowserTab) => t.id === originTabId)) {
-      this.activateTab(originTabId);
-    } else {
-      this.activateTab(this.tabs[this.tabs.length - 1].id);
-    }
+    const nextId = (originTabId.length > 0 && this.tabs.some((t: BrowserTab) => t.id === originTabId))
+      ? originTabId : this.tabs[this.tabs.length - 1].id;
+    this.activateTab(nextId);
   }
 
   private notifyNewTabOpened(newTab: BrowserTab, originTabId: string, inBackground: boolean): void {
@@ -1202,13 +1197,11 @@ struct Index {
     TabPreviewCache.touch(id); KernelOptimizer.wakeTab(target);
     this.activeTabId = id;
     if (!keepTabSwitcher) { this.tabSwitcherIncognito = target.isIncognito; }
-    this.isToolbarVisible = true;
-    this.showScrollTopFab = false; this.isPullRefreshing = false; this.pullDistanceVp = 0; this.webPtrTouchDecision = 'pending'; this.setSideDockExpanded(false); this.lastScrollY = target.lastScrollY;
-    this.isPageScrolled = target.lastScrollY > 16; this.scrollFreezeUntil = 0;
-    this.scrollAccum = 0;
-    if (!keepTabSwitcher) { this.showTabSwitcher = false; }
-    this.showFindBar = false; this.showSiteInfo = false;
-    this.showMediaSniffSheet = false; if (!keepBlockedPopupsSheet) { this.showBlockedPopupsSheet = false; }
+    this.isToolbarVisible = true; this.showScrollTopFab = false; this.isPullRefreshing = false;
+    this.cancelPullGesture(); this.webPtrTouchDecision = 'pending'; this.setSideDockExpanded(false);
+    this.lastScrollY = target.lastScrollY; this.isPageScrolled = target.lastScrollY > 16;
+    this.scrollFreezeUntil = 0; this.scrollAccum = 0;
+    this.dismissTabScopedOverlays(keepTabSwitcher, keepBlockedPopupsSheet);
     this.applyMemory(); KernelOptimizer.syncTabActivity(this.tabs, id); this.syncState(); this.syncActiveSniffedMedia(); this.persistSession();
     if (!target.isNewTab && !target.isSleeping && target.isControllerAttached && target.themeColor.length === 0) {
       this.scheduleThemeColorSample(target, 60);
@@ -1219,30 +1212,68 @@ struct Index {
     this.activateTab(nextId);
     const a = this.activeTab(); if (a !== null) { this.toast(`切换到：${a.isNewTab ? '新标签页' : UrlHelper.displayTitle(a.title, a.url)}`); }
   }
-  private detachAllWebBridges(t: BrowserTab): void {
-    if (t.hasController()) {
-      const ctrl = t.controller;
-      if (t.isControllerAttached) {
-        if (this.boundAdBlockControllers.has(ctrl)) {
-          try { ctrl.deleteJavaScriptRegister(MOLLY_ADBLOCK_BRIDGE_NAME); } catch (_e) {}
-        }
-        if (this.boundThemeColorControllers.has(ctrl)) {
-          try { ctrl.deleteJavaScriptRegister(MOLLY_THEME_COLOR_BRIDGE); } catch (_e) {}
-        }
-        if (this.boundPtrControllers.has(ctrl)) {
-          try { ctrl.deleteJavaScriptRegister(MOLLY_PTR_BRIDGE_NAME); } catch (_e) {}
-        }
-        if (this.boundMediaControllers.has(ctrl)) {
-          try { ctrl.deleteJavaScriptRegister(MOLLY_MEDIA_BRIDGE_NAME); } catch (_e) {}
-        }
-      }
-      this.boundMediaControllers.delete(ctrl);
-      this.boundAdBlockControllers.delete(ctrl);
-      this.boundPtrControllers.delete(ctrl);
-      this.boundThemeColorControllers.delete(ctrl);
+  private registerTabBridge(
+    tab: BrowserTab,
+    boundSet: WeakSet<webview.WebviewController>,
+    bridgeName: string,
+    handler: (payload: string) => void
+  ): void {
+    if (!tab.isControllerAttached || boundSet.has(tab.controller)) { return; }
+    const proxy: WebReportBridgeProxy = { report: handler };
+    try {
+      tab.controller.registerJavaScriptProxy(proxy, bridgeName, [], ['report']);
+      boundSet.add(tab.controller);
+    } catch (_e) {}
+  }
+  private unregisterTabBridge(
+    tab: BrowserTab,
+    boundSet: WeakSet<webview.WebviewController>,
+    bridgeName: string,
+    stopScript: string = ''
+  ): void {
+    if (!tab.hasController()) { return; }
+    const ctrl = tab.controller;
+    if (tab.isControllerAttached) {
+      if (stopScript.length > 0) { try { ctrl.runJavaScript(stopScript).catch(() => {}); } catch (_e) {} }
+      if (boundSet.has(ctrl)) { try { ctrl.deleteJavaScriptRegister(bridgeName); } catch (_e) {} }
     }
+    boundSet.delete(ctrl);
+  }
+  private detachAllWebBridges(t: BrowserTab): void {
+    this.unregisterTabBridge(t, this.boundAdBlockControllers, MOLLY_ADBLOCK_BRIDGE_NAME);
+    this.unregisterTabBridge(t, this.boundThemeColorControllers, MOLLY_THEME_COLOR_BRIDGE);
+    this.unregisterTabBridge(t, this.boundPtrControllers, MOLLY_PTR_BRIDGE_NAME);
+    this.unregisterTabBridge(t, this.boundMediaControllers, MOLLY_MEDIA_BRIDGE_NAME);
     this.livePtrBridgeTabs.delete(t.id);
     this.liveThemeBridgeTabs.delete(t.id);
+  }
+  private forEachActiveControllerTab(fn: (t: BrowserTab) => void): void {
+    for (let i = 0; i < this.tabs.length; i++) {
+      const t = this.tabs[i];
+      if (t.isControllerAttached && !t.isSleeping && !t.isNewTab) { fn(t); }
+    }
+  }
+  private injectHostCosmetic(tab: BrowserTab): void {
+    if (!tab.isControllerAttached) { return; }
+    const hostCss = AdBlocker.getHostCosmeticInjectScript(tab.url, tab.isIncognito);
+    if (hostCss.length > 0) { try { tab.controller.runJavaScript(hostCss).catch(() => {}); } catch (_err) {} }
+  }
+  private shouldBlockExternalScheme(tab: BrowserTab, url: string): boolean {
+    if (ResourceAccelerator.isSafeNavigationScheme(url)) { return false; }
+    const decision = SitePermissionManager.resolveDecision(tab.url, 'app_launch', tab.isIncognito);
+    SitePermissionManager.markTabPermissionObserved(tab.id, 'app_launch', decision);
+    if (decision === 'block') {
+      if (tab.id === this.activeTabId) { this.syncSitePermissionUiState(false); }
+      this.toast('已拦截外部应用唤起');
+      return true;
+    }
+    return false;
+  }
+  private startTabRefresh(t: BrowserTab, c: webview.WebviewController): boolean {
+    try {
+      t.loadError = ''; t.isLoading = true; t.isReaderMode = false; t.progress = 15; c.refresh(); this.syncState();
+      return true;
+    } catch (_e) { return false; }
   }
   private prepareTabForSleep(t: BrowserTab): void {
     this.detachAllWebBridges(t);
@@ -1302,16 +1333,7 @@ struct Index {
       this.disposeTab(closed);
     }
     this.tabs = this.tabs.filter((t: BrowserTab) => t.id !== id);
-    if (closed?.isIncognito && !this.tabs.some((t: BrowserTab) => t.isIncognito)) {
-      if (this.activePlayingMedia !== null && this.activePlayingIsIncognito) {
-        this.closeMediaPlayer();
-      }
-      KernelOptimizer.clearIncognitoSession();
-      AdBlocker.clearIncognitoSession();
-      SitePermissionManager.clearIncognitoSession();
-      this.syncAdBlockUiState();
-      this.syncSitePermissionUiState();
-    }
+    if (closed?.isIncognito) { this.clearIncognitoSessionIfEmpty(this.tabs); }
     if (this.tabs.length === 0) { this.createTab('', false, true); return; }
     if (this.activeTabId === id) {
       const nextId = this.pickFallbackTabIdAfterClose(closedIdx, closed ? closed.isIncognito : false);
@@ -1331,26 +1353,14 @@ struct Index {
     }
     const closedIds: Set<string> = new Set<string>();
     for (let i = 0; i < part.closedTabs.length; i++) {
-      const t = part.closedTabs[i];
-      closedIds.add(t.id);
+      const t = part.closedTabs[i]; closedIds.add(t.id);
       if (!incognito) { this.pushRecentlyClosed(t); }
       this.disposeTab(t);
     }
     const keep = part.keptTabs;
-    if (incognito) {
-      const hasRemainingIncognito = keep.some((t: BrowserTab) => t.isIncognito);
-      if (!hasRemainingIncognito) {
-        if (this.activePlayingMedia !== null && this.activePlayingIsIncognito) {
-          this.closeMediaPlayer();
-        }
-        KernelOptimizer.clearIncognitoSession();
-        AdBlocker.clearIncognitoSession();
-        SitePermissionManager.clearIncognitoSession();
-        this.syncAdBlockUiState();
-        this.syncSitePermissionUiState();
-      } else if (this.activePlayingMedia !== null && closedIds.has(this.activePlayingTabId)) {
-        this.closeMediaPlayer();
-      }
+    if (incognito && !this.clearIncognitoSessionIfEmpty(keep) &&
+      this.activePlayingMedia !== null && closedIds.has(this.activePlayingTabId)) {
+      this.closeMediaPlayer();
     }
     this.tabs = keep;
     if (keep.length === 0) { this.createTab('', false, true); }
@@ -1451,16 +1461,15 @@ struct Index {
   }
   private reloadOrStop(): void {
     this.withCtrl((c: webview.WebviewController, t: BrowserTab) => {
-      if (t.isLoading) { c.stop(); t.isLoading = false; }
-      else { t.loadError = ''; t.isLoading = true; t.isReaderMode = false; t.progress = 15; c.refresh(); }
-      this.syncState();
+      if (t.isLoading) { c.stop(); t.isLoading = false; this.syncState(); }
+      else { this.startTabRefresh(t, c); }
     });
   }
   private triggerPullRefresh(): void {
     const a = this.activeTab();
-    if (a === null || a.isNewTab || !a.isControllerAttached) { this.isPullRefreshing = false; return; }
-    try { a.loadError = ''; a.isLoading = true; a.isReaderMode = false; a.progress = 15; a.controller.refresh(); this.syncState(); }
-    catch (_e) { this.isPullRefreshing = false; return; }
+    if (a === null || a.isNewTab || !a.isControllerAttached || !this.startTabRefresh(a, a.controller)) {
+      this.isPullRefreshing = false; return;
+    }
     if (this.pullTimerId !== -1) { clearTimeout(this.pullTimerId); }
     this.pullTimerId = setTimeout(() => { this.pullTimerId = -1; this.isPullRefreshing = false; }, 1200);
   }
@@ -1691,9 +1700,7 @@ struct Index {
     }
     if (renderChanged) { this.toast('渲染进程模式已保存，重启 Molly 后生效'); }
     if (uaChanged) {
-      for (let i = 0; i < this.tabs.length; i++) {
-        if (this.tabs[i].isControllerAttached && !this.tabs[i].isSleeping) { UserAgentManager.applyToController(this.tabs[i].controller, this.tabs[i].isDesktopMode); }
-      }
+      this.forEachActiveControllerTab((t: BrowserTab) => UserAgentManager.applyToController(t.controller, t.isDesktopMode));
       this.withCtrl((c: webview.WebviewController) => c.refresh());
       this.toast(`已切换 UA：${UserAgentManager.getPresetById(next.userAgentPreset).name}`);
     }
@@ -1720,25 +1727,26 @@ struct Index {
     this.streamDownloadStates = nextStates;
   }
 
-  private syncAdBlockUiState(): void {
+  private syncAdBlockUiState(rulesChanged: boolean = true): void {
     this.adBlockSummary = AdBlocker.getSummary();
     this.adBlockCustomRules = this.activeIsIncognito ? AdBlocker.getIncognitoCustomRules() : AdBlocker.getCustomRules();
     this.adBlockSubscriptions = AdBlocker.getSubscriptions();
     this.adBlockWhitelist = this.activeIsIncognito ? AdBlocker.getIncognitoWhitelistArray() : AdBlocker.getWhitelistArray();
-    this.adBlockRevision++;
+    if (rulesChanged) { this.adBlockRevision++; }
   }
 
   private getDocumentStartScripts(isIncognito: boolean): Array<ScriptItem> {
-    const key = `${isIncognito ? '1' : '0'}_${this.settings.adBlockEnabled}_${this.adBlockRevision}_${this.settings.mediaSnifferEnabled}_${this.settings.pullToRefreshEnabled}`;
-    if (!isIncognito && key === this.cachedDocStartNormalKey) {
+    if (this.adBlockRevision < 0) { return []; }
+    const abScripts: Array<ScriptItem> | null = this.settings.adBlockEnabled ? AdBlocker.getDocumentStartScripts(isIncognito) : null;
+    const key = `${this.settings.adBlockEnabled ? 1 : 0}_${this.settings.mediaSnifferEnabled ? 1 : 0}_${this.settings.pullToRefreshEnabled ? 1 : 0}`;
+    if (!isIncognito && key === this.cachedDocStartNormalKey && abScripts === this.cachedDocStartNormalAbRef) {
       return this.cachedDocStartNormal;
     }
-    if (isIncognito && key === this.cachedDocStartIncognitoKey) {
+    if (isIncognito && key === this.cachedDocStartIncognitoKey && abScripts === this.cachedDocStartIncognitoAbRef) {
       return this.cachedDocStartIncognito;
     }
     const list: Array<ScriptItem> = [];
-    if (this.settings.adBlockEnabled) {
-      const abScripts = AdBlocker.getDocumentStartScripts(isIncognito);
+    if (abScripts !== null) {
       for (let i = 0; i < abScripts.length; i++) { list.push(abScripts[i]); }
     }
     if (this.settings.mediaSnifferEnabled) {
@@ -1750,11 +1758,9 @@ struct Index {
     }
     list.push({ script: StatusBarColorEngine.getDocumentStartScript(), scriptRules: ['*'] });
     if (isIncognito) {
-      this.cachedDocStartIncognitoKey = key;
-      this.cachedDocStartIncognito = list;
+      this.cachedDocStartIncognitoKey = key; this.cachedDocStartIncognitoAbRef = abScripts; this.cachedDocStartIncognito = list;
     } else {
-      this.cachedDocStartNormalKey = key;
-      this.cachedDocStartNormal = list;
+      this.cachedDocStartNormalKey = key; this.cachedDocStartNormalAbRef = abScripts; this.cachedDocStartNormal = list;
     }
     return list;
   }
@@ -1762,240 +1768,138 @@ struct Index {
   private syncTabCosmetic(tab: BrowserTab): void {
     if (!tab.isControllerAttached || tab.isSleeping || tab.isNewTab) { return; }
     const script = AdBlocker.getSyncPageCosmeticScript(tab.url, tab.isIncognito);
-    if (script.length > 0) {
-      try { tab.controller.runJavaScript(script).catch(() => {}); } catch (_e) {}
-    }
+    if (script.length > 0) { try { tab.controller.runJavaScript(script).catch(() => {}); } catch (_e) {} }
   }
 
   private syncMountedTabsForHost(targetHost: string = ''): void {
     const normTarget = targetHost.length > 0 ? AdBlockRuleEngine.normalizeHost(targetHost) : '';
-    for (let i = 0; i < this.tabs.length; i++) {
-      const t = this.tabs[i];
-      if (!t.isControllerAttached || t.isSleeping || t.isNewTab) { continue; }
+    this.forEachActiveControllerTab((t: BrowserTab) => {
       if (normTarget.length > 0) {
         const tabHost = AdBlockRuleEngine.normalizeHost(t.url);
-        if (!AdBlockRuleEngine.isDomainMatch(tabHost, normTarget) && !AdBlockRuleEngine.isDomainMatch(normTarget, tabHost)) {
-          continue;
-        }
+        if (!AdBlockRuleEngine.isDomainMatch(tabHost, normTarget) && !AdBlockRuleEngine.isDomainMatch(normTarget, tabHost)) { return; }
       }
       AdBlocker.applyControllerAdsBlock(t.controller, t.url, t.isIncognito);
       this.syncTabCosmetic(t);
-    }
+    });
   }
 
   private closeElementPicker(): void {
     this.isElementPickerActive = false;
-    const active = this.activeTab();
-    if (active !== null && active.isControllerAttached && !active.isNewTab) {
-      try {
-        active.controller.runJavaScript('(function(){if(window.__mollyPickerCleanup)window.__mollyPickerCleanup();})();').catch(() => {});
-      } catch (_e) {}
-    }
+    this.withCtrl((c: webview.WebviewController) => {
+      c.runJavaScript('(function(){if(window.__mollyPickerCleanup)window.__mollyPickerCleanup();})();').catch(() => {});
+    });
   }
 
   private setSubUpdating(id: string, active: boolean): void {
     const exists = this.updatingSubIds.indexOf(id) >= 0;
-    if (active && !exists) {
-      this.updatingSubIds = [...this.updatingSubIds, id];
-    } else if (!active && exists) {
-      this.updatingSubIds = this.updatingSubIds.filter((x: string) => x !== id);
-    }
+    if (active && !exists) { this.updatingSubIds = [...this.updatingSubIds, id]; }
+    else if (!active && exists) { this.updatingSubIds = this.updatingSubIds.filter((x: string) => x !== id); }
   }
 
   private attachAdBlockBridge(tab: BrowserTab): void {
-    if (!this.settings.adBlockEnabled || !tab.isControllerAttached || this.boundAdBlockControllers.has(tab.controller)) { return; }
-    const proxy: AdBlockBridgeProxy = {
-      report: (payloadJson: string): void => {
-        const evt = AdBlocker.parseBridgePayload(payloadJson);
-        if (evt === null) { return; }
-        if (evt.type === 'pickerClosed') {
-          if (tab.id === this.activeTabId) { this.isElementPickerActive = false; }
-          return;
-        }
-        if (evt.type === 'pickRule') {
-          if (tab.id === this.activeTabId) { this.isElementPickerActive = false; }
-          const rawRule = `${evt.host}##${evt.selector}`;
-          const targetTab = tab;
-          if (tab.isIncognito) {
-            const res = AdBlocker.addIncognitoCustomRule(rawRule);
-            if (res.status === 'added') {
-              tab.blockedCount = AdBlocker.recordBlocked(tab.id, 1);
-              this.scheduleBlockedSync();
-              this.syncAdBlockUiState();
-              this.syncMountedTabsForHost(evt.host);
-              fireHaptic(HAPTIC_TICK);
-              this.showUndo('已隐藏元素（仅本次无痕会话生效，关闭无痕标签后自动清除）', () => {
-                AdBlocker.removeIncognitoCustomRule(res.rule);
-                this.syncAdBlockUiState();
-                this.syncMountedTabsForHost(evt.host);
-              });
-            } else if (res.status === 'duplicate') {
-              this.syncTabCosmetic(targetTab);
-              this.toast('该规则已在当前无痕会话生效');
-            }
-            return;
-          }
-          const res = AdBlocker.addCustomRule(rawRule);
-          if (res.status === 'added') {
-            tab.blockedCount = AdBlocker.recordBlocked(tab.id, 1);
-            this.scheduleBlockedSync();
-            this.syncAdBlockUiState();
-            this.syncMountedTabsForHost(evt.host);
-            fireHaptic(HAPTIC_TICK);
-            this.showUndo(`已隐藏页面元素（${res.rule}）`, () => {
-              AdBlocker.removeCustomRule(res.rule);
-              this.syncAdBlockUiState();
-              this.syncMountedTabsForHost(evt.host);
-            });
-          } else if (res.status === 'duplicate') {
-            this.syncTabCosmetic(targetTab);
-            this.toast('该规则已存在');
-          }
-        }
+    if (!this.settings.adBlockEnabled) { return; }
+    this.registerTabBridge(tab, this.boundAdBlockControllers, MOLLY_ADBLOCK_BRIDGE_NAME, (payloadJson: string) => {
+      const evt = AdBlocker.parseBridgePayload(payloadJson);
+      if (evt === null) { return; }
+      if (tab.id === this.activeTabId) { this.isElementPickerActive = false; }
+      if (evt.type !== 'pickRule') { return; }
+      const rawRule = `${evt.host}##${evt.selector}`;
+      const inc = tab.isIncognito;
+      const res = inc ? AdBlocker.addIncognitoCustomRule(rawRule) : AdBlocker.addCustomRule(rawRule);
+      if (res.status === 'added') {
+        tab.blockedCount = AdBlocker.recordBlocked(tab.id, 1);
+        this.scheduleBlockedSync(); this.syncAdBlockUiState(); this.syncMountedTabsForHost(evt.host);
+        fireHaptic(HAPTIC_TICK);
+        const undoMsg = inc ? '已隐藏元素（仅本次无痕会话生效，关闭无痕标签后自动清除）' : `已隐藏页面元素（${res.rule}）`;
+        this.showUndo(undoMsg, () => {
+          if (inc) { AdBlocker.removeIncognitoCustomRule(res.rule); } else { AdBlocker.removeCustomRule(res.rule); }
+          this.syncAdBlockUiState(); this.syncMountedTabsForHost(evt.host);
+        });
+      } else if (res.status === 'duplicate') {
+        this.syncTabCosmetic(tab);
+        this.toast(inc ? '该规则已在当前无痕会话生效' : '该规则已存在');
       }
-    };
-    try {
-      tab.controller.registerJavaScriptProxy(proxy, MOLLY_ADBLOCK_BRIDGE_NAME, [], ['report']);
-      this.boundAdBlockControllers.add(tab.controller);
-    } catch (_e) {}
+    });
   }
 
   private detachAdBlockBridge(tab: BrowserTab): void {
-    if (tab.isControllerAttached) {
-      try { tab.controller.runJavaScript(AdBlocker.getStopScript()).catch(() => {}); } catch (_e) {}
-      if (this.boundAdBlockControllers.has(tab.controller)) {
-        try { tab.controller.deleteJavaScriptRegister(MOLLY_ADBLOCK_BRIDGE_NAME); } catch (_e) {}
-      }
-    }
-    this.boundAdBlockControllers.delete(tab.controller);
+    this.unregisterTabBridge(tab, this.boundAdBlockControllers, MOLLY_ADBLOCK_BRIDGE_NAME, AdBlocker.getStopScript());
   }
 
   private applyAdBlockSettings(enabled: boolean): void {
     if (!enabled) { this.isElementPickerActive = false; }
-    for (let i = 0; i < this.tabs.length; i++) {
-      const t = this.tabs[i];
-      if (!t.isControllerAttached || t.isSleeping || t.isNewTab) { continue; }
+    this.forEachActiveControllerTab((t: BrowserTab) => {
       AdBlocker.applyControllerAdsBlock(t.controller, t.url, t.isIncognito);
       if (enabled) {
         this.attachAdBlockBridge(t);
-        if (!AdBlocker.isWhitelisted(t.url, t.isIncognito)) {
-          this.syncTabCosmetic(t);
-        }
+        if (!AdBlocker.isWhitelisted(t.url, t.isIncognito)) { this.syncTabCosmetic(t); }
       } else {
         this.detachAdBlockBridge(t);
       }
-    }
+    });
     this.syncAdBlockUiState();
   }
 
   private startElementPicker(): void {
     const active = this.activeTab();
     if (active === null || active.isNewTab || !active.isControllerAttached) { return; }
-    if (!this.settings.adBlockEnabled) {
-      this.toast('请先在设置中开启网页净化与广告拦截');
-      return;
-    }
-    if (AdBlocker.isWhitelisted(active.url, active.isIncognito)) {
-      this.toast('当前站点在白名单中，请先恢复防护');
-      return;
-    }
+    if (!this.settings.adBlockEnabled) { this.toast('请先在设置中开启网页净化与广告拦截'); return; }
+    if (AdBlocker.isWhitelisted(active.url, active.isIncognito)) { this.toast('当前站点在白名单中，请先恢复防护'); return; }
     this.attachAdBlockBridge(active);
     this.isElementPickerActive = true;
     try {
-      active.controller.runJavaScript(AdBlocker.getElementPickerScript()).catch(() => {
-        this.isElementPickerActive = false;
-      });
-    } catch (_e) {
-      this.isElementPickerActive = false;
-    }
+      active.controller.runJavaScript(AdBlocker.getElementPickerScript()).catch(() => { this.isElementPickerActive = false; });
+    } catch (_e) { this.isElementPickerActive = false; }
   }
 
   private openAdBlockRulesSheet(): void {
-    this.ensureAdBlockerReady();
-    this.clearActiveWebSelection();
-    this.syncAdBlockUiState();
-    this.showAdBlockRulesSheet = true;
+    this.ensureAdBlockerReady(); this.clearActiveWebSelection();
+    this.syncAdBlockUiState(false); this.showAdBlockRulesSheet = true;
   }
 
   private addAdBlockCustomRule(raw: string): boolean {
-    if (this.activeIsIncognito) {
-      const res = AdBlocker.addIncognitoCustomRule(raw);
-      if (res.status === 'invalid') {
-        this.toast('规则格式无效，请输入域名、||domain^、/path$popup 或 host##.selector');
-        return false;
-      }
-      if (res.status === 'duplicate') {
-        this.toast('该规则已在当前无痕会话生效');
-        return false;
-      }
-      this.syncAdBlockUiState();
-      this.syncMountedTabsForHost();
-      this.toast(`已添加无痕临时规则：${res.rule}`);
-      return true;
-    }
-    const res = AdBlocker.addCustomRule(raw, () => { this.syncAdBlockUiState(); });
+    const inc = this.activeIsIncognito;
+    const res = inc ? AdBlocker.addIncognitoCustomRule(raw) : AdBlocker.addCustomRule(raw, () => { this.syncAdBlockUiState(); });
     if (res.status === 'invalid') {
       this.toast('规则格式无效，请输入域名、||domain^、/path$popup 或 host##.selector');
       return false;
     }
     if (res.status === 'duplicate') {
-      this.toast('该规则已存在');
+      this.toast(inc ? '该规则已在当前无痕会话生效' : '该规则已存在');
       return false;
     }
-    this.syncAdBlockUiState();
-    this.syncMountedTabsForHost();
-    this.toast(`已添加规则：${res.rule}`);
+    this.syncAdBlockUiState(); this.syncMountedTabsForHost();
+    this.toast(inc ? `已添加无痕临时规则：${res.rule}` : `已添加规则：${res.rule}`);
     return true;
   }
 
   private removeAdBlockCustomRule(rule: string): void {
-    if (this.activeIsIncognito) {
-      if (!AdBlocker.removeIncognitoCustomRule(rule)) { return; }
-      this.syncAdBlockUiState();
-      this.syncMountedTabsForHost();
-      this.showUndo(`已移除无痕规则（${rule}）`, () => {
-        AdBlocker.addIncognitoCustomRule(rule);
-        this.syncAdBlockUiState();
-        this.syncMountedTabsForHost();
-      });
-      return;
-    }
-    if (!AdBlocker.removeCustomRule(rule, () => { this.syncAdBlockUiState(); this.syncMountedTabsForHost(); })) { return; }
-    this.syncAdBlockUiState();
-    this.syncMountedTabsForHost();
-    this.showUndo(`已移除规则（${rule}）`, () => {
-      AdBlocker.addCustomRule(rule, () => { this.syncAdBlockUiState(); });
-      this.syncAdBlockUiState();
-      this.syncMountedTabsForHost();
+    const inc = this.activeIsIncognito;
+    const removed = inc
+      ? AdBlocker.removeIncognitoCustomRule(rule)
+      : AdBlocker.removeCustomRule(rule, () => { this.syncAdBlockUiState(); this.syncMountedTabsForHost(); });
+    if (!removed) { return; }
+    this.syncAdBlockUiState(); this.syncMountedTabsForHost();
+    this.showUndo(inc ? `已移除无痕规则（${rule}）` : `已移除规则（${rule}）`, () => {
+      if (inc) { AdBlocker.addIncognitoCustomRule(rule); }
+      else { AdBlocker.addCustomRule(rule, () => { this.syncAdBlockUiState(); }); }
+      this.syncAdBlockUiState(); this.syncMountedTabsForHost();
     });
   }
 
   private addAdBlockSubscription(name: string, url: string): void {
-    if (!AdBlockSubscriptionService.isValidSubscriptionUrl(url)) {
-      this.toast('订阅地址无效，请输入合法的 HTTP/HTTPS 链接');
-      return;
-    }
+    if (!AdBlockSubscriptionService.isValidSubscriptionUrl(url)) { this.toast('订阅地址无效，请输入合法的 HTTP/HTTPS 链接'); return; }
     const existing = AdBlocker.getSubscriptions();
-    if (existing.some((s: AdBlockSubscription) => s.url === url)) {
-      this.toast('该规则订阅已存在');
-      return;
-    }
-    if (AdBlockSubscriptionService.isInsecureHttpUrl(url)) {
-      this.toast('提示：建议优先使用 HTTPS 规则订阅链接');
-    }
+    if (existing.some((s: AdBlockSubscription) => s.url === url)) { this.toast('该规则订阅已存在'); return; }
+    if (AdBlockSubscriptionService.isInsecureHttpUrl(url)) { this.toast('提示：建议优先使用 HTTPS 规则订阅链接'); }
     const host = AdBlockRuleEngine.extractHost(url);
     const sub: AdBlockSubscription = {
       id: `sub_${Date.now()}_${Math.floor(Math.random() * 999)}`,
       name: name.length > 0 ? name : (host.length > 0 ? host : '自定义规则订阅'),
-      url,
-      enabled: true,
-      ruleCount: 0,
-      updatedAt: 0,
-      lastError: ''
+      url, enabled: true, ruleCount: 0, updatedAt: 0, lastError: ''
     };
-    const next = [sub, ...existing];
-    AdBlocker.setSubscriptions(next, false);
-    this.syncAdBlockUiState();
+    AdBlocker.setSubscriptions([sub, ...existing], false);
+    this.syncAdBlockUiState(false);
     this.refreshAdBlockSubscription(sub.id);
   }
 
@@ -2003,133 +1907,98 @@ struct Index {
     const next = AdBlocker.getSubscriptions().map((s: AdBlockSubscription): AdBlockSubscription =>
       s.id === id ? { id: s.id, name: s.name, url: s.url, enabled, ruleCount: s.ruleCount, updatedAt: s.updatedAt, lastError: s.lastError } : s
     );
-    AdBlocker.setSubscriptions(next, true, () => {
-      this.syncAdBlockUiState();
-      this.syncMountedTabsForHost();
+    AdBlocker.setSubscriptions(next, true, () => { this.syncAdBlockUiState(); this.syncMountedTabsForHost(); });
+    this.syncAdBlockUiState(false);
+  }
+
+  private applySubscriptionFetchResult(id: string, baseDir: string, res: SubscriptionFetchResult, rebuildNow: boolean): boolean {
+    const current = AdBlocker.getSubscriptions();
+    if (!current.some((s: AdBlockSubscription) => s.id === id)) {
+      // Subscription was removed while in flight — discard silently without writing orphan cache
+      return false;
+    }
+    if (res.ok) { AdBlockSubscriptionService.writeCachedText(baseDir, id, res.content); }
+    const latest = current.map((s: AdBlockSubscription): AdBlockSubscription => {
+      if (s.id !== id) { return s; }
+      if (res.ok) {
+        const finalName = s.name === AdBlockRuleEngine.extractHost(s.url) && res.titleHint.length > 0 ? res.titleHint : s.name;
+        return { id: s.id, name: finalName, url: s.url, enabled: s.enabled, ruleCount: res.ruleCount, updatedAt: Date.now(), lastError: '' };
+      }
+      return { id: s.id, name: s.name, url: s.url, enabled: s.enabled, ruleCount: s.ruleCount, updatedAt: s.updatedAt, lastError: res.error };
     });
-    this.syncAdBlockUiState();
+    if (rebuildNow) {
+      AdBlocker.setSubscriptions(latest, res.ok, () => { this.syncAdBlockUiState(); this.syncMountedTabsForHost(); });
+    } else {
+      AdBlocker.setSubscriptions(latest, false);
+    }
+    this.syncAdBlockUiState(false);
+    return true;
   }
 
   private refreshAdBlockSubscription(id: string): void {
     if (this.updatingSubIds.indexOf(id) >= 0) { return; }
-    const list = AdBlocker.getSubscriptions();
-    const target = list.find((s: AdBlockSubscription) => s.id === id);
+    const target = AdBlocker.getSubscriptions().find((s: AdBlockSubscription) => s.id === id);
     if (!target) { return; }
-    const baseDir = this.hostContext()?.filesDir || '/data/storage/el2/base/haps/entry/files';
+    const baseDir = this.filesBaseDir();
     this.setSubUpdating(id, true);
-    AdBlockSubscriptionService.fetchSubscription(target).then((res) => {
+    AdBlockSubscriptionService.fetchSubscription(target).then((res: SubscriptionFetchResult) => {
       this.setSubUpdating(id, false);
-      const current = AdBlocker.getSubscriptions();
-      if (!current.some((s: AdBlockSubscription) => s.id === id)) {
-        // Subscription was removed while in flight — discard silently without writing orphan cache
-        return;
+      if (this.applySubscriptionFetchResult(id, baseDir, res, true)) {
+        this.toast(res.ok ? `已更新订阅，解析 ${res.ruleCount} 条规则` : `更新失败：${res.error}`);
       }
-      if (res.ok) {
-        AdBlockSubscriptionService.writeCachedText(baseDir, id, res.content);
-      }
-      const latest = current.map((s: AdBlockSubscription): AdBlockSubscription => {
-        if (s.id !== id) { return s; }
-        if (res.ok) {
-          const finalName = s.name === AdBlockRuleEngine.extractHost(s.url) && res.titleHint.length > 0 ? res.titleHint : s.name;
-          return { id: s.id, name: finalName, url: s.url, enabled: s.enabled, ruleCount: res.ruleCount, updatedAt: Date.now(), lastError: '' };
-        }
-        return { id: s.id, name: s.name, url: s.url, enabled: s.enabled, ruleCount: s.ruleCount, updatedAt: s.updatedAt, lastError: res.error };
-      });
-      AdBlocker.setSubscriptions(latest, res.ok, () => {
-        this.syncAdBlockUiState();
-        this.syncMountedTabsForHost();
-      });
-      this.syncAdBlockUiState();
-      this.toast(res.ok ? `已更新订阅，解析 ${res.ruleCount} 条规则` : `更新失败：${res.error}`);
     }).catch(() => {
       this.setSubUpdating(id, false);
-      if (AdBlocker.getSubscriptions().some((s: AdBlockSubscription) => s.id === id)) {
-        this.toast('更新规则订阅失败');
-      }
+      if (AdBlocker.getSubscriptions().some((s: AdBlockSubscription) => s.id === id)) { this.toast('更新规则订阅失败'); }
     });
   }
 
   private refreshAllAdBlockSubscriptions(): void {
     const subs = AdBlocker.getSubscriptions().filter((s: AdBlockSubscription) => s.enabled && this.updatingSubIds.indexOf(s.id) < 0);
-    if (subs.length === 0) {
-      this.toast('暂无需要更新的已启用订阅');
-      return;
-    }
-    const baseDir = this.hostContext()?.filesDir || '/data/storage/el2/base/haps/entry/files';
-    for (let i = 0; i < subs.length; i++) {
-      this.setSubUpdating(subs[i].id, true);
-    }
+    if (subs.length === 0) { this.toast('暂无需要更新的已启用订阅'); return; }
+    const baseDir = this.filesBaseDir();
+    for (let i = 0; i < subs.length; i++) { this.setSubUpdating(subs[i].id, true); }
     let okCount = 0;
     let remaining = subs.length;
     const onOneDone = (): void => {
       remaining--;
       if (remaining > 0) { return; }
-      AdBlocker.rebuildAllRulesAsync(true, () => {
-        this.syncAdBlockUiState();
-        this.syncMountedTabsForHost();
-      });
+      AdBlocker.rebuildAllRulesAsync(true, () => { this.syncAdBlockUiState(); this.syncMountedTabsForHost(); });
       this.toast(`订阅更新完成：成功 ${okCount}/${subs.length} 个`);
     };
     for (let i = 0; i < subs.length; i++) {
       const sub = subs[i];
-      AdBlockSubscriptionService.fetchSubscription(sub).then((res) => {
+      AdBlockSubscriptionService.fetchSubscription(sub).then((res: SubscriptionFetchResult) => {
         this.setSubUpdating(sub.id, false);
-        const current = AdBlocker.getSubscriptions();
-        if (current.some((s: AdBlockSubscription) => s.id === sub.id)) {
-          if (res.ok) {
-            okCount++;
-            AdBlockSubscriptionService.writeCachedText(baseDir, sub.id, res.content);
-          }
-          const latest = current.map((s: AdBlockSubscription): AdBlockSubscription => {
-            if (s.id !== sub.id) { return s; }
-            if (res.ok) {
-              const finalName = s.name === AdBlockRuleEngine.extractHost(s.url) && res.titleHint.length > 0 ? res.titleHint : s.name;
-              return { id: s.id, name: finalName, url: s.url, enabled: s.enabled, ruleCount: res.ruleCount, updatedAt: Date.now(), lastError: '' };
-            }
-            return { id: s.id, name: s.name, url: s.url, enabled: s.enabled, ruleCount: s.ruleCount, updatedAt: s.updatedAt, lastError: res.error };
-          });
-          AdBlocker.setSubscriptions(latest, false);
-          this.syncAdBlockUiState();
-        }
+        if (this.applySubscriptionFetchResult(sub.id, baseDir, res, false) && res.ok) { okCount++; }
         onOneDone();
-      }).catch(() => {
-        this.setSubUpdating(sub.id, false);
-        onOneDone();
-      });
+      }).catch(() => { this.setSubUpdating(sub.id, false); onOneDone(); });
     }
   }
 
   private removeAdBlockSubscription(id: string): void {
-    const baseDir = this.hostContext()?.filesDir || '/data/storage/el2/base/haps/entry/files';
     AdBlockSubscriptionService.cancelFetch(id);
     this.setSubUpdating(id, false);
-    AdBlockSubscriptionService.deleteCachedFile(baseDir, id);
+    AdBlockSubscriptionService.deleteCachedFile(this.filesBaseDir(), id);
     const next = AdBlocker.getSubscriptions().filter((s: AdBlockSubscription) => s.id !== id);
-    AdBlocker.setSubscriptions(next, true, () => {
-      this.syncAdBlockUiState();
-      this.syncMountedTabsForHost();
-    });
-    this.syncAdBlockUiState();
+    AdBlocker.setSubscriptions(next, true, () => { this.syncAdBlockUiState(); this.syncMountedTabsForHost(); });
+    this.syncAdBlockUiState(false);
     this.toast('已移除规则订阅');
   }
 
   private removeAdBlockWhitelistHost(host: string): void {
     if (this.activeIsIncognito) {
       if (!AdBlocker.removeIncognitoWhitelistHost(host)) { return; }
-      this.syncAdBlockUiState();
-      this.syncMountedTabsForHost(host);
+      this.syncAdBlockUiState(); this.syncMountedTabsForHost(host);
       this.toast(`已恢复当前无痕会话对 ${host} 的防护`);
       return;
     }
     if (!AdBlocker.removeWhitelistHost(host)) { return; }
     StorageService.saveAdBlockWhitelist(AdBlocker.getWhitelistArray());
-    this.syncAdBlockUiState();
-    this.syncMountedTabsForHost(host);
+    this.syncAdBlockUiState(); this.syncMountedTabsForHost(host);
     this.showUndo(`已恢复 ${host} 的广告拦截防护`, () => {
       if (AdBlocker.addWhitelistHost(host)) {
         StorageService.saveAdBlockWhitelist(AdBlocker.getWhitelistArray());
-        this.syncAdBlockUiState();
-        this.syncMountedTabsForHost(host);
+        this.syncAdBlockUiState(); this.syncMountedTabsForHost(host);
       }
     });
   }
@@ -2184,125 +2053,74 @@ struct Index {
   }
 
   private attachThemeColorBridge(tab: BrowserTab): void {
-    if (!tab.isControllerAttached || this.boundThemeColorControllers.has(tab.controller)) { return; }
-    const proxy: ThemeColorBridgeProxy = {
-      report: (payload: string): void => {
-        this.liveThemeBridgeTabs.add(tab.id);
-        this.applySampledThemeColor(tab, payload);
-      }
-    };
-    try {
-      tab.controller.registerJavaScriptProxy(proxy, MOLLY_THEME_COLOR_BRIDGE, [], ['report']);
-      this.boundThemeColorControllers.add(tab.controller);
-    } catch (_e) {}
+    this.registerTabBridge(tab, this.boundThemeColorControllers, MOLLY_THEME_COLOR_BRIDGE, (payload: string) => {
+      this.liveThemeBridgeTabs.add(tab.id);
+      this.applySampledThemeColor(tab, payload);
+    });
   }
 
   private attachPtrBridge(tab: BrowserTab): void {
-    if (!this.settings.pullToRefreshEnabled || !tab.isControllerAttached || this.boundPtrControllers.has(tab.controller)) { return; }
-    const proxy: PtrBridgeProxy = {
-      report: (payload: string): void => {
-        if (payload === 'ready') {
-          this.livePtrBridgeTabs.add(tab.id);
-          return;
-        }
-        this.livePtrBridgeTabs.add(tab.id);
-        if (tab.id !== this.activeTabId) { return; }
-        const allowed = PullRefreshGuard.parseBridgeDecision(payload);
-        this.webPtrTouchDecision = allowed ? 'allow' : 'deny';
-        if (!allowed) {
-          this.pullEligible = false;
-          this.pullHapticFired = false;
-          if (this.pullDistanceVp !== 0) { this.pullDistanceVp = 0; }
-        }
-      }
-    };
-    try {
-      tab.controller.registerJavaScriptProxy(proxy, MOLLY_PTR_BRIDGE_NAME, [], ['report']);
-      this.boundPtrControllers.add(tab.controller);
-    } catch (_e) {}
+    if (!this.settings.pullToRefreshEnabled) { return; }
+    this.registerTabBridge(tab, this.boundPtrControllers, MOLLY_PTR_BRIDGE_NAME, (payload: string) => {
+      this.livePtrBridgeTabs.add(tab.id);
+      if (payload === 'ready' || tab.id !== this.activeTabId) { return; }
+      const allowed = PullRefreshGuard.parseBridgeDecision(payload);
+      this.webPtrTouchDecision = allowed ? 'allow' : 'deny';
+      if (!allowed) { this.cancelPullGesture(); }
+    });
   }
 
   private detachPtrBridge(tab: BrowserTab): void {
-    if (tab.isControllerAttached) {
-      try { tab.controller.runJavaScript(PullRefreshGuard.getStopScript()).catch(() => {}); } catch (_e) {}
-      if (this.boundPtrControllers.has(tab.controller)) {
-        try { tab.controller.deleteJavaScriptRegister(MOLLY_PTR_BRIDGE_NAME); } catch (_e) {}
-      }
-    }
-    this.boundPtrControllers.delete(tab.controller);
+    this.unregisterTabBridge(tab, this.boundPtrControllers, MOLLY_PTR_BRIDGE_NAME, PullRefreshGuard.getStopScript());
     this.livePtrBridgeTabs.delete(tab.id);
   }
 
   private applyPullToRefreshSetting(enabled: boolean): void {
-    this.pullEligible = false;
-    this.pullHapticFired = false;
+    this.cancelPullGesture();
     this.webPtrTouchDecision = 'pending';
-    if (this.pullDistanceVp !== 0) { this.pullDistanceVp = 0; }
-    for (let i = 0; i < this.tabs.length; i++) {
-      const t = this.tabs[i];
-      if (!t.isControllerAttached || t.isSleeping || t.isNewTab) { continue; }
+    this.forEachActiveControllerTab((t: BrowserTab) => {
       if (enabled) {
         this.attachPtrBridge(t);
         try { t.controller.runJavaScript(PullRefreshGuard.getDocumentStartScript()).catch(() => {}); } catch (_e) {}
       } else {
         this.detachPtrBridge(t);
       }
-    }
+    });
   }
 
   private attachMediaBridge(tab: BrowserTab): void {
-    if (!this.settings.mediaSnifferEnabled || !tab.isControllerAttached || this.boundMediaControllers.has(tab.controller)) { return; }
-    const proxy: MediaBridgeProxy = {
-      report: (payloadJson: string): void => {
-        if (MediaSniffer.ingestBridgePayload(tab.id, payloadJson, tab.url, tab.title)) {
-          this.scheduleMediaSync(tab.id);
-        }
+    if (!this.settings.mediaSnifferEnabled) { return; }
+    this.registerTabBridge(tab, this.boundMediaControllers, MOLLY_MEDIA_BRIDGE_NAME, (payloadJson: string) => {
+      if (MediaSniffer.ingestBridgePayload(tab.id, payloadJson, tab.url, tab.title)) {
+        this.scheduleMediaSync(tab.id);
       }
-    };
-    try {
-      tab.controller.registerJavaScriptProxy(proxy, MOLLY_MEDIA_BRIDGE_NAME, [], ['report']);
-      this.boundMediaControllers.add(tab.controller);
-    } catch (_e) {}
+    });
   }
 
   private detachMediaBridge(tab: BrowserTab): void {
-    if (tab.isControllerAttached) {
-      try { tab.controller.runJavaScript(MediaSniffer.getStopScript()).catch(() => {}); } catch (_e) {}
-      if (this.boundMediaControllers.has(tab.controller)) {
-        try { tab.controller.deleteJavaScriptRegister(MOLLY_MEDIA_BRIDGE_NAME); } catch (_e) {}
-      }
-    }
-    this.boundMediaControllers.delete(tab.controller);
+    this.unregisterTabBridge(tab, this.boundMediaControllers, MOLLY_MEDIA_BRIDGE_NAME, MediaSniffer.getStopScript());
   }
 
   private applyMediaSnifferSetting(enabled: boolean): void {
     if (enabled) {
-      for (let i = 0; i < this.tabs.length; i++) {
-        const t = this.tabs[i];
-        if (t.isControllerAttached && !t.isSleeping && !t.isNewTab) {
-          this.attachMediaBridge(t);
-          try { t.controller.runJavaScript(MediaSniffer.getInjectScript()).catch(() => {}); } catch (_e) {}
-        }
-      }
+      this.forEachActiveControllerTab((t: BrowserTab) => {
+        this.attachMediaBridge(t);
+        try { t.controller.runJavaScript(MediaSniffer.getInjectScript()).catch(() => {}); } catch (_e) {}
+      });
       const active = this.activeTab();
       if (active !== null && active.isControllerAttached && !active.isNewTab) {
         this.pullTabMediaNow(active);
         try {
           active.controller.runJavaScript(`typeof window.${MOLLY_MEDIA_BRIDGE_NAME}==="object"?"1":"0"`).then((res: string) => {
-            const mounted = res.includes('1');
-            this.toast(mounted ? '已开启网页媒体嗅探，检测到视频时自动提示' : '已开启网页媒体嗅探，可刷新页面以激活全帧嗅探');
-          }).catch(() => {
-            this.toast('已开启网页媒体嗅探，可刷新页面以激活全帧嗅探');
-          });
+            this.toast(res.includes('1') ? '已开启网页媒体嗅探，检测到视频时自动提示' : '已开启网页媒体嗅探，可刷新页面以激活全帧嗅探');
+          }).catch(() => { this.toast('已开启网页媒体嗅探，可刷新页面以激活全帧嗅探'); });
           return;
         } catch (_e) {}
       }
       this.toast('已开启网页媒体嗅探，检测到视频时自动提示');
     } else {
       for (let i = 0; i < this.tabs.length; i++) { this.detachMediaBridge(this.tabs[i]); }
-      this.showMediaSniffSheet = false;
-      this.activeSniffedMediaCount = 0;
-      this.activeSniffedItems = [];
+      this.showMediaSniffSheet = false; this.activeSniffedMediaCount = 0; this.activeSniffedItems = [];
       this.toast('已关闭网页媒体嗅探');
     }
   }
@@ -2359,11 +2177,9 @@ struct Index {
 
   private openMediaSniffSheet(): void {
     if (!this.settings.mediaSnifferEnabled) { return; }
-    this.setSideDockExpanded(false);
-    this.clearActiveWebSelection();
+    this.prepareOverlay();
     const items = MediaSniffer.getItemsForTab(this.activeTabId);
-    this.activeSniffedItems = items;
-    this.showMediaSniffSheet = true;
+    this.activeSniffedItems = items; this.showMediaSniffSheet = true;
     const active = this.activeTab();
     if (active !== null && active.isControllerAttached && !active.isNewTab) {
       this.pullTabMediaNow(active);
@@ -2385,14 +2201,18 @@ struct Index {
     this.toast('正在重新扫描当前网页媒体...');
   }
 
+  private buildActiveMediaHeaders(item: SniffedMediaItem, active: BrowserTab | null): Array<Record<string, string>> {
+    const pageUrl = item.pageUrl.length > 0 ? item.pageUrl : (active ? active.url : '');
+    const ua = UserAgentManager.resolveUserAgent(this.settings.userAgentPreset, this.settings.customUserAgent, active ? active.isDesktopMode : false);
+    return MediaSniffer.buildPlaybackHeaderCandidates(item, pageUrl, ua, active ? active.isIncognito : false);
+  }
+
   private downloadSniffedMedia(item: SniffedMediaItem): void {
     if (item.isDrmProtected) { this.toast('该资源受版权保护，无法下载'); return; }
     this.ensureSecondaryHydrated();
     const active = this.activeTab();
-    const pageUrl = item.pageUrl.length > 0 ? item.pageUrl : (active ? active.url : '');
-    const ua = UserAgentManager.resolveUserAgent(this.settings.userAgentPreset, this.settings.customUserAgent, active ? active.isDesktopMode : false);
     const incognito = active ? active.isIncognito : false;
-    const headerCandidates = MediaSniffer.buildPlaybackHeaderCandidates(item, pageUrl, ua, incognito);
+    const headerCandidates = this.buildActiveMediaHeaders(item, active);
     let disambiguateTag = '';
     const tabItems = active ? MediaSniffer.getItemsForTab(active.id) : [];
     if (tabItems.length > 1) {
@@ -2413,31 +2233,18 @@ struct Index {
 
   private refreshMediaSourcePage(): void {
     this.closeMediaPlayer();
-    this.withCtrl((c: webview.WebviewController, t: BrowserTab) => {
-      t.loadError = '';
-      t.isLoading = true;
-      t.isReaderMode = false;
-      t.progress = 15;
-      c.refresh();
-      this.syncState();
-    });
+    this.withCtrl((c: webview.WebviewController, t: BrowserTab) => this.startTabRefresh(t, c));
     this.toast('已刷新网页，请点播视频重新获取最新链接');
   }
 
   private playSniffedMedia(item: SniffedMediaItem): void {
     if (item.isDrmProtected) { this.toast('该资源受版权保护，暂不支持内置播放'); return; }
     const active = this.activeTab();
-    if (active !== null && active.isControllerAttached && !active.isNewTab) {
-      MediaSniffer.pauseWebMedia(active.controller);
-    }
-    const pageUrl = item.pageUrl.length > 0 ? item.pageUrl : (active ? active.url : '');
-    const ua = UserAgentManager.resolveUserAgent(this.settings.userAgentPreset, this.settings.customUserAgent, active ? active.isDesktopMode : false);
-    const incognito = active ? active.isIncognito : false;
+    if (active !== null && active.isControllerAttached && !active.isNewTab) { MediaSniffer.pauseWebMedia(active.controller); }
     this.activePlayingTabId = active ? active.id : '';
-    this.activePlayingIsIncognito = incognito;
-    this.activePlayingHeaderCandidates = MediaSniffer.buildPlaybackHeaderCandidates(item, pageUrl, ua, incognito);
-    this.activePlayingMedia = item;
-    this.isMediaPlayerMini = false;
+    this.activePlayingIsIncognito = active ? active.isIncognito : false;
+    this.activePlayingHeaderCandidates = this.buildActiveMediaHeaders(item, active);
+    this.activePlayingMedia = item; this.isMediaPlayerMini = false;
     this.refreshPalette();
   }
 
@@ -2555,12 +2362,7 @@ struct Index {
               })
               .onRenderExited(() => {
                 tab.isControllerAttached = false; tab.isWebActive = null; tab.isLoading = false;
-                this.boundMediaControllers.delete(tab.controller);
-                this.boundAdBlockControllers.delete(tab.controller);
-                this.boundPtrControllers.delete(tab.controller);
-                this.boundThemeColorControllers.delete(tab.controller);
-                this.livePtrBridgeTabs.delete(tab.id);
-                this.liveThemeBridgeTabs.delete(tab.id);
+                this.detachAllWebBridges(tab);
                 if (tab.id === this.activeTabId && tab.url.length > 0) {
                   tab.controller = new webview.WebviewController();
                   this.mountedWebTabs = this.mountedWebTabs.filter((x: BrowserTab) => x.id !== tab.id);
@@ -2572,15 +2374,7 @@ struct Index {
                 const req = e?.data;
                 const u = req ? req.getRequestUrl() : '';
                 if (!u || u.length === 0) { return false; }
-                if (!ResourceAccelerator.isSafeNavigationScheme(u)) {
-                  const appLaunchDecision = SitePermissionManager.resolveDecision(tab.url, 'app_launch', tab.isIncognito);
-                  SitePermissionManager.markTabPermissionObserved(tab.id, 'app_launch', appLaunchDecision);
-                  if (appLaunchDecision === 'block') {
-                    if (tab.id === this.activeTabId) { this.syncSitePermissionUiState(false); }
-                    this.toast('已拦截外部应用唤起');
-                    return true;
-                  }
-                }
+                if (this.shouldBlockExternalScheme(tab, u)) { return true; }
                 if (req && req.isMainFrame()) {
                   const decision = AdBlocker.evaluateMainFrameRedirect(tab.id, u);
                   if (decision.blocked) {
@@ -2649,8 +2443,7 @@ struct Index {
                 if (tab.id === this.activeTabId) { this.isElementPickerActive = false; }
                 if (tab.isControllerAttached) {
                   AdBlocker.applyControllerAdsBlock(tab.controller, tab.url, tab.isIncognito);
-                  const hostCss = AdBlocker.getHostCosmeticInjectScript(tab.url, tab.isIncognito);
-                  if (hostCss.length > 0) { try { tab.controller.runJavaScript(hostCss).catch(() => {}); } catch (_err) {} }
+                  this.injectHostCosmetic(tab);
                 }
                 if (this.settings.mediaSnifferEnabled) {
                   MediaSniffer.resetTab(tab.id, tab.url);
@@ -2690,8 +2483,7 @@ struct Index {
                 tab.isLoading = false; tab.progress = 100; if (tab.id === this.activeTabId) { this.isPullRefreshing = false; }
                 PerformanceMonitor.recordPageEnd(tab.id);
                 if (tab.isControllerAttached) {
-                  const hostCss = AdBlocker.getHostCosmeticInjectScript(tab.url, tab.isIncognito);
-                  if (hostCss.length > 0) { try { tab.controller.runJavaScript(hostCss).catch(() => {}); } catch (_err) {} }
+                  this.injectHostCosmetic(tab);
                   this.sampleTabThemeColor(tab);
                   this.scheduleThemeColorSample(tab, 450, 3200);
                 }
@@ -2712,8 +2504,7 @@ struct Index {
                   const nextHost = AdBlockRuleEngine.extractHost(tab.url);
                   if (u && nextHost.length > 0 && nextHost !== prevHost) {
                     AdBlocker.applyControllerAdsBlock(tab.controller, tab.url, tab.isIncognito);
-                    const hostCss = AdBlocker.getHostCosmeticInjectScript(tab.url, tab.isIncognito);
-                    if (hostCss.length > 0) { try { tab.controller.runJavaScript(hostCss).catch(() => {}); } catch (_err) {} }
+                    this.injectHostCosmetic(tab);
                   }
                   if (this.settings.mediaSnifferEnabled && u) {
                     const nextNav = MediaSniffer.normalizeNavigationUrl(tab.url);
@@ -2739,15 +2530,7 @@ struct Index {
                 if (rawTarget.length === 0 || lowTarget === 'about:blank' || lowTarget.startsWith('javascript:')) {
                   return;
                 }
-                if (!ResourceAccelerator.isSafeNavigationScheme(rawTarget)) {
-                  const appDecision = SitePermissionManager.resolveDecision(tab.url, 'app_launch', tab.isIncognito);
-                  SitePermissionManager.markTabPermissionObserved(tab.id, 'app_launch', appDecision);
-                  if (appDecision === 'block') {
-                    if (tab.id === this.activeTabId) { this.syncSitePermissionUiState(false); }
-                    this.toast('已拦截外部应用唤起');
-                    return;
-                  }
-                }
+                if (this.shouldBlockExternalScheme(tab, rawTarget)) { return; }
 
                 // Layered popup evaluation: Site Lock -> Per-site popup override -> Global popups + EasyList $popup
                 const sitePopupOverride = SitePermissionManager.getSiteOverride(tab.url, 'popups', tab.isIncognito);
@@ -2762,29 +2545,18 @@ struct Index {
                   const targetHost = AdBlockRuleEngine.extractHost(rawTarget);
                   if (lockedSite.length > 0 && targetHost.length > 0 &&
                     AdBlockRuleEngine.extractRegistrableDomain(targetHost) !== lockedSite) {
-                    blocked = true;
-                    blockReason = 'site_lock';
+                    blocked = true; blockReason = 'site_lock';
                   } else if (sitePopupOverride === 'block') {
                     // 2. User explicitly set this site to strictly block all popups
-                    blocked = true;
-                    blockReason = 'site_popup_block';
-                  } else if (sitePopupOverride === 'allow') {
-                    // 3. User explicitly allowed popups for this site: only block explicit EasyList $popup ads (unless whitelisted)
+                    blocked = true; blockReason = 'site_popup_block';
+                  } else if (sitePopupOverride === 'allow' || globalPopupDefault === 'allow') {
+                    // 3. Popups allowed by site override or global default: only block explicit EasyList $popup ads
                     if (AdBlocker.shouldBlockPopupByAdRulesOnly(rawTarget, tab.url, tab.isIncognito)) {
-                      blocked = true;
-                      blockReason = 'ad_popup';
-                    }
-                  } else if (globalPopupDefault === 'allow') {
-                    if (AdBlocker.shouldBlockPopupByAdRulesOnly(rawTarget, tab.url, tab.isIncognito)) {
-                      blocked = true;
-                      blockReason = 'ad_popup';
+                      blocked = true; blockReason = 'ad_popup';
                     }
                   } else {
                     const popDecision = AdBlocker.evaluatePopup(tab.id, rawTarget, tab.url, e.isUserTrigger, tab.isIncognito);
-                    if (popDecision.blocked) {
-                      blocked = true;
-                      blockReason = popDecision.reason;
-                    }
+                    if (popDecision.blocked) { blocked = true; blockReason = popDecision.reason; }
                   }
                 }
 
@@ -2919,11 +2691,7 @@ struct Index {
                       if (this.ptrPullGestureSeq !== gSeq || this.activeTabId !== tabId) { return; }
                       const allowed = PullRefreshGuard.parseBridgeDecision(res);
                       this.webPtrTouchDecision = allowed ? 'allow' : 'deny';
-                      if (!allowed) {
-                        this.pullEligible = false;
-                        this.pullHapticFired = false;
-                        if (this.pullDistanceVp !== 0) { this.pullDistanceVp = 0; }
-                      }
+                      if (!allowed) { this.cancelPullGesture(); }
                     }).catch(() => {});
                   } catch (_err) {}
                 }
@@ -2931,18 +2699,11 @@ struct Index {
             })
             .onActionUpdate((e: GestureEvent) => {
               if (!this.pullEligible || !e) { return; }
-              if (this.lastScrollY > 2 || this.webPtrTouchDecision === 'deny') {
-                this.pullEligible = false; this.pullHapticFired = false;
-                if (this.pullDistanceVp !== 0) { this.pullDistanceVp = 0; }
-                return;
-              }
+              if (this.lastScrollY > 2 || this.webPtrTouchDecision === 'deny') { this.cancelPullGesture(); return; }
               if (this.webPtrTouchDecision !== 'allow') { return; }
               const dy = e.offsetY;
               const absX = Math.abs(e.offsetX);
-              if (this.pullDistanceVp === 0 && absX > Math.max(24, dy * 0.55)) {
-                this.pullEligible = false;
-                return;
-              }
+              if (this.pullDistanceVp === 0 && absX > Math.max(24, dy * 0.55)) { this.pullEligible = false; return; }
               const effectivePull = dy - DEEP_PULL_DEADZONE_VP;
               if (effectivePull > 0) {
                 const quantized = Math.round(Math.min(DEEP_PULL_MAX_VP, effectivePull) * 2) / 2;
@@ -2957,7 +2718,7 @@ struct Index {
               } else if (this.pullDistanceVp !== 0) { this.pullDistanceVp = 0; }
               this.pullEligible = false; this.pullHapticFired = false;
             })
-            .onActionCancel(() => { this.pullEligible = false; this.pullHapticFired = false; this.pullDistanceVp = 0; })
+            .onActionCancel(() => this.cancelPullGesture())
         )
 
       // 2. Deep Pull-to-Refresh Puck
@@ -3007,11 +2768,13 @@ struct Index {
           onBack: () => this.withCtrl((c: webview.WebviewController) => { if (c.accessBackward()) { c.backward(); this.isToolbarVisible = true; } }),
           onForward: () => this.withCtrl((c: webview.WebviewController) => { if (c.accessForward()) { c.forward(); this.isToolbarVisible = true; } }),
           onBackLongPress: () => this.openTabHistory(false), onForwardLongPress: () => this.openTabHistory(true),
-          onReloadOrStop: () => this.reloadOrStop(), onOmniboxTap: () => this.openOmnibox(), onSiteInfoTap: () => { this.setSideDockExpanded(false); this.clearActiveWebSelection(); this.syncSitePermissionUiState(false, true); this.showSiteInfo = true; },
-          onBlockedPopupTap: () => this.openBlockedPopupsSheet(),
-          onMediaSniffTap: () => this.openMediaSniffSheet(),
-          onTabSwitcherTap: () => this.openTabSwitcher(), onTabCounterLongPress: () => { this.setSideDockExpanded(false); this.clearActiveWebSelection(); this.showTabQuickActions = true; },
-          onSwipeSwitchTab: (d: number) => this.swipeTab(d), onMenuTap: () => { this.setSideDockExpanded(false); this.ensureSecondaryHydrated(); this.clearActiveWebSelection(); this.showOverflowMenu = true; }
+          onReloadOrStop: () => this.reloadOrStop(), onOmniboxTap: () => this.openOmnibox(),
+          onSiteInfoTap: () => { this.prepareOverlay(); this.syncSitePermissionUiState(false, true); this.showSiteInfo = true; },
+          onBlockedPopupTap: () => this.openBlockedPopupsSheet(), onMediaSniffTap: () => this.openMediaSniffSheet(),
+          onTabSwitcherTap: () => this.openTabSwitcher(),
+          onTabCounterLongPress: () => { this.prepareOverlay(); this.showTabQuickActions = true; },
+          onSwipeSwitchTab: (d: number) => this.swipeTab(d),
+          onMenuTap: () => { this.prepareOverlay(true); this.showOverflowMenu = true; }
         })
       }
 
@@ -3053,27 +2816,7 @@ struct Index {
           onOpenBlockedPopups: () => this.openBlockedPopupsSheet(),
           onOpenSitePermissions: () => this.openSiteSettings(this.activeIsIncognito ? '' : this.activeUrl, ''),
           onCycleSitePermission: (t: SitePermissionType) => this.cycleActiveSitePermission(t),
-          onResetSitePermissions: () => {
-            const origin = SitePermissionManager.normalizeOrigin(this.activeUrl);
-            if (origin.length > 0) {
-              const inc = this.activeIsIncognito;
-              const snap = SitePermissionManager.getEntriesForOrigin(origin, inc);
-              const host = SitePermissionManager.extractDisplayHost(origin);
-              SitePermissionManager.resetOriginOverrides(origin, inc);
-              this.syncSitePermissionUiState(true);
-              if (snap.length > 0) {
-                this.showUndo(`已重置 ${host} 的权限`, () => {
-                  for (let i = 0; i < snap.length; i++) {
-                    const e = snap[i];
-                    SitePermissionManager.setSiteOverride(e.origin, e.type, e.decision, inc);
-                  }
-                  this.syncSitePermissionUiState(true);
-                });
-              } else {
-                this.toast('已重置此站点的全部权限');
-              }
-            }
-          },
+          onResetSitePermissions: () => this.resetSitePermissionsWithUndo(this.activeUrl, this.activeIsIncognito, '已重置此站点的全部权限'),
           onToggleReaderMode: () => { this.showSiteInfo = false; this.toggleReader(); }, onToggleDesktopMode: () => { this.showSiteInfo = false; this.toggleDesktop(); },
           onToggleMute: () => this.toggleTabMute(), onChangeTextZoom: (z: number) => this.patchSettings((d: BrowserSettings) => { d.textZoom = z; }),
           onClearSiteData: () => { const a = this.activeTab(); if (a !== null) { KernelOptimizer.clearBrowsingCache([a], false); this.toast('已清除当前页面缓存'); } },
@@ -3204,15 +2947,9 @@ struct Index {
       // 11.5 AdBlock Rules & Advanced Protection Management
       if (this.showAdBlockRulesSheet) {
         AdBlockRulesSheet({
-          palette: this.palette,
-          settings: this.settings,
-          layout: this.layout,
-          isIncognito: this.activeIsIncognito,
-          summary: this.adBlockSummary,
-          customRules: this.adBlockCustomRules,
-          subscriptions: this.adBlockSubscriptions,
-          whitelistHosts: this.adBlockWhitelist,
-          updatingSubIds: this.updatingSubIds,
+          palette: this.palette, settings: this.settings, layout: this.layout, isIncognito: this.activeIsIncognito,
+          summary: this.adBlockSummary, customRules: this.adBlockCustomRules, subscriptions: this.adBlockSubscriptions,
+          whitelistHosts: this.adBlockWhitelist, updatingSubIds: this.updatingSubIds,
           onDismiss: () => { this.showAdBlockRulesSheet = false; },
           onRegisterBack: (h: (() => boolean) | undefined) => this.registerBack('adBlockRules', h),
           onUpdateSettings: (next: BrowserSettings) => this.updateSettings(next),
@@ -3230,34 +2967,15 @@ struct Index {
       // 11.6 Site Settings & Permissions Center
       if (this.showSiteSettingsOverlay) {
         SiteSettingsOverlay({
-          palette: this.palette,
-          layout: this.layout,
-          reducedMotion: this.reducedMotion,
-          initialOrigin: this.siteSettingsInitialOrigin,
-          initialPermissionType: this.siteSettingsInitialPerm,
+          palette: this.palette, layout: this.layout, reducedMotion: this.reducedMotion,
+          initialOrigin: this.siteSettingsInitialOrigin, initialPermissionType: this.siteSettingsInitialPerm,
           revision: this.sitePermissionRevision,
           onDismiss: () => { this.showSiteSettingsOverlay = false; },
           onRegisterBack: (h: (() => boolean) | undefined) => this.registerBack('siteSettings', h),
           onGlobalDefaultChanged: (t: SitePermissionType, d: SitePermissionDecision) => this.handleGlobalPermissionDefaultChanged(t, d),
           onSiteOverrideChanged: (origin: string, t: SitePermissionType, d: SitePermissionDecision | null) =>
             this.handleSitePermissionOverrideChanged(origin, t, d, false),
-          onResetOrigin: (origin: string) => {
-            const snap = SitePermissionManager.getEntriesForOrigin(origin, false);
-            const host = SitePermissionManager.extractDisplayHost(origin);
-            SitePermissionManager.resetOriginOverrides(origin, false);
-            this.syncSitePermissionUiState(true);
-            if (snap.length > 0) {
-              this.showUndo(`已重置 ${host} 的权限`, () => {
-                for (let i = 0; i < snap.length; i++) {
-                  const e = snap[i];
-                  SitePermissionManager.setSiteOverride(e.origin, e.type, e.decision, false);
-                }
-                this.syncSitePermissionUiState(true);
-              });
-            } else {
-              this.toast(`已重置 ${host} 的所有权限`);
-            }
-          },
+          onResetOrigin: (origin: string) => this.resetSitePermissionsWithUndo(origin, false),
           onResetAll: () => {
             SitePermissionManager.resetAllPersistentOverrides();
             this.syncSitePermissionUiState();
@@ -3269,19 +2987,13 @@ struct Index {
       // 11.7 Blocked Popups Sheet
       if (this.showBlockedPopupsSheet) {
         BlockedPopupsSheet({
-          palette: this.palette,
-          layout: this.layout,
-          sourceUrl: this.activeUrl,
-          isIncognito: this.activeIsIncognito,
-          sitePopupDecision: this.activeSitePopupDecision,
-          records: this.activeBlockedPopups,
+          palette: this.palette, layout: this.layout, sourceUrl: this.activeUrl, isIncognito: this.activeIsIncognito,
+          sitePopupDecision: this.activeSitePopupDecision, records: this.activeBlockedPopups,
           onDismiss: () => { this.showBlockedPopupsSheet = false; },
           onOpenPopupOnce: (rec: BlockedPopupRecord) => this.openBlockedPopupOnce(rec),
           onSetSitePopupPolicy: (decision: SitePermissionDecision | null) => {
             const origin = SitePermissionManager.normalizeOrigin(this.activeUrl);
-            if (origin.length > 0) {
-              this.handleSitePermissionOverrideChanged(origin, 'popups', decision, this.activeIsIncognito);
-            }
+            if (origin.length > 0) { this.handleSitePermissionOverrideChanged(origin, 'popups', decision, this.activeIsIncognito); }
           },
           onOpenSiteSettings: () => this.openSiteSettings('', 'popups')
         })
@@ -3330,14 +3042,11 @@ struct Index {
       // 12.6 Media Sniff Sheet
       if (this.showMediaSniffSheet && this.settings.mediaSnifferEnabled) {
         MediaSniffSheet({
-          palette: this.palette, layout: this.layout,
-          items: this.activeSniffedItems,
-          currentPageHost: UrlHelper.formatDisplayHost(this.activeUrl),
-          reducedMotion: this.reducedMotion,
+          palette: this.palette, layout: this.layout, items: this.activeSniffedItems,
+          currentPageHost: UrlHelper.formatDisplayHost(this.activeUrl), reducedMotion: this.reducedMotion,
           onPlay: (item: SniffedMediaItem) => this.playSniffedMedia(item),
           onDownload: (item: SniffedMediaItem) => this.downloadSniffedMedia(item),
-          onCopyUrl: (u: string) => this.copyText(u),
-          onRescan: () => this.rescanActiveTabMedia(),
+          onCopyUrl: (u: string) => this.copyText(u), onRescan: () => this.rescanActiveTabMedia(),
           onDismiss: () => { this.showMediaSniffSheet = false; }
         })
       }
@@ -3345,13 +3054,9 @@ struct Index {
       // 12.7 Lightweight Native Media Player (Immersive Overlay <-> Draggable Floating Mini-Window)
       if (this.activePlayingMedia !== null) {
         LightweightMediaPlayer({
-          palette: this.palette,
-          headerCandidates: this.activePlayingHeaderCandidates,
-          mediaItem: this.activePlayingMedia,
-          layout: this.layout,
-          reducedMotion: this.reducedMotion,
-          onClose: () => this.closeMediaPlayer(),
-          onCopyUrl: (u: string) => this.copyText(u),
+          palette: this.palette, headerCandidates: this.activePlayingHeaderCandidates,
+          mediaItem: this.activePlayingMedia, layout: this.layout, reducedMotion: this.reducedMotion,
+          onClose: () => this.closeMediaPlayer(), onCopyUrl: (u: string) => this.copyText(u),
           onDownload: (item: SniffedMediaItem) => this.downloadSniffedMedia(item),
           onRefreshSource: () => this.refreshMediaSourcePage(),
           onFullscreenChange: (fs: boolean, preferLandscape: boolean) => { this.isMediaPlayerFullscreen = fs; this.setFullScreenWindowMode(fs, preferLandscape); },
@@ -3444,9 +3149,7 @@ struct Index {
       if (e?.type === TouchType.Down) {
         if (e.touches.length > 1) {
           this.webPtrTouchDecision = 'deny';
-          this.pullEligible = false;
-          this.pullHapticFired = false;
-          if (this.pullDistanceVp !== 0) { this.pullDistanceVp = 0; }
+          this.cancelPullGesture();
         } else {
           this.webPtrTouchDecision = 'pending';
         }

@@ -1,11 +1,12 @@
 import { webview } from '@kit.ArkWeb';
 import { common } from '@kit.AbilityKit';
 import { fileIo } from '@kit.CoreFileKit';
-import { util } from '@kit.ArkTS';
+import { taskpool, util } from '@kit.ArkTS';
 import { resourceManager } from '@kit.LocalizationKit';
 import { AdBlockSubscription } from '../model/BrowserTypes';
 import {
-  AdBlockRuleEngine, AdBlockScriptConfig, CompiledRuleSet, MOLLY_ADBLOCK_BRIDGE_NAME
+  AdBlockRuleEngine, AdBlockScriptConfig, AdBlockWorkerCompileResult,
+  CompiledRuleSet, compileAdBlockRulesWorker, MOLLY_ADBLOCK_BRIDGE_NAME
 } from './AdBlockRuleEngine';
 import { AdBlockSubscriptionService } from '../services/AdBlockSubscriptionService';
 import { StorageService } from '../services/StorageService';
@@ -164,15 +165,15 @@ export class AdBlocker {
     // Cold-start first frame: compile ONLY custom rules + built-in rules synchronously (<2ms).
     // External subscriptions and combined_easylist.txt disk I/O run asynchronously off the first frame.
     const seq = ++AdBlocker.rebuildSeq;
-    const baseNativeLines = AdBlocker.compileBaseRulesOnly();
-    AdBlocker.syncNativeWhitelist();
-
     const hasEnabledSubs = AdBlocker.filesDir.length > 0 &&
       AdBlocker.subscriptions.some((s: AdBlockSubscription) => s.enabled);
+    const baseNativeLines = AdBlocker.compileBaseRulesOnly(!hasEnabledSubs);
+    AdBlocker.syncNativeWhitelist();
+
     if (hasEnabledSubs) {
       AdBlocker.hydrateSubscriptionsAsync(seq, false, onAsyncReady);
     } else if (AdBlocker.filesDir.length > 0) {
-      AdBlocker.pushNativeRulesetAsync(baseNativeLines, false, seq).then(() => {
+      AdBlocker.pushNativeLinesAsync(baseNativeLines, false, seq).then(() => {
         if (seq === AdBlocker.rebuildSeq) {
           AdBlocker.releaseRawRuleBuffers();
           if (onAsyncReady) { onAsyncReady(); }
@@ -185,9 +186,11 @@ export class AdBlocker {
     }
   }
 
-  private static compileBaseRulesOnly(): string[] {
+  private static compileBaseRulesOnly(collectNativeLines: boolean = true): string[] {
     const next = AdBlockRuleEngine.createEmptyRuleSet();
-    const nativeLines: string[] = ['[Adblock Plus 2.0]', '! Molly Combined Rules'];
+    const nativeLines: string[] | undefined = collectNativeLines
+      ? ['[Adblock Plus 2.0]', '! Molly Combined Rules']
+      : undefined;
 
     // 1. User custom rules first (never evicted by subscription quotas)
     AdBlocker.applyCustomRulesInto(next, nativeLines);
@@ -204,7 +207,7 @@ export class AdBlocker {
     AdBlocker.compiled = next;
     AdBlocker.cachedDocStartNormal = null;
     AdBlocker.cachedDocStartIncognito = null;
-    return nativeLines;
+    return nativeLines ?? [];
   }
 
   private static hydrateSubscriptionsAsync(seq: number, forcePush: boolean, onAsyncReady?: () => void): void {
@@ -222,30 +225,82 @@ export class AdBlocker {
       }
       if (seq !== AdBlocker.rebuildSeq) { return; }
 
-      const next = AdBlockRuleEngine.createEmptyRuleSet();
-      const nativeLines: string[] = ['[Adblock Plus 2.0]', '! Molly Combined Rules'];
+      // Fast path when no enabled subscriptions have cached content yet
+      if (subTexts.length === 0) {
+        const baseNativeLines = AdBlocker.compileBaseRulesOnly(true);
+        await AdBlocker.pushNativeLinesAsync(baseNativeLines, forcePush, seq);
+        if (seq === AdBlocker.rebuildSeq) {
+          AdBlocker.releaseRawRuleBuffers();
+          if (onAsyncReady) { onAsyncReady(); }
+        }
+        return;
+      }
 
-      // Priority order: 1. Custom rules -> 2. Built-in rules -> 3. External subscriptions
-      AdBlocker.applyCustomRulesInto(next, nativeLines);
       const builtinText = AdBlocker.ensureBuiltinRawText();
+      const customSnapshot = AdBlocker.customRules.slice();
+      const skipSubNetworkHint = AdBlocker.nativeEngineActive;
+
+      // Offload multi-MB EasyList assembly, FNV-1a hashing & line filtering to a taskpool worker
+      let workerRes: AdBlockWorkerCompileResult;
+      try {
+        workerRes = await taskpool.execute(
+          compileAdBlockRulesWorker,
+          builtinText,
+          subTexts,
+          customSnapshot,
+          skipSubNetworkHint
+        ) as AdBlockWorkerCompileResult;
+      } catch (_e) {
+        // Automatic synchronous fallback for unit tests or restricted runtimes
+        workerRes = compileAdBlockRulesWorker(builtinText, subTexts, customSnapshot, skipSubNetworkHint);
+      }
+      if (seq !== AdBlocker.rebuildSeq) { return; }
+
+      // Push combined_easylist.txt to ArkWeb C++ AdsBlockManager first so nativeEngineActive is authoritative
+      await AdBlocker.pushNativeRulesetAsync(workerRes.combinedText, workerRes.hash, forcePush, seq);
+      if (seq !== AdBlocker.rebuildSeq) { return; }
+
+      // Build main-thread CompiledRuleSet using only compact pre-filtered subscription rules:
+      // 1. Custom rules -> 2. Built-in rules -> 3. Subscription $popup + @@ exceptions + cosmetic rules
+      // (+ subscription L2 network rules ONLY when native C++ engine is inactive)
+      const next = AdBlockRuleEngine.createEmptyRuleSet();
+      AdBlocker.applyCustomRulesInto(next);
       if (builtinText.length > 0) {
-        const builtinStats = AdBlockRuleEngine.parseRulesInto(builtinText, next, nativeLines);
-        AdBlocker.builtinRuleCount = builtinStats.totalCount;
-      } else {
-        AdBlocker.builtinRuleCount = 0;
+        const builtinStats = AdBlockRuleEngine.parseRulesInto(builtinText, next);
+        const builtinDelta = Math.max(0, workerRes.builtinRuleCount - builtinStats.totalCount);
+        next.networkRuleCount += builtinDelta;
+        next.totalRuleCount += builtinDelta;
+      }
+      const baseNetCount = next.networkRuleCount;
+
+      if (workerRes.subEssentialText.length > 0) {
+        AdBlockRuleEngine.parseRulesInto(workerRes.subEssentialText, next);
+      }
+      if (!AdBlocker.nativeEngineActive) {
+        if (!skipSubNetworkHint) {
+          if (workerRes.subNetworkText.length > 0) {
+            AdBlockRuleEngine.parseRulesInto(workerRes.subNetworkText, next);
+          }
+        } else {
+          // Rare fallback: native engine was previously active but pushNativeRulesetAsync failed
+          const fallbackRes = compileAdBlockRulesWorker('', subTexts, [], false);
+          if (fallbackRes.subNetworkText.length > 0) {
+            AdBlockRuleEngine.parseRulesInto(fallbackRes.subNetworkText, next);
+          }
+        }
       }
 
-      let subTotal = 0;
-      for (let i = 0; i < subTexts.length; i++) {
-        const st = AdBlockRuleEngine.parseRulesInto(subTexts[i], next, nativeLines);
-        subTotal += st.totalCount;
-      }
-      AdBlocker.subscriptionRuleCount = subTotal;
+      const parsedSubNet = next.networkRuleCount - baseNetCount;
+      const skippedSubNet = Math.max(0, workerRes.subscriptionNetworkCount - parsedSubNet);
+      next.networkRuleCount += skippedSubNet;
+      next.totalRuleCount += skippedSubNet;
+
+      AdBlocker.builtinRuleCount = workerRes.builtinRuleCount;
+      AdBlocker.subscriptionRuleCount = workerRes.subscriptionRuleCount;
       AdBlocker.compiled = next;
       AdBlocker.cachedDocStartNormal = null;
       AdBlocker.cachedDocStartIncognito = null;
 
-      await AdBlocker.pushNativeRulesetAsync(nativeLines, forcePush, seq);
       if (seq === AdBlocker.rebuildSeq) {
         AdBlocker.releaseRawRuleBuffers();
         if (onAsyncReady) { onAsyncReady(); }
@@ -284,7 +339,7 @@ export class AdBlocker {
     }
   }
 
-  private static applyCustomRulesInto(target: CompiledRuleSet, nativeLines: string[]): void {
+  private static applyCustomRulesInto(target: CompiledRuleSet, nativeLines?: string[]): void {
     if (AdBlocker.customRules.length > 0) {
       // `target` is always freshly created & empty here, so extractInlineCosmetics(target) avoids double-parsing customRules.
       AdBlockRuleEngine.parseRulesInto(AdBlocker.customRules.join('\n'), target, nativeLines);
@@ -351,9 +406,9 @@ export class AdBlocker {
       AdBlocker.hydrateSubscriptionsAsync(seq, forceNativePush, onComplete);
       return;
     }
-    const baseNativeLines = AdBlocker.compileBaseRulesOnly();
+    const baseNativeLines = AdBlocker.compileBaseRulesOnly(AdBlocker.filesDir.length > 0);
     if (AdBlocker.filesDir.length > 0) {
-      AdBlocker.pushNativeRulesetAsync(baseNativeLines, forceNativePush, seq).then(() => {
+      AdBlocker.pushNativeLinesAsync(baseNativeLines, forceNativePush, seq).then(() => {
         if (seq === AdBlocker.rebuildSeq) {
           AdBlocker.releaseRawRuleBuffers();
           if (onComplete) { onComplete(); }
@@ -367,10 +422,15 @@ export class AdBlocker {
     }
   }
 
-  private static async pushNativeRulesetAsync(nativeLines: string[], forcePush: boolean, seq: number): Promise<void> {
+  private static async pushNativeLinesAsync(nativeLines: string[], forcePush: boolean, seq: number): Promise<void> {
     if (AdBlocker.filesDir.length === 0 || seq !== AdBlocker.rebuildSeq) { return; }
     const payload = nativeLines.join('\n');
     const hash = `${nativeLines.length}_${AdBlockRuleEngine.fnv1aHash(payload)}`;
+    await AdBlocker.pushNativeRulesetAsync(payload, hash, forcePush, seq);
+  }
+
+  private static async pushNativeRulesetAsync(payload: string, hash: string, forcePush: boolean, seq: number): Promise<void> {
+    if (AdBlocker.filesDir.length === 0 || seq !== AdBlocker.rebuildSeq) { return; }
     const prevHash = StorageService.loadAdBlockNativeHash();
     const dir = `${AdBlocker.filesDir}/adblock`;
     const filePath = `${dir}/combined_easylist.txt`;

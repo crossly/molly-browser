@@ -5,56 +5,17 @@ import {
 import { createDefaultLayoutMetrics, createDefaultWindowSafeInsets, LayoutMetrics, WindowSafeInsets } from '../model/LayoutMetrics';
 import { BrowserPalette, fastMotion, fireHaptic, fullPageTransition, HAPTIC_TICK, MOTION_MICRO } from '../theme/BrowserTheme';
 import { UrlHelper } from '../engine/UrlHelper';
-import { CircleIconBtn, ConfirmDialog, EmptyStateView, FilterChipPill, SiteFavicon } from './OverlayPrimitives';
-
-@Component
-struct OmniboxSuggestionRow {
-  @Consume('obPalette') palette: BrowserPalette; @Prop item: OmniboxSuggestion;
-  onSelect: (item: OmniboxSuggestion) => void = () => {};
-  onFill: (text: string) => void = () => {};
-  onDeleteRecent: (id: string) => void = () => {};
-
-  build() {
-    Row({ space: 12 }) {
-      if (this.item.kind === 'recent_url' || this.item.kind === 'history') {
-        SiteFavicon({ palette: this.palette, url: this.item.targetUrl, title: this.item.title, boxSize: 34, iconSize: 20, radius: 10 })
-      } else if (this.item.kind === 'recent_search') {
-        Stack({ alignContent: Alignment.Center }) {
-          Image($r('app.media.ic_history')).width(17).height(17).fillColor(this.palette.accent)
-        }.width(34).height(34).borderRadius(17).backgroundColor(this.palette.accentSoftBg)
-      } else {
-        Stack({ alignContent: Alignment.Center }) {
-          Image(this.item.kind === 'url' ? $r('app.media.ic_globe') : $r('app.media.ic_search')).width(17).height(17).fillColor(this.palette.textSecondary)
-        }.width(34).height(34).borderRadius(17).backgroundColor(this.palette.chipBg)
-      }
-      Column({ space: 2 }) {
-        Text(this.item.title).fontSize(14).fontColor(this.palette.textPrimary).maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
-        Text(this.item.subtitle).fontSize(12).fontColor(this.palette.textSecondary).maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
-      }.alignItems(HorizontalAlign.Start).layoutWeight(1)
-      CircleIconBtn({
-        icon: $r('app.media.ic_arrow_up_left'), iconColor: this.palette.textSecondary, btnSize: 34, iconSize: 16,
-        onTap: () => this.onFill(this.item.fillText || (this.item.kind === 'search' || this.item.kind === 'recent_search' ? this.item.title : this.item.targetUrl))
-      })
-      if ((this.item.kind === 'recent_search' || this.item.kind === 'recent_url') && this.item.id && this.item.id.length > 0) {
-        CircleIconBtn({
-          icon: $r('app.media.ic_close'), iconColor: this.palette.textSecondary, btnSize: 34, iconSize: 14,
-          onTap: () => { fireHaptic(HAPTIC_TICK); this.onDeleteRecent(this.item.id || ''); }
-        })
-      }
-    }.width('100%').padding({ left: 14, right: 10, top: 10, bottom: 10 }).onClick(() => this.onSelect(this.item))
-  }
-}
+import { CircleIconBtn, ConfirmDialog, EmptyStateView, SiteFavicon } from './OverlayPrimitives';
 
 @Component
 export struct OmniboxOverlay {
   @StorageProp('windowSafeInsets') windowSafeInsets: WindowSafeInsets = createDefaultWindowSafeInsets();
-  @Prop @Watch('syncProvides') palette: BrowserPalette; @Prop toolbarPosition: ToolbarPosition = ToolbarPosition.BOTTOM;
+  @Prop palette: BrowserPalette; @Prop toolbarPosition: ToolbarPosition = ToolbarPosition.BOTTOM;
   @Prop layout: LayoutMetrics = createDefaultLayoutMetrics(); @Prop initialUrl: string = ''; @Prop currentTitle: string = '';
   @Prop isIncognito: boolean = false; @Prop @Watch('onEngineChange') searchEngine: SearchEngineId = SearchEngineId.BAIDU;
   @Link @Watch('rebuildSuggestions') omniboxRecent: OmniboxRecentEntry[];
   @Link @Watch('rebuildSuggestions') history: HistoryItem[];
-  @Provide('obPalette') obPalette: BrowserPalette = this.palette;
-  @State @Watch('rebuildSuggestions') inputText: string = '';
+  @State @Watch('onSearchQueryChange') inputText: string = '';
   @State suggestions: OmniboxSuggestion[] = [];
   @State inputLooksLikeUrl: boolean = false;
   @State showingRecentHeader: boolean = false;
@@ -62,6 +23,7 @@ export struct OmniboxOverlay {
 
   private inputController: TextInputController = new TextInputController();
   private focusTimerId: number = -1;
+  private suggestTimerId: number = -1;
 
   onSubmit: (rawInput: string, queryHint?: string) => void = () => {};
   onCopyUrl: (url: string) => void = () => {};
@@ -72,7 +34,6 @@ export struct OmniboxOverlay {
   onRegisterBack: (handler: (() => boolean) | undefined) => void = () => {};
 
   aboutToAppear(): void {
-    this.syncProvides();
     this.inputText = this.initialUrl;
     this.rebuildSuggestions();
     this.onRegisterBack((): boolean => {
@@ -83,7 +44,12 @@ export struct OmniboxOverlay {
 
   aboutToDisappear(): void {
     this.onRegisterBack(undefined);
+    this.clearSuggestDebounce();
     if (this.focusTimerId !== -1) { clearTimeout(this.focusTimerId); this.focusTimerId = -1; }
+  }
+
+  private clearSuggestDebounce(): void {
+    if (this.suggestTimerId !== -1) { clearTimeout(this.suggestTimerId); this.suggestTimerId = -1; }
   }
 
   private activateInputCursor(selectAll: boolean): void {
@@ -106,10 +72,18 @@ export struct OmniboxOverlay {
     }, 80);
   }
 
-  private syncProvides(): void { this.obPalette = this.palette; }
   private onEngineChange(): void { this.rebuildSuggestions(); }
 
+  private onSearchQueryChange(): void {
+    const query = this.inputText.trim();
+    this.inputLooksLikeUrl = UrlHelper.looksLikeUrl(query);
+    this.clearSuggestDebounce();
+    if (query.length === 0) { this.rebuildSuggestions(); return; }
+    this.suggestTimerId = setTimeout(() => { this.suggestTimerId = -1; this.rebuildSuggestions(); }, 80);
+  }
+
   private rebuildSuggestions(): void {
+    this.clearSuggestDebounce();
     const query = this.inputText.trim();
     const untouchedInitial = this.initialUrl.length > 0 && query === this.initialUrl.trim();
     const isFiltering = query.length > 0 && !untouchedInitial;
@@ -145,21 +119,13 @@ export struct OmniboxOverlay {
         addedRecent++;
         if (rec.kind === 'search') {
           list.push({
-            id: rec.id,
-            kind: 'recent_search',
-            title: rec.query,
-            subtitle: `最近搜索 · ${engine.name}`,
-            targetUrl: `${engine.queryPrefix}${encodeURIComponent(rec.query)}`,
-            fillText: rec.query
+            id: rec.id, kind: 'recent_search', title: rec.query, subtitle: `最近搜索 · ${engine.name}`,
+            targetUrl: `${engine.queryPrefix}${encodeURIComponent(rec.query)}`, fillText: rec.query
           });
         } else {
           list.push({
-            id: rec.id,
-            kind: 'recent_url',
-            title: rec.query || UrlHelper.formatDisplayHost(rec.targetUrl) || rec.targetUrl,
-            subtitle: rec.targetUrl,
-            targetUrl: rec.targetUrl,
-            fillText: rec.targetUrl
+            id: rec.id, kind: 'recent_url', title: rec.query || UrlHelper.formatDisplayHost(rec.targetUrl) || rec.targetUrl,
+            subtitle: rec.targetUrl, targetUrl: rec.targetUrl, fillText: rec.targetUrl
           });
         }
       }
@@ -172,13 +138,7 @@ export struct OmniboxOverlay {
         const dedupeKey = `u:${h.url}`;
         if ((h.title.toLowerCase().indexOf(lower) >= 0 || h.url.toLowerCase().indexOf(lower) >= 0) && !seen.has(dedupeKey)) {
           seen.add(dedupeKey);
-          list.push({
-            kind: 'history',
-            title: UrlHelper.displayTitle(h.title, h.url),
-            subtitle: h.url,
-            targetUrl: h.url,
-            fillText: h.url
-          });
+          list.push({ kind: 'history', title: UrlHelper.displayTitle(h.title, h.url), subtitle: h.url, targetUrl: h.url, fillText: h.url });
         }
       }
     }
@@ -231,20 +191,62 @@ export struct OmniboxOverlay {
     }
   }
 
+  @Builder private EngineQuickChip(eng: SearchEngineOption) {
+    Text(eng.name)
+      .fontSize(12.5)
+      .fontWeight(this.searchEngine === eng.id ? FontWeight.Medium : FontWeight.Normal)
+      .fontColor(this.searchEngine === eng.id ? this.palette.accent : this.palette.textPrimary)
+      .padding({ left: 12, right: 12, top: 6, bottom: 6 }).borderRadius(15)
+      .backgroundColor(this.searchEngine === eng.id ? this.palette.accentSoftBg : this.palette.chipBg)
+      .border({ width: this.searchEngine === eng.id ? 0.8 : 0, color: this.palette.accent })
+      .animation(fastMotion(MOTION_MICRO))
+      .onClick(() => { const q = this.inputText.trim(); if (q.length > 0) { this.onSubmit(`${eng.queryPrefix}${encodeURIComponent(q)}`, q); } })
+  }
+
   @Builder private EngineQuickStrip() {
     if (this.inputText.trim().length > 0) {
       Scroll() {
         Row({ space: 6 }) {
           ForEach(SEARCH_ENGINES, (eng: SearchEngineOption) => {
-            FilterChipPill({
-              palette: this.palette, label: eng.name, active: this.searchEngine === eng.id,
-              onTap: () => { const q = this.inputText.trim(); if (q.length > 0) { this.onSubmit(`${eng.queryPrefix}${encodeURIComponent(q)}`, q); } }
-            })
+            this.EngineQuickChip(eng)
           }, (eng: SearchEngineOption) => eng.id)
         }.padding({ left: 14, right: 14, top: 7, bottom: 7 })
       }.scrollable(ScrollDirection.Horizontal).scrollBar(BarState.Off).width('100%').backgroundColor(this.palette.surfaceElevated)
         .border({ width: { bottom: 0.5 }, color: this.palette.divider }).transition(TransitionEffect.OPACITY.animation(fastMotion(MOTION_MICRO)))
     }
+  }
+
+  @Builder private SuggestionRow(item: OmniboxSuggestion) {
+    Row({ space: 12 }) {
+      if (item.kind === 'recent_url' || item.kind === 'history') {
+        SiteFavicon({ palette: this.palette, url: item.targetUrl, title: item.title, boxSize: 34, iconSize: 20, radius: 10 })
+      } else if (item.kind === 'recent_search') {
+        Stack({ alignContent: Alignment.Center }) {
+          Image($r('app.media.ic_history')).width(17).height(17).fillColor(this.palette.accent)
+        }.width(34).height(34).borderRadius(17).backgroundColor(this.palette.accentSoftBg)
+      } else {
+        Stack({ alignContent: Alignment.Center }) {
+          Image(item.kind === 'url' ? $r('app.media.ic_globe') : $r('app.media.ic_search')).width(17).height(17).fillColor(this.palette.textSecondary)
+        }.width(34).height(34).borderRadius(17).backgroundColor(this.palette.chipBg)
+      }
+      Column({ space: 2 }) {
+        Text(item.title).fontSize(14).fontColor(this.palette.textPrimary).maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
+        Text(item.subtitle).fontSize(12).fontColor(this.palette.textSecondary).maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
+      }.alignItems(HorizontalAlign.Start).layoutWeight(1)
+      CircleIconBtn({
+        icon: $r('app.media.ic_arrow_up_left'), iconColor: this.palette.textSecondary, btnSize: 34, iconSize: 16,
+        onTap: () => {
+          this.inputText = item.fillText || (item.kind === 'search' || item.kind === 'recent_search' ? item.title : item.targetUrl);
+          this.activateInputCursor(false);
+        }
+      })
+      if ((item.kind === 'recent_search' || item.kind === 'recent_url') && item.id && item.id.length > 0) {
+        CircleIconBtn({
+          icon: $r('app.media.ic_close'), iconColor: this.palette.textSecondary, btnSize: 34, iconSize: 14,
+          onTap: () => { fireHaptic(HAPTIC_TICK); this.onDeleteRecent(item.id || ''); }
+        })
+      }
+    }.width('100%').padding({ left: 14, right: 10, top: 10, bottom: 10 }).onClick(() => this.submitSuggestion(item))
   }
 
   @Builder private SuggestionList() {
@@ -275,17 +277,12 @@ export struct OmniboxOverlay {
         List() {
           ForEach(this.suggestions, (item: OmniboxSuggestion) => {
             ListItem() {
-              OmniboxSuggestionRow({
-                item: item,
-                onSelect: (selected: OmniboxSuggestion) => this.submitSuggestion(selected),
-                onFill: (txt: string) => { this.inputText = txt; this.activateInputCursor(false); },
-                onDeleteRecent: (id: string) => this.onDeleteRecent(id)
-              })
+              this.SuggestionRow(item)
             }
           }, (item: OmniboxSuggestion) => item.id
             ? `${item.kind}_${item.id}_${this.searchEngine}`
             : ((item.kind === 'search' || item.kind === 'url') ? `${item.kind}_${item.title}_${this.searchEngine}` : `${item.kind}_${item.targetUrl}`))
-        }.width('100%').layoutWeight(1).divider({ strokeWidth: 0.5, color: this.palette.divider, startMargin: 60, endMargin: 16 })
+        }.width('100%').layoutWeight(1).edgeEffect(EdgeEffect.Spring).divider({ strokeWidth: 0.5, color: this.palette.divider, startMargin: 60, endMargin: 16 })
       }.width('100%').layoutWeight(1)
     }
   }
