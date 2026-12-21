@@ -113,6 +113,39 @@ export class AdBlockSubscriptionService {
     return host.length > 0 ? host : '自定义规则订阅';
   }
 
+  private static countAndValidateRules(text: string): number {
+    // Fast single-pass scan: collect up to 64 candidate lines to validate genuine EasyList/AdGuard syntax
+    // via parseRulesInto, and count remaining non-comment rule lines in O(n) without building a throwaway
+    // CompiledRuleSet for multi-megabyte subscriptions (avoids synchronous double parseRulesInto on refresh).
+    const sampleLines: string[] = [];
+    let remainingCandidates = 0;
+    let lineStart = 0;
+    const len = text.length;
+    while (lineStart < len) {
+      let lineEnd = text.indexOf('\n', lineStart);
+      if (lineEnd < 0) { lineEnd = len; }
+      const line = text.substring(lineStart, lineEnd).trim();
+      lineStart = lineEnd + 1;
+      if (line.length === 0) { continue; }
+      const c0 = line.charCodeAt(0);
+      if (c0 === 33 || c0 === 91) { continue; } // '!' or '['
+      if (line.indexOf('#?#') >= 0 || line.indexOf('#$#') >= 0 || line.indexOf('#%#') >= 0 ||
+        line.indexOf('#@?#') >= 0 || line.indexOf('#@$#') >= 0 || line.indexOf('#@%#') >= 0) {
+        continue;
+      }
+      if (sampleLines.length < 64) {
+        sampleLines.push(line);
+      } else {
+        remainingCandidates++;
+      }
+    }
+    if (sampleLines.length === 0) { return 0; }
+    const sampleSet = AdBlockRuleEngine.createEmptyRuleSet();
+    const sampleStats = AdBlockRuleEngine.parseRulesInto(sampleLines.join('\n'), sampleSet);
+    if (sampleStats.totalCount === 0) { return 0; }
+    return sampleStats.totalCount + remainingCandidates;
+  }
+
   public static cancelFetch(id: string): void {
     const req = AdBlockSubscriptionService.activeRequests.get(id);
     if (!req) { return; }
@@ -156,14 +189,13 @@ export class AdBlockSubscriptionService {
       if (headLow.startsWith('<!doctype html') || headLow.startsWith('<html')) {
         return { ok: false, ruleCount: 0, titleHint: '', error: '链接返回了网页 HTML，非有效规则文件', content: '' };
       }
-      const tempSet = AdBlockRuleEngine.createEmptyRuleSet();
-      const stats = AdBlockRuleEngine.parseRulesInto(text, tempSet);
-      if (stats.totalCount === 0) {
+      const ruleCount = AdBlockSubscriptionService.countAndValidateRules(text);
+      if (ruleCount === 0) {
         return { ok: false, ruleCount: 0, titleHint: '', error: '未解析到有效的 EasyList/AdGuard 规则', content: '' };
       }
       return {
         ok: true,
-        ruleCount: stats.totalCount,
+        ruleCount,
         titleHint: AdBlockSubscriptionService.extractTitleHint(text, sub.url),
         error: '',
         content: text

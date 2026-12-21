@@ -26,6 +26,11 @@ export class DownloadNotificationService {
     try { DownloadNotificationService.enabled = notificationManager.isNotificationEnabledSync(); } catch (_e) {}
   }
 
+  public static detachContext(): void {
+    DownloadNotificationService.hostContext = undefined;
+    DownloadNotificationService.cachedAgent = null;
+  }
+
   public static onDownloadStarted(rec: DownloadRecord, activeCount: number): void {
     const mySeq = ++DownloadNotificationService.seq;
     const guid = rec.guid; const fileName = rec.fileName; const pct = Math.max(0, Math.min(99, rec.percent));

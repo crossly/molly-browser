@@ -16,29 +16,6 @@ export interface WebPermissionDialogData {
 }
 
 @Component
-struct ContextActionRow {
-  @Prop palette: BrowserPalette;
-  @Prop icon: Resource;
-  @Prop label: string = '';
-  @Prop accent: boolean = false;
-  @Prop danger: boolean = false;
-  onTap: () => void = () => {};
-
-  build() {
-    Row({ space: 14 }) {
-      Stack({ alignContent: Alignment.Center }) {
-        Image(this.icon).width(18).height(18)
-          .fillColor(this.danger ? this.palette.danger : (this.accent ? this.palette.accent : this.palette.iconPrimary))
-      }.width(34).height(34).borderRadius(RADIUS_ICON_BOX)
-        .backgroundColor(this.danger ? this.palette.dangerSoftBg : (this.accent ? this.palette.accentSoftBg : this.palette.chipBg))
-        .animation(fastMotion(MOTION_MICRO))
-      Text(this.label).fontSize(15).fontWeight(FontWeight.Medium)
-        .fontColor(this.danger ? this.palette.danger : this.palette.textPrimary).layoutWeight(1)
-    }.width('100%').padding({ left: 16, right: 16, top: 12, bottom: 12 }).alignItems(VerticalAlign.Center).onClick(() => this.onTap())
-  }
-}
-
-@Component
 export struct WebContextMenuSheet {
   @Prop palette: BrowserPalette;
   @Prop data: WebContextMenuData = { linkUrl: '', imageUrl: '', linkText: '' };
@@ -67,6 +44,19 @@ export struct WebContextMenuSheet {
     return '图片操作';
   }
 
+  @Builder private ActionRow(icon: Resource, label: string, accentFn: () => boolean, onTap: () => void) {
+    Row({ space: 14 }) {
+      Stack({ alignContent: Alignment.Center }) {
+        Image(icon).width(18).height(18)
+          .fillColor(accentFn() ? this.palette.accent : this.palette.iconPrimary)
+      }.width(34).height(34).borderRadius(RADIUS_ICON_BOX)
+        .backgroundColor(accentFn() ? this.palette.accentSoftBg : this.palette.chipBg)
+        .animation(fastMotion(MOTION_MICRO))
+      Text(label).fontSize(15).fontWeight(FontWeight.Medium)
+        .fontColor(this.palette.textPrimary).layoutWeight(1)
+    }.width('100%').padding({ left: 16, right: 16, top: 12, bottom: 12 }).alignItems(VerticalAlign.Center).onClick(() => onTap())
+  }
+
   build() {
     BottomSheetShell({
       palette: this.palette, maxWidth: this.layout.sheetMaxWidth,
@@ -74,36 +64,29 @@ export struct WebContextMenuSheet {
     }) {
       Column() {
         if (this.data.linkUrl.length > 0) {
-          ContextActionRow({
-            palette: this.palette, icon: $r('app.media.ic_add'), label: '在新标签页中打开', accent: true,
-            onTap: () => { const u = this.data.linkUrl; this.runAndDismiss(() => this.onOpenForeground(u)); }
+          this.ActionRow($r('app.media.ic_add'), '在新标签页中打开', () => true, () => {
+            const u = this.data.linkUrl; this.runAndDismiss(() => this.onOpenForeground(u));
           })
-          ContextActionRow({
-            palette: this.palette, icon: $r('app.media.ic_dock_bottom'), label: '在后台标签页中打开',
-            onTap: () => { const u = this.data.linkUrl; this.runAndDismiss(() => this.onOpenBackground(u)); }
+          this.ActionRow($r('app.media.ic_dock_bottom'), '在后台标签页中打开', () => false, () => {
+            const u = this.data.linkUrl; this.runAndDismiss(() => this.onOpenBackground(u));
           })
-          ContextActionRow({
-            palette: this.palette, icon: $r('app.media.ic_incognito'), label: '在无痕标签页中打开',
-            onTap: () => { const u = this.data.linkUrl; this.runAndDismiss(() => this.onOpenIncognito(u)); }
+          this.ActionRow($r('app.media.ic_incognito'), '在无痕标签页中打开', () => false, () => {
+            const u = this.data.linkUrl; this.runAndDismiss(() => this.onOpenIncognito(u));
           })
-          ContextActionRow({
-            palette: this.palette, icon: $r('app.media.ic_copy'), label: '复制链接地址',
-            onTap: () => { const u = this.data.linkUrl; this.runAndDismiss(() => this.onCopyUrl(u)); }
+          this.ActionRow($r('app.media.ic_copy'), '复制链接地址', () => false, () => {
+            const u = this.data.linkUrl; this.runAndDismiss(() => this.onCopyUrl(u));
           })
         }
         if (this.data.imageUrl.length > 0) {
           if (this.data.linkUrl.length > 0) { Divider().strokeWidth(0.5).color(this.palette.divider).margin({ left: 16, right: 16 }) }
-          ContextActionRow({
-            palette: this.palette, icon: $r('app.media.ic_globe'), label: '在新标签页中查看图片', accent: this.data.linkUrl.length === 0,
-            onTap: () => { const u = this.data.imageUrl; this.runAndDismiss(() => this.onOpenForeground(u)); }
+          this.ActionRow($r('app.media.ic_globe'), '在新标签页中查看图片', () => this.data.linkUrl.length === 0, () => {
+            const u = this.data.imageUrl; this.runAndDismiss(() => this.onOpenForeground(u));
           })
-          ContextActionRow({
-            palette: this.palette, icon: $r('app.media.ic_download'), label: '下载此图片',
-            onTap: () => { const u = this.data.imageUrl; this.runAndDismiss(() => this.onDownloadImage(u)); }
+          this.ActionRow($r('app.media.ic_download'), '下载此图片', () => false, () => {
+            const u = this.data.imageUrl; this.runAndDismiss(() => this.onDownloadImage(u));
           })
-          ContextActionRow({
-            palette: this.palette, icon: $r('app.media.ic_copy'), label: '复制图片链接',
-            onTap: () => { const u = this.data.imageUrl; this.runAndDismiss(() => this.onCopyUrl(u)); }
+          this.ActionRow($r('app.media.ic_copy'), '复制图片链接', () => false, () => {
+            const u = this.data.imageUrl; this.runAndDismiss(() => this.onCopyUrl(u));
           })
         }
       }.width('100%')
@@ -266,33 +249,39 @@ export struct TabQuickActionSheet {
     action();
   }
 
+  @Builder private QuickActionRow(
+    iconFn: () => Resource, labelFn: () => string, accentFn: () => boolean, danger: boolean, onTap: () => void
+  ) {
+    Row({ space: 14 }) {
+      Stack({ alignContent: Alignment.Center }) {
+        Image(iconFn()).width(18).height(18)
+          .fillColor(danger ? this.palette.danger : (accentFn() ? this.palette.accent : this.palette.iconPrimary))
+      }.width(34).height(34).borderRadius(RADIUS_ICON_BOX)
+        .backgroundColor(danger ? this.palette.dangerSoftBg : (accentFn() ? this.palette.accentSoftBg : this.palette.chipBg))
+        .animation(fastMotion(MOTION_MICRO))
+      Text(labelFn()).fontSize(15).fontWeight(FontWeight.Medium)
+        .fontColor(danger ? this.palette.danger : this.palette.textPrimary).layoutWeight(1)
+    }.width('100%').padding({ left: 16, right: 16, top: 12, bottom: 12 }).alignItems(VerticalAlign.Center).onClick(() => onTap())
+  }
+
   build() {
     BottomSheetShell({
       palette: this.palette,
       maxWidth: this.layout.sheetMaxWidth, closeSeq: this.closeSeq, onDismiss: () => this.onDismiss()
     }) {
       Column() {
-        ContextActionRow({
-          palette: this.palette, icon: $r('app.media.ic_add'), label: '新建标签页', accent: true,
-          onTap: () => this.runAndDismiss(() => this.onNewTab())
-        })
-        ContextActionRow({
-          palette: this.palette, icon: $r('app.media.ic_incognito'), label: '新建无痕标签页',
-          onTap: () => this.runAndDismiss(() => this.onNewIncognitoTab())
-        })
+        this.QuickActionRow(() => $r('app.media.ic_add'), () => '新建标签页', () => true, false, () => this.runAndDismiss(() => this.onNewTab()))
+        this.QuickActionRow(() => $r('app.media.ic_incognito'), () => '新建无痕标签页', () => false, false, () => this.runAndDismiss(() => this.onNewIncognitoTab()))
         Divider().strokeWidth(0.5).color(this.palette.divider).margin({ left: 16, right: 16 })
-        ContextActionRow({
-          palette: this.palette,
-          icon: this.displayLocked ? $r('app.media.ic_lock_open') : $r('app.media.ic_lock'),
-          label: this.displayLocked ? '解锁当前标签页' : '锁定当前标签页',
-          accent: this.displayLocked,
-          onTap: () => this.runAndDismiss(() => this.onToggleLockCurrentTab())
-        })
+        this.QuickActionRow(
+          () => this.displayLocked ? $r('app.media.ic_lock_open') : $r('app.media.ic_lock'),
+          () => this.displayLocked ? '解锁当前标签页' : '锁定当前标签页',
+          () => this.displayLocked,
+          false,
+          () => this.runAndDismiss(() => this.onToggleLockCurrentTab())
+        )
         if (!this.displayLocked) {
-          ContextActionRow({
-            palette: this.palette, icon: $r('app.media.ic_close'), label: '关闭当前标签页', danger: true,
-            onTap: () => this.runAndDismiss(() => this.onCloseCurrentTab())
-          })
+          this.QuickActionRow(() => $r('app.media.ic_close'), () => '关闭当前标签页', () => false, true, () => this.runAndDismiss(() => this.onCloseCurrentTab()))
         }
       }.width('100%')
     }

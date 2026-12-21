@@ -12,105 +12,6 @@ import {
 const CUSTOM_RULE_COLLAPSE_LIMIT: number = 12;
 
 @Component
-struct AdBlockStatPill {
-  @Prop palette: BrowserPalette;
-  @Prop value: string = '0';
-  @Prop label: string = '';
-  @Prop accent: boolean = false;
-
-  build() {
-    Column({ space: 3 }) {
-      Text(this.value).fontSize(18).fontWeight(FontWeight.Bold).fontColor(this.accent ? this.palette.accent : this.palette.textPrimary)
-      Text(this.label).fontSize(11).fontColor(this.palette.textSecondary)
-    }.layoutWeight(1).padding({ top: 10, bottom: 10 }).borderRadius(RADIUS_INPUT).backgroundColor(this.palette.pageBg).alignItems(HorizontalAlign.Center)
-  }
-}
-
-@Component
-struct AdBlockSubscriptionRow {
-  @Prop palette: BrowserPalette;
-  @Consume('abSubs') @Watch('syncRow') subs: AdBlockSubscription[];
-  @Consume('abUpdatingIds') @Watch('syncRow') updatingIds: string[];
-  @Prop @Watch('syncRow') subId: string = '';
-
-  @State curSub: AdBlockSubscription | null = null;
-  @State curShowDivider: boolean = false;
-  @State curUpdating: boolean = false;
-
-  onRefresh: (id: string) => void = () => {};
-  onRequestDelete: (id: string, name: string) => void = () => {};
-  onToggle: (id: string, enabled: boolean) => void = () => {};
-
-  aboutToAppear(): void {
-    this.syncRow();
-  }
-
-  private syncRow(): void {
-    this.curUpdating = this.updatingIds.indexOf(this.subId) >= 0;
-    for (let i = 0; i < this.subs.length; i++) {
-      if (this.subs[i].id === this.subId) {
-        this.curSub = this.subs[i];
-        this.curShowDivider = i > 0;
-        return;
-      }
-    }
-    this.curSub = null;
-    this.curShowDivider = false;
-  }
-
-  private statusText(sub: AdBlockSubscription): string {
-    if (this.curUpdating) { return '正在拉取最新规则...'; }
-    if (sub.lastError.length > 0) { return `更新失败：${sub.lastError}`; }
-    if (sub.updatedAt > 0) {
-      return `${sub.ruleCount} 条规则 · 更新于 ${formatShortDateTime(sub.updatedAt, false)}`;
-    }
-    return sub.url;
-  }
-
-  build() {
-    Column() {
-      if (this.curSub !== null) {
-        if (this.curShowDivider) { Divider().strokeWidth(0.5).color(this.palette.divider).margin({ left: 14, right: 14 }) }
-        Row({ space: 8 }) {
-          Column({ space: 3 }) {
-            Text(this.curSub!.name).fontSize(14.5).fontWeight(FontWeight.Medium).fontColor(this.palette.textPrimary)
-              .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
-            Text(this.statusText(this.curSub!))
-              .fontSize(11.5).fontColor(this.curSub!.lastError.length > 0 ? this.palette.danger : this.palette.textSecondary)
-              .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
-          }.alignItems(HorizontalAlign.Start).layoutWeight(1)
-          if (this.curUpdating) {
-            Stack({ alignContent: Alignment.Center }) {
-              LoadingProgress().width(18).height(18).color(this.palette.accent)
-            }.width(32).height(32).borderRadius(16).backgroundColor(this.palette.accentSoftBg)
-          } else {
-            CircleIconBtn({
-              symbol: $r('sys.symbol.arrow_clockwise'),
-              iconColor: this.palette.accent,
-              btnBg: this.palette.accentSoftBg,
-              btnSize: 32, iconSize: 15,
-              onTap: () => this.onRefresh(this.subId)
-            })
-          }
-          CircleIconBtn({
-            symbol: $r('sys.symbol.trash'),
-            iconColor: this.palette.textSecondary,
-            btnSize: 32, iconSize: 15,
-            onTap: () => {
-              if (this.curSub !== null) { this.onRequestDelete(this.curSub.id, this.curSub.name); }
-            }
-          })
-          Toggle({ type: ToggleType.Switch, isOn: this.curSub!.enabled }).selectedColor(this.palette.accent)
-            .onChange((v: boolean) => {
-              if (this.curSub !== null && v !== this.curSub.enabled) { this.onToggle(this.curSub.id, v); }
-            })
-        }.width('100%').padding({ left: 14, right: 12, top: 12, bottom: 12 }).alignItems(VerticalAlign.Center)
-      }
-    }
-  }
-}
-
-@Component
 export struct AdBlockRulesSheet {
   @StorageProp('windowSafeInsets') windowSafeInsets: WindowSafeInsets = createDefaultWindowSafeInsets();
   @Prop palette: BrowserPalette;
@@ -127,12 +28,10 @@ export struct AdBlockRulesSheet {
     whitelistCount: 0
   };
   @Prop @Watch('syncCustomRules') customRules: string[] = [];
-  @Prop @Watch('syncProvidedSubs') subscriptions: AdBlockSubscription[] = [];
+  @Prop subscriptions: AdBlockSubscription[] = [];
   @Prop whitelistHosts: string[] = [];
-  @Prop @Watch('syncProvidedSubs') updatingSubIds: string[] = [];
+  @Prop updatingSubIds: string[] = [];
 
-  @Provide('abSubs') providedSubs: AdBlockSubscription[] = [];
-  @Provide('abUpdatingIds') providedUpdatingIds: string[] = [];
   @State ruleDraft: string = '';
   @State @Watch('syncCustomRules') customRuleFilter: string = '';
   @State @Watch('syncCustomRules') customRulesExpanded: boolean = false;
@@ -157,18 +56,12 @@ export struct AdBlockRulesSheet {
   onRemoveWhitelistHost: (host: string) => void = () => {};
 
   aboutToAppear(): void {
-    this.syncProvidedSubs();
     this.syncCustomRules();
     this.onRegisterBack((): boolean => {
       if (this.pendingDeleteSubId.length > 0) { this.pendingDeleteSubId = ''; this.pendingDeleteSubName = ''; return true; }
       if (this.showAddSubDialog) { this.showAddSubDialog = false; return true; }
       return false;
     });
-  }
-
-  private syncProvidedSubs(): void {
-    this.providedSubs = this.subscriptions.slice();
-    this.providedUpdatingIds = this.updatingSubIds.slice();
   }
 
   private syncCustomRules(): void {
@@ -225,6 +118,82 @@ export struct AdBlockRulesSheet {
 
   private hasEnabledSubs(): boolean {
     return this.subscriptions.some((s: AdBlockSubscription) => s.enabled);
+  }
+
+  private findSubIndex(subId: string): number {
+    for (let i = 0; i < this.subscriptions.length; i++) {
+      if (this.subscriptions[i].id === subId) { return i; }
+    }
+    return -1;
+  }
+
+  private findSub(subId: string): AdBlockSubscription | null {
+    const idx = this.findSubIndex(subId);
+    return idx >= 0 ? this.subscriptions[idx] : null;
+  }
+
+  private subStatusText(subId: string): string {
+    if (this.updatingSubIds.indexOf(subId) >= 0) { return '正在拉取最新规则...'; }
+    const sub = this.findSub(subId);
+    if (sub === null) { return ''; }
+    if (sub.lastError.length > 0) { return `更新失败：${sub.lastError}`; }
+    if (sub.updatedAt > 0) {
+      return `${sub.ruleCount} 条规则 · 更新于 ${formatShortDateTime(sub.updatedAt, false)}`;
+    }
+    return sub.url;
+  }
+
+  @Builder private StatPill(valueFn: () => string, labelFn: () => string, accent: boolean) {
+    Column({ space: 3 }) {
+      Text(valueFn()).fontSize(18).fontWeight(FontWeight.Bold).fontColor(accent ? this.palette.accent : this.palette.textPrimary)
+      Text(labelFn()).fontSize(11).fontColor(this.palette.textSecondary)
+    }.layoutWeight(1).padding({ top: 10, bottom: 10 }).borderRadius(RADIUS_INPUT).backgroundColor(this.palette.pageBg).alignItems(HorizontalAlign.Center)
+  }
+
+  @Builder private SubscriptionRow(subId: string) {
+    Column() {
+      if (this.findSubIndex(subId) >= 0) {
+        if (this.findSubIndex(subId) > 0) {
+          Divider().strokeWidth(0.5).color(this.palette.divider).margin({ left: 14, right: 14 })
+        }
+        Row({ space: 8 }) {
+          Column({ space: 3 }) {
+            Text(this.findSub(subId)?.name ?? '').fontSize(14.5).fontWeight(FontWeight.Medium).fontColor(this.palette.textPrimary)
+              .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
+            Text(this.subStatusText(subId))
+              .fontSize(11.5).fontColor((this.findSub(subId)?.lastError.length ?? 0) > 0 ? this.palette.danger : this.palette.textSecondary)
+              .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
+          }.alignItems(HorizontalAlign.Start).layoutWeight(1)
+          if (this.updatingSubIds.indexOf(subId) >= 0) {
+            Stack({ alignContent: Alignment.Center }) {
+              LoadingProgress().width(18).height(18).color(this.palette.accent)
+            }.width(32).height(32).borderRadius(16).backgroundColor(this.palette.accentSoftBg)
+          } else {
+            CircleIconBtn({
+              symbol: $r('sys.symbol.arrow_clockwise'),
+              iconColor: this.palette.accent,
+              btnBg: this.palette.accentSoftBg,
+              btnSize: 32, iconSize: 15,
+              onTap: () => this.onRefreshSubscription(subId)
+            })
+          }
+          CircleIconBtn({
+            symbol: $r('sys.symbol.trash'),
+            iconColor: this.palette.textSecondary,
+            btnSize: 32, iconSize: 15,
+            onTap: () => {
+              const cur = this.findSub(subId);
+              if (cur !== null) { this.pendingDeleteSubId = cur.id; this.pendingDeleteSubName = cur.name; }
+            }
+          })
+          Toggle({ type: ToggleType.Switch, isOn: this.findSub(subId)?.enabled ?? false }).selectedColor(this.palette.accent)
+            .onChange((v: boolean) => {
+              const cur = this.findSub(subId);
+              if (cur !== null && v !== cur.enabled) { this.onToggleSubscription(cur.id, v); }
+            })
+        }.width('100%').padding({ left: 14, right: 12, top: 12, bottom: 12 }).alignItems(VerticalAlign.Center)
+      }
+    }
   }
 
   @Builder private CustomRulesListBody() {
@@ -299,9 +268,9 @@ export struct AdBlockRulesSheet {
               }.width('100%').alignItems(VerticalAlign.Center)
 
               Row({ space: 8 }) {
-                AdBlockStatPill({ palette: this.palette, value: `${this.summary.totalBlockedCount}`, label: '本次已拦截', accent: true })
-                AdBlockStatPill({ palette: this.palette, value: `${this.summary.totalRuleCount}`, label: this.settings.adBlockEnabled ? '生效规则数' : '已配置规则', accent: false })
-                AdBlockStatPill({ palette: this.palette, value: `${this.customRules.length}`, label: this.isIncognito ? '无痕临时规则' : '自定义规则', accent: false })
+                this.StatPill(() => `${this.summary.totalBlockedCount}`, () => '本次已拦截', true)
+                this.StatPill(() => `${this.summary.totalRuleCount}`, () => this.settings.adBlockEnabled ? '生效规则数' : '已配置规则', false)
+                this.StatPill(() => `${this.customRules.length}`, () => this.isIncognito ? '无痕临时规则' : '自定义规则', false)
               }.width('100%')
             }.width('100%').padding(14).margin({ top: 14 }).borderRadius(RADIUS_CARD)
               .backgroundColor(this.palette.cardBg).border({ width: 0.5, color: this.palette.cardBorder })
@@ -406,13 +375,7 @@ export struct AdBlockRulesSheet {
                 }.width('100%').padding(14)
               } else {
                 ForEach(this.subscriptions, (sub: AdBlockSubscription) => {
-                  AdBlockSubscriptionRow({
-                    palette: this.palette,
-                    subId: sub.id,
-                    onRefresh: (id: string) => this.onRefreshSubscription(id),
-                    onRequestDelete: (id: string, name: string) => { this.pendingDeleteSubId = id; this.pendingDeleteSubName = name; },
-                    onToggle: (id: string, enabled: boolean) => this.onToggleSubscription(id, enabled)
-                  })
+                  this.SubscriptionRow(sub.id)
                 }, (sub: AdBlockSubscription) => sub.id)
                 Divider().strokeWidth(0.5).color(this.palette.divider).margin({ left: 14, right: 14 })
                 Row({ space: 6 }) {

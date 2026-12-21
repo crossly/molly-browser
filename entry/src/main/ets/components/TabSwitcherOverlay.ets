@@ -9,41 +9,9 @@ import { GlassSurface, glassSurface } from '../theme/GlassMaterial';
 import { UrlHelper } from '../engine/UrlHelper';
 import { GripAwarenessService, GripDetectionSource, GripHand } from '../services/GripAwarenessService';
 import { TabPreviewCache } from '../services/TabPreviewCache';
-import { CircleIconBtn, ConfirmDialog, EmptyStateView, SearchFilterBar, SiteFavicon } from './OverlayPrimitives';
+import { ArrayDataSource, CircleIconBtn, ConfirmDialog, EmptyStateView, SearchFilterBar, SiteFavicon } from './OverlayPrimitives';
 
-@Component
-struct TabStatusBadge {
-  @Consume('tsPalette') palette: BrowserPalette;
-  @Prop label: string = '';
-  @Prop tone: 'accentSolid' | 'accentSoft' | 'scrim' | 'successSoft' = 'accentSoft';
-  icon?: Resource = undefined;
-  symbol?: Resource = undefined;
-
-  private fgColor(): string {
-    if (this.tone === 'accentSolid') { return this.palette.onAccent; }
-    if (this.tone === 'scrim') { return PREVIEW_ON_SCRIM_TEXT; }
-    if (this.tone === 'successSoft') { return this.palette.success; }
-    return this.palette.accent;
-  }
-
-  private bgColor(): string {
-    if (this.tone === 'accentSolid') { return this.palette.accent; }
-    if (this.tone === 'scrim') { return PREVIEW_BADGE_BG; }
-    if (this.tone === 'successSoft') { return this.palette.successSoftBg; }
-    return this.palette.accentSoftBg;
-  }
-
-  build() {
-    Row({ space: 3 }) {
-      if (this.symbol !== undefined) {
-        SymbolGlyph(this.symbol).fontSize(10).fontColor([this.fgColor()])
-      } else if (this.icon !== undefined) {
-        Image(this.icon).width(10).height(10).fillColor(this.fgColor())
-      }
-      Text(this.label).fontSize(9.5).fontWeight(FontWeight.Medium).fontColor(this.fgColor())
-    }.padding({ left: 6, right: 6, top: 2, bottom: 2 }).borderRadius(8).backgroundColor(this.bgColor()).alignItems(VerticalAlign.Center)
-  }
-}
+type BadgeTone = 'accentSolid' | 'accentSoft' | 'scrim' | 'successSoft';
 
 @Component
 struct SwipeableTabCard {
@@ -67,6 +35,31 @@ struct SwipeableTabCard {
   private curPreviewRev(): number { return this.uiRevision >= 0 ? TabPreviewCache.getRevision(this.tab.id) : 0; }
   private curIsActive(): boolean { return this.tab.id === this.activeTabId; }
   private hasLivePreview(): boolean { return this.curPreviewRev() >= 0 && !this.curIsNewTab() && !this.tab.isIncognito && TabPreviewCache.hasPreview(this.tab.id); }
+
+  private badgeFg(tone: BadgeTone): string {
+    if (tone === 'accentSolid') { return this.palette.onAccent; }
+    if (tone === 'scrim') { return PREVIEW_ON_SCRIM_TEXT; }
+    if (tone === 'successSoft') { return this.palette.success; }
+    return this.palette.accent;
+  }
+
+  private badgeBg(tone: BadgeTone): string {
+    if (tone === 'accentSolid') { return this.palette.accent; }
+    if (tone === 'scrim') { return PREVIEW_BADGE_BG; }
+    if (tone === 'successSoft') { return this.palette.successSoftBg; }
+    return this.palette.accentSoftBg;
+  }
+
+  @Builder private StatusBadge(label: string, tone: BadgeTone, symbol?: Resource, icon?: Resource) {
+    Row({ space: 3 }) {
+      if (symbol !== undefined) {
+        SymbolGlyph(symbol).fontSize(10).fontColor([this.badgeFg(tone)])
+      } else if (icon !== undefined) {
+        Image(icon).width(10).height(10).fillColor(this.badgeFg(tone))
+      }
+      Text(label).fontSize(9.5).fontWeight(FontWeight.Medium).fontColor(this.badgeFg(tone))
+    }.padding({ left: 6, right: 6, top: 2, bottom: 2 }).borderRadius(8).backgroundColor(this.badgeBg(tone)).alignItems(VerticalAlign.Center)
+  }
 
   build() {
     Column() {
@@ -100,10 +93,10 @@ struct SwipeableTabCard {
           Column().width('100%').height(52).linearGradient({ direction: GradientDirection.Bottom, colors: [[PREVIEW_SCRIM_START, 0.0], [PREVIEW_SCRIM_END, 1.0]] }).hitTestBehavior(HitTestMode.None)
           Row({ space: 5 }) {
             Text(UrlHelper.formatDisplayHost(this.curUrl())).fontSize(10.5).fontWeight(FontWeight.Medium).fontColor(PREVIEW_ON_SCRIM_TEXT).maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis }).layoutWeight(1)
-            if (this.curIsLocked()) { TabStatusBadge({ symbol: $r('sys.symbol.lock_fill'), label: '已锁定', tone: 'scrim' }) }
-            if (this.curIsActive()) { TabStatusBadge({ label: '当前', tone: 'accentSolid' }) }
-            if (this.curIsSleeping()) { TabStatusBadge({ label: '休眠', tone: 'scrim' }) }
-            if (this.curIsDesktop()) { TabStatusBadge({ label: '桌面', tone: 'scrim' }) }
+            if (this.curIsLocked()) { this.StatusBadge('已锁定', 'scrim', $r('sys.symbol.lock_fill')) }
+            if (this.curIsActive()) { this.StatusBadge('当前', 'accentSolid') }
+            if (this.curIsSleeping()) { this.StatusBadge('休眠', 'scrim') }
+            if (this.curIsDesktop()) { this.StatusBadge('桌面', 'scrim') }
             if (this.curIsMuted()) { SymbolGlyph($r('sys.symbol.speaker_slash')).fontSize(13).fontColor([PREVIEW_ON_SCRIM_TEXT]) }
           }.width('100%').padding({ left: 8, right: 8, bottom: 7 }).alignItems(VerticalAlign.Center)
         } else if (this.curIsNewTab()) {
@@ -120,8 +113,8 @@ struct SwipeableTabCard {
               }.width('80%').height(24).padding({ left: 9, right: 9 }).borderRadius(12).backgroundColor(this.palette.omniboxBg).alignItems(VerticalAlign.Center)
             }
             Row({ space: 5 }) {
-              if (this.curIsLocked()) { TabStatusBadge({ symbol: $r('sys.symbol.lock_fill'), label: '已锁定', tone: 'accentSoft' }) }
-              if (this.curIsActive()) { TabStatusBadge({ label: '当前', tone: 'accentSoft' }) }
+              if (this.curIsLocked()) { this.StatusBadge('已锁定', 'accentSoft', $r('sys.symbol.lock_fill')) }
+              if (this.curIsActive()) { this.StatusBadge('当前', 'accentSoft') }
             }
           }.width('100%').height('100%').justifyContent(FlexAlign.Center).alignItems(HorizontalAlign.Center).padding({ left: 8, right: 8, bottom: 8 }).backgroundColor(this.palette.pageBg)
         } else if (this.tab.isIncognito) {
@@ -132,8 +125,8 @@ struct SwipeableTabCard {
             Text('无痕页面已隐藏预览').fontSize(10).fontColor(this.palette.textSecondary)
             if (this.curIsLocked() || this.curIsActive()) {
               Row({ space: 5 }) {
-                if (this.curIsLocked()) { TabStatusBadge({ symbol: $r('sys.symbol.lock_fill'), label: '已锁定', tone: 'accentSoft' }) }
-                if (this.curIsActive()) { TabStatusBadge({ label: '当前', tone: 'accentSoft' }) }
+                if (this.curIsLocked()) { this.StatusBadge('已锁定', 'accentSoft', $r('sys.symbol.lock_fill')) }
+                if (this.curIsActive()) { this.StatusBadge('当前', 'accentSoft') }
               }
             }
           }.width('100%').height('100%').justifyContent(FlexAlign.Center).alignItems(HorizontalAlign.Center).padding({ left: 10, right: 10, bottom: 8 }).backgroundColor(this.palette.pageBg)
@@ -142,10 +135,10 @@ struct SwipeableTabCard {
             SiteFavicon({ palette: this.palette, url: this.curUrl(), title: this.curTitle(), tabId: this.tab.id, previewRevision: this.curPreviewRev(), boxSize: 48, iconSize: 28, radius: 14 })
             Text(UrlHelper.formatDisplayHost(this.curUrl())).fontSize(11.5).fontColor(this.palette.textSecondary).maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
             Row({ space: 5 }) {
-              if (this.curIsLocked()) { TabStatusBadge({ symbol: $r('sys.symbol.lock_fill'), label: '已锁定', tone: 'accentSoft' }) }
-              if (this.curIsActive()) { TabStatusBadge({ label: '当前', tone: 'accentSoft' }) }
-              if (this.curIsSleeping()) { TabStatusBadge({ icon: $r('app.media.ic_bolt'), label: '已休眠', tone: 'successSoft' }) }
-              if (this.curIsDesktop()) { TabStatusBadge({ label: '桌面版', tone: 'accentSoft' }) }
+              if (this.curIsLocked()) { this.StatusBadge('已锁定', 'accentSoft', $r('sys.symbol.lock_fill')) }
+              if (this.curIsActive()) { this.StatusBadge('当前', 'accentSoft') }
+              if (this.curIsSleeping()) { this.StatusBadge('已休眠', 'successSoft', undefined, $r('app.media.ic_bolt')) }
+              if (this.curIsDesktop()) { this.StatusBadge('桌面版', 'accentSoft') }
             }
           }.width('100%').height('100%').justifyContent(FlexAlign.Center).alignItems(HorizontalAlign.Center).padding({ left: 10, right: 10, bottom: 10 }).backgroundColor(this.palette.pageBg)
         }
@@ -194,19 +187,6 @@ struct SwipeableTabCard {
 }
 
 @Component
-struct RecentClosedChip {
-  @Consume('tsPalette') palette: BrowserPalette; @Prop item: RecentlyClosedTab; onRestore: () => void = () => {};
-  build() {
-    Row({ space: 6 }) {
-      SiteFavicon({ palette: this.palette, url: this.item.url, title: this.item.title, boxSize: 18, iconSize: 13, radius: 5 })
-      Text(UrlHelper.displayTitle(this.item.title, this.item.url, this.item.url)).fontSize(12).fontColor(this.palette.textPrimary)
-        .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis }).constraintSize({ maxWidth: 136 })
-    }.padding({ left: 10, right: 12, top: 7, bottom: 7 }).borderRadius(16)
-      .backgroundColor(this.palette.cardBg).border({ width: 0.5, color: this.palette.cardBorder }).onClick(() => this.onRestore())
-  }
-}
-
-@Component
 export struct TabSwitcherOverlay {
   @StorageProp('windowSafeInsets') windowSafeInsets: WindowSafeInsets = createDefaultWindowSafeInsets();
   @Prop @Watch('syncProvides') palette: BrowserPalette;
@@ -220,13 +200,16 @@ export struct TabSwitcherOverlay {
   @Provide('tsUiRevision') tsUiRevision: number = 0;
   @Provide('tsActiveTabId') tsActiveTabId: string = '';
   @Provide('tsCardHeight') tsCardHeight: number = 220;
-  @State normalCount: number = 0; @State incognitoCount: number = 0; @State lockedCountInGroup: number = 0; @State filteredTabs: BrowserTab[] = [];
+  @State normalCount: number = 0; @State incognitoCount: number = 0; @State lockedCountInGroup: number = 0;
+  @State filteredCount: number = 0;
   @State confirmCloseAll: boolean = false; @State confirmClearRecent: boolean = false;
   @State showSearch: boolean = false; @State showRecentlyClosed: boolean = false;
   @State @Watch('syncTabs') searchText: string = '';
   @State isScrolled: boolean = false;
   @State headerHeight: number = 68;
 
+  private filteredTabsCache: BrowserTab[] = [];
+  private filteredTabsDS: ArrayDataSource<BrowserTab> = new ArrayDataSource<BrowserTab>();
   private gridScroller: Scroller = new Scroller();
   private readonly gridLayoutOptions: GridLayoutOptions = {
     regularSize: [1, 1],
@@ -264,7 +247,7 @@ export struct TabSwitcherOverlay {
   }
   private scrollToActiveTab(smooth: boolean = false): void {
     if (this.searchText.trim().length > 0 || this.activeTabId.length === 0) { return; }
-    const idx = this.filteredTabs.findIndex((t: BrowserTab) => t.id === this.activeTabId);
+    const idx = this.filteredTabsCache.findIndex((t: BrowserTab) => t.id === this.activeTabId);
     if (idx < 0) { return; }
     try { this.gridScroller.scrollToIndex(idx + 1, smooth, ScrollAlign.CENTER); } catch (_e) {}
   }
@@ -282,6 +265,14 @@ export struct TabSwitcherOverlay {
   }
   private onRevisionChange(): void { this.tsUiRevision = this.uiRevision; this.syncTabs(); }
 
+  private isSameTabList(prev: BrowserTab[], next: BrowserTab[]): boolean {
+    if (prev.length !== next.length) { return false; }
+    for (let i = 0; i < prev.length; i++) {
+      if (prev[i] !== next[i] || prev[i].id !== next[i].id) { return false; }
+    }
+    return true;
+  }
+
   private syncTabs(): void {
     const q = this.searchText.trim().toLowerCase();
     let normal = 0; let incog = 0; const filtered: BrowserTab[] = [];
@@ -294,7 +285,11 @@ export struct TabSwitcherOverlay {
     }
     this.normalCount = normal; this.incognitoCount = incog;
     this.lockedCountInGroup = countLockedTabsInGroup(this.tabs, this.showingIncognito);
-    this.filteredTabs = filtered;
+    this.filteredCount = filtered.length;
+    if (!this.isSameTabList(this.filteredTabsCache, filtered)) {
+      this.filteredTabsCache = filtered;
+      this.filteredTabsDS.setData(filtered);
+    }
     if (filtered.length === 0 && this.isScrolled) { this.isScrolled = false; }
   }
 
@@ -320,6 +315,19 @@ export struct TabSwitcherOverlay {
     this.onChangeFabMode(this.fabPositionMode === FabPositionMode.AUTO_GRIP
       ? (this.effectiveHand === 'left' ? FabPositionMode.RIGHT : FabPositionMode.LEFT)
       : (this.fabPositionMode === FabPositionMode.LEFT ? FabPositionMode.RIGHT : FabPositionMode.AUTO_GRIP));
+  }
+
+  @Builder private RecentClosedChip(item: RecentlyClosedTab) {
+    Row({ space: 6 }) {
+      SiteFavicon({ palette: this.palette, url: item.url, title: item.title, boxSize: 18, iconSize: 13, radius: 5 })
+      Text(UrlHelper.displayTitle(item.title, item.url, item.url)).fontSize(12).fontColor(this.palette.textPrimary)
+        .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis }).constraintSize({ maxWidth: 136 })
+    }.padding({ left: 10, right: 12, top: 7, bottom: 7 }).borderRadius(16)
+      .backgroundColor(this.palette.cardBg).border({ width: 0.5, color: this.palette.cardBorder })
+      .onClick(() => {
+        if (this.recentlyClosedTabs.length <= 1) { this.showRecentlyClosed = false; }
+        this.onRestoreClosedTab(item);
+      })
   }
 
   @Builder private NewTabFab() {
@@ -358,7 +366,7 @@ export struct TabSwitcherOverlay {
           Column() {
             EmptyStateView({ palette: this.palette, icon: this.showingIncognito ? $r('app.media.ic_incognito') : $r('app.media.ic_globe'), title: this.showingIncognito ? '暂无无痕标签页' : '暂无打开的标签页', subtitle: '点击底部「新建」按钮即可快速打开新窗口' })
           }.width('100%').height('100%').padding({ top: this.headerHeight, bottom: 64 })
-        } else if (this.filteredTabs.length === 0) {
+        } else if (this.filteredCount === 0) {
           Column() {
             EmptyStateView({ palette: this.palette, icon: $r('app.media.ic_search'), title: '未找到匹配的标签页', subtitle: '换个关键词试试' })
           }.width('100%').height('100%').padding({ top: this.headerHeight, bottom: 64 })
@@ -367,7 +375,7 @@ export struct TabSwitcherOverlay {
             GridItem() {
               Column().width('100%').height(Math.max(0, this.headerHeight - 4))
             }.hitTestBehavior(HitTestMode.None)
-            ForEach(this.filteredTabs, (tab: BrowserTab) => {
+            LazyForEach(this.filteredTabsDS, (tab: BrowserTab) => {
               GridItem() {
                 SwipeableTabCard({
                   tab: tab,
@@ -377,6 +385,7 @@ export struct TabSwitcherOverlay {
               }
             }, (tab: BrowserTab) => tab.id)
           }.columnsTemplate(buildGridColumnsTemplate(this.layout.tabGridColumns)).columnsGap(12).rowsGap(12)
+            .cachedCount(4)
             .edgeEffect(EdgeEffect.Spring)
             .onAppear(() => this.scheduleScrollToActive(false))
             .onDidScroll(() => this.syncScrollState())
@@ -448,7 +457,7 @@ export struct TabSwitcherOverlay {
                 Scroll() {
                   Row({ space: 8 }) {
                     ForEach(this.recentlyClosedTabs, (item: RecentlyClosedTab) => {
-                      RecentClosedChip({ item: item, onRestore: () => { if (this.recentlyClosedTabs.length <= 1) { this.showRecentlyClosed = false; } this.onRestoreClosedTab(item); } })
+                      this.RecentClosedChip(item)
                     }, (item: RecentlyClosedTab) => item.id)
                   }.padding({ left: 14, right: 14, bottom: 10 })
                 }.scrollable(ScrollDirection.Horizontal).scrollBar(BarState.Off).edgeEffect(EdgeEffect.Spring).width('100%')

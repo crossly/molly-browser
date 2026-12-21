@@ -76,7 +76,13 @@ export class KernelOptimizer {
     }
   }
 
-  public static applyMemorySaver(tabs: BrowserTab[], activeTabId: string, enabled: boolean, maxLiveTabs: number): number {
+  public static applyMemorySaver(
+    tabs: BrowserTab[],
+    activeTabId: string,
+    enabled: boolean,
+    maxLiveTabs: number,
+    onBeforeSleep?: (tab: BrowserTab) => void
+  ): number {
     if (!enabled) { return 0; }
     const limit = Math.max(2, Math.min(8, maxLiveTabs));
     const live: BrowserTab[] = [];
@@ -86,6 +92,9 @@ export class KernelOptimizer {
     let hibernated = 0; let remaining = live.length;
     for (let i = 0; i < live.length && remaining > limit; i++) {
       const c = live[i]; if (c.id === activeTabId) { continue; }
+      if (onBeforeSleep) {
+        KernelOptimizer.runSafe(() => { onBeforeSleep(c); });
+      }
       if (c.isControllerAttached) { KernelOptimizer.runSafe(() => { c.controller.onInactive(); c.controller.stopAllMedia(); }); }
       c.isSleeping = true; c.isControllerAttached = false; c.isWebActive = null; c.isLoading = false;
       PerformanceMonitor.clearTabTiming(c.id);
@@ -95,7 +104,14 @@ export class KernelOptimizer {
   }
 
   public static wakeTab(tab: BrowserTab): void {
-    if (tab.isSleeping) { tab.isSleeping = false; tab.isControllerAttached = false; tab.isWebActive = null; tab.controller = new webview.WebviewController(); }
+    if (tab.isSleeping) {
+      tab.isSleeping = false;
+      if (tab.isControllerAttached) {
+        tab.controller = new webview.WebviewController();
+      }
+      tab.isControllerAttached = false;
+      tab.isWebActive = null;
+    }
     tab.lastActiveTime = Date.now();
   }
   public static onAppBackground(): void {

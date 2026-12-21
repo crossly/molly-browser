@@ -12,6 +12,7 @@ export class PrefStore {
   private readonly debounceMs: number;
   private pref: preferences.Preferences | null = null;
   private flushTimer: number = -1;
+  private dirty: boolean = false;
   private lazyProducers: Map<string, () => string> = new Map<string, () => string>();
 
   constructor(storeName: string, debounceMs: number = 350) { this.storeName = storeName; this.debounceMs = debounceMs; }
@@ -36,11 +37,12 @@ export class PrefStore {
   public writeImmediate(key: string, value: string | boolean): void {
     if (this.pref === null) { return; }
     this.lazyProducers.delete(key);
-    try { this.pref.putSync(key, value); this.flushNow(); } catch (_e) {}
+    try { this.pref.putSync(key, value); this.dirty = true; this.flushNow(); } catch (_e) {}
   }
   public writeLazyJson(key: string, producer: () => string): void {
     if (this.pref === null) { return; }
     this.lazyProducers.set(key, producer);
+    this.dirty = true;
     this.scheduleFlush();
   }
   private scheduleFlush(): void {
@@ -53,7 +55,10 @@ export class PrefStore {
     if (this.lazyProducers.size > 0) {
       this.lazyProducers.forEach((producer: () => string, key: string) => { try { this.pref?.putSync(key, producer()); } catch (_e) {} });
       this.lazyProducers.clear();
+      this.dirty = true;
     }
+    if (!this.dirty) { return; }
+    this.dirty = false;
     try { this.pref.flush().catch(() => {}); } catch (_e) {}
   }
 }
@@ -71,6 +76,7 @@ export class StorageService {
   private static cachedPrivacy: boolean | null = null;
   private static cachedWhitelist: string[] | null = null;
 
+  public static getStore(): PrefStore { return StorageService.store; }
   public static initSync(context: common.Context): void { StorageService.store.initSync(context); }
   public static flushNow(): void { StorageService.store.flushNow(); }
   public static isPrivacyAccepted(): boolean {

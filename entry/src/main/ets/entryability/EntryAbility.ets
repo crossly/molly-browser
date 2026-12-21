@@ -6,6 +6,7 @@ import { AdBlocker } from '../engine/AdBlocker';
 import { UserAgentManager } from '../engine/UserAgentManager';
 import { StorageService } from '../services/StorageService';
 import { ShortcutService } from '../services/ShortcutService';
+import { DownloadNotificationService } from '../services/DownloadNotificationService';
 import { applySystemBarStyle, resolvePalette, syncAppColorMode } from '../theme/BrowserTheme';
 import { ThemeMode } from '../model/BrowserTypes';
 import {
@@ -18,6 +19,7 @@ export default class EntryAbility extends UIAbility {
   private foldListening: boolean = false;
   private sysConfigCallback: systemConfiguration.UpdatedCallback | null = null;
   private lastInsets: WindowSafeInsets = createDefaultWindowSafeInsets();
+  private lastReducedMotionSyncMs: number = 0;
 
   private onFoldStatusChange = (status: display.FoldStatus): void => {
     AppStorage.setOrCreate<boolean>('isHalfFolded', status === display.FoldStatus.FOLD_STATUS_HALF_FOLDED);
@@ -52,6 +54,8 @@ export default class EntryAbility extends UIAbility {
 
   onDestroy(): void {
     this.unregisterSystemColorModeListener();
+    DownloadNotificationService.detachContext();
+    ShortcutService.detachContext();
   }
 
   private registerSystemColorModeListener(): void {
@@ -100,7 +104,7 @@ export default class EntryAbility extends UIAbility {
       cfg.colorMode !== ConfigurationConstant.ColorMode.COLOR_MODE_NOT_SET) {
       AppStorage.setOrCreate<boolean>('systemDarkMode', cfg.colorMode === ConfigurationConstant.ColorMode.COLOR_MODE_DARK);
     }
-    this.syncReducedMotion();
+    this.syncReducedMotion(true);
     if (this.mainWindow) { this.updateWindowMetrics(this.mainWindow); }
   }
 
@@ -137,7 +141,12 @@ export default class EntryAbility extends UIAbility {
     KernelOptimizer.onAppForeground();
   }
 
-  private syncReducedMotion(): void {
+  private syncReducedMotion(force: boolean = false): void {
+    const now = Date.now();
+    if (!force && this.lastReducedMotionSyncMs > 0 && now - this.lastReducedMotionSyncMs < 500) {
+      return;
+    }
+    this.lastReducedMotionSyncMs = now;
     let reduced = false;
     try {
       const animScale = Number(settings.getValueSync(this.context, 'animator_duration_scale', '1'));
@@ -150,7 +159,6 @@ export default class EntryAbility extends UIAbility {
   onBackground(): void {
     AppStorage.setOrCreate<boolean>('appInForeground', false);
     StorageService.flushNow();
-    ShortcutService.flushNow();
     KernelOptimizer.onAppBackground();
   }
 

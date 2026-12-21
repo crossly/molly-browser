@@ -1,22 +1,71 @@
 import { common } from '@kit.AbilityKit';
+import { preferences } from '@kit.ArkData';
+import { fileIo } from '@kit.CoreFileKit';
 import { DEFAULT_SHORTCUTS, QuickShortcut, SearchEngineId } from '../model/BrowserTypes';
 import { UrlHelper } from '../engine/UrlHelper';
-import { PrefStore } from './StorageService';
+import { StorageService } from './StorageService';
 
-const SHORTCUTS_STORE_NAME = 'molly_shortcuts_store';
+const LEGACY_SHORTCUTS_STORE_NAME = 'molly_shortcuts_store';
 const KEY_SHORTCUTS = 'shortcuts_v1';
+const KEY_SHORTCUTS_MIGRATED = 'shortcuts_migrated_v1';
 const MAX_SHORTCUTS = 24;
-const FLUSH_DEBOUNCE_MS = 180;
 
 export class ShortcutService {
-  private static readonly store: PrefStore = new PrefStore(SHORTCUTS_STORE_NAME, FLUSH_DEBOUNCE_MS);
   private static idCounter: number = 0;
+  private static pendingMigrationCtx: common.Context | null = null;
 
-  public static initSync(context: common.Context): void { ShortcutService.store.initSync(context); }
-  public static flushNow(): void { ShortcutService.store.flushNow(); }
+  public static initSync(context: common.Context): void {
+    StorageService.initSync(context);
+    const store = StorageService.getStore();
+    if (!store.isReady() || store.readString(KEY_SHORTCUTS_MIGRATED) === '1' || store.readString(KEY_SHORTCUTS).length > 0) {
+      ShortcutService.pendingMigrationCtx = null;
+      return;
+    }
+    // Check whether a legacy molly_shortcuts_store file exists without opening a second Preferences XML on cold start.
+    let hasLegacyFile = false;
+    try {
+      const prefDir = context.preferencesDir || '';
+      if (prefDir.length > 0) {
+        hasLegacyFile = fileIo.accessSync(`${prefDir}/${LEGACY_SHORTCUTS_STORE_NAME}`);
+      }
+    } catch (_e) {
+      hasLegacyFile = false;
+    }
+    if (hasLegacyFile) {
+      ShortcutService.pendingMigrationCtx = context;
+    } else {
+      ShortcutService.pendingMigrationCtx = null;
+      store.writeLazyJson(KEY_SHORTCUTS_MIGRATED, () => '1');
+    }
+  }
+
+  public static detachContext(): void {
+    ShortcutService.pendingMigrationCtx = null;
+  }
+
+  public static flushNow(): void { StorageService.flushNow(); }
+
+  private static migrateLegacyIfNeeded(): void {
+    const ctx = ShortcutService.pendingMigrationCtx;
+    if (ctx === null) { return; }
+    ShortcutService.pendingMigrationCtx = null;
+    const store = StorageService.getStore();
+    if (!store.isReady()) { return; }
+    try {
+      if (store.readString(KEY_SHORTCUTS).length === 0) {
+        const legacy = preferences.getPreferencesSync(ctx, { name: LEGACY_SHORTCUTS_STORE_NAME });
+        const raw = legacy.getSync(KEY_SHORTCUTS, '') as string;
+        if (raw.length > 0) {
+          store.writeImmediate(KEY_SHORTCUTS, raw);
+        }
+      }
+    } catch (_e) {}
+    store.writeLazyJson(KEY_SHORTCUTS_MIGRATED, () => '1');
+  }
 
   public static loadShortcuts(): QuickShortcut[] {
-    const parsed = ShortcutService.store.readJson<QuickShortcut[]>(KEY_SHORTCUTS);
+    ShortcutService.migrateLegacyIfNeeded();
+    const parsed = StorageService.getStore().readJson<QuickShortcut[]>(KEY_SHORTCUTS);
     if (!Array.isArray(parsed)) return ShortcutService.cloneList(DEFAULT_SHORTCUTS);
     const out: QuickShortcut[] = [];
     for (let i = 0; i < parsed.length && out.length < MAX_SHORTCUTS; i++) {
@@ -32,7 +81,11 @@ export class ShortcutService {
 
   private static saveShortcuts(list: QuickShortcut[]): void {
     const snap = list.length > MAX_SHORTCUTS ? list.slice(0, MAX_SHORTCUTS) : list.slice();
-    ShortcutService.store.writeLazyJson(KEY_SHORTCUTS, () => JSON.stringify(snap));
+    const store = StorageService.getStore();
+    store.writeLazyJson(KEY_SHORTCUTS, () => JSON.stringify(snap));
+    if (store.readString(KEY_SHORTCUTS_MIGRATED) !== '1') {
+      store.writeLazyJson(KEY_SHORTCUTS_MIGRATED, () => '1');
+    }
   }
 
   public static addShortcut(list: QuickShortcut[], title: string, url: string): QuickShortcut[] {

@@ -236,7 +236,11 @@ struct Index {
     if (this.isFullScreenVideo || this.isMediaPlayerFullscreen) { this.setFullScreenWindowMode(false); }
     this.gripService.stop(); this.clearTimers(); this.dismissContextMenu();
     this.resolveJsDialog(false, '', false); this.clearAllPendingPermissions(); this.persistSession();
-    TabPreviewCache.clearAll(); StorageService.flushNow(); ShortcutService.flushNow();
+    for (let i = 0; i < this.tabs.length; i++) { this.detachAllWebBridges(this.tabs[i]); }
+    this.downloadManager.shutdown();
+    this.cachedWin = null;
+    this.backHandlers.clear();
+    TabPreviewCache.clearAll(); StorageService.flushNow();
   }
 
   onStorageReady(): void { this.loadData(); }
@@ -245,7 +249,7 @@ struct Index {
   onOpenDownloadsRequest(): void { if (this.openDownloadsRequest > 0) { this.openDownloads(); } }
   onForegroundChange(): void {
     if (this.appInForeground) { this.syncGripRunning(); }
-    else { this.gripService.stop(); this.persistSession(); StorageService.flushNow(); ShortcutService.flushNow(); }
+    else { this.gripService.stop(); this.persistSession(); StorageService.flushNow(); }
   }
 
   private registerBack(key: string, handler: (() => boolean) | undefined): void {
@@ -454,11 +458,17 @@ struct Index {
     this.setSideDockExpanded(false);
     this.clearActiveWebSelection();
     this.captureTabPreview(this.activeTab(), false);
-    for (let i = 0; i < this.mountedWebTabs.length; i++) {
-      const t = this.mountedWebTabs[i];
-      if (t.id !== this.activeTabId && !t.isIncognito && !TabPreviewCache.hasPreview(t.id)) { this.captureTabPreview(t, true); }
-    }
     this.tabSwitcherIncognito = this.activeIsIncognito; this.uiRevision++; this.showTabSwitcher = true;
+    // Defer background tab snapshots until after the tab-switcher entrance animation settles
+    if (this.previewTimerId !== -1) { clearTimeout(this.previewTimerId); }
+    this.previewTimerId = setTimeout(() => {
+      this.previewTimerId = -1;
+      if (!this.showTabSwitcher) { return; }
+      for (let i = 0; i < this.mountedWebTabs.length; i++) {
+        const t = this.mountedWebTabs[i];
+        if (t.id !== this.activeTabId && !t.isIncognito && !TabPreviewCache.hasPreview(t.id)) { this.captureTabPreview(t, true); }
+      }
+    }, 220);
   }
 
   private syncSitePermissionUiState(bumpRevision: boolean = true, forceHydrateLists: boolean = false): void {
@@ -960,7 +970,6 @@ struct Index {
       this.ensureAdBlockerReady();
     }
     this.syncState();
-    this.ensureSecondaryHydrated();
   }
   private loadData(): void {
     if (this.loaded || !this.storageReady) { return; }
@@ -1210,11 +1219,41 @@ struct Index {
     this.activateTab(nextId);
     const a = this.activeTab(); if (a !== null) { this.toast(`切换到：${a.isNewTab ? '新标签页' : UrlHelper.displayTitle(a.title, a.url)}`); }
   }
+  private detachAllWebBridges(t: BrowserTab): void {
+    if (t.hasController()) {
+      const ctrl = t.controller;
+      if (t.isControllerAttached) {
+        if (this.boundAdBlockControllers.has(ctrl)) {
+          try { ctrl.deleteJavaScriptRegister(MOLLY_ADBLOCK_BRIDGE_NAME); } catch (_e) {}
+        }
+        if (this.boundThemeColorControllers.has(ctrl)) {
+          try { ctrl.deleteJavaScriptRegister(MOLLY_THEME_COLOR_BRIDGE); } catch (_e) {}
+        }
+        if (this.boundPtrControllers.has(ctrl)) {
+          try { ctrl.deleteJavaScriptRegister(MOLLY_PTR_BRIDGE_NAME); } catch (_e) {}
+        }
+        if (this.boundMediaControllers.has(ctrl)) {
+          try { ctrl.deleteJavaScriptRegister(MOLLY_MEDIA_BRIDGE_NAME); } catch (_e) {}
+        }
+      }
+      this.boundMediaControllers.delete(ctrl);
+      this.boundAdBlockControllers.delete(ctrl);
+      this.boundPtrControllers.delete(ctrl);
+      this.boundThemeColorControllers.delete(ctrl);
+    }
+    this.livePtrBridgeTabs.delete(t.id);
+    this.liveThemeBridgeTabs.delete(t.id);
+  }
+  private prepareTabForSleep(t: BrowserTab): void {
+    this.detachAllWebBridges(t);
+    TabPreviewCache.clearFavicon(t.id);
+  }
   private disposeTab(t: BrowserTab): void {
-    if (t.isControllerAttached) { try { t.controller.onInactive(); t.controller.stopAllMedia(); } catch (_e) {} }
+    if (t.isControllerAttached && t.hasController()) { try { t.controller.onInactive(); t.controller.stopAllMedia(); } catch (_e) {} }
+    this.detachAllWebBridges(t);
     t.isWebActive = null; TabPreviewCache.removeTab(t.id); AdBlocker.removeTab(t.id);
     SitePermissionManager.clearTabVolatileState(t.id); this.cancelPendingPermissionsForTab(t.id);
-    MediaSniffer.removeTab(t.id); this.boundMediaControllers.delete(t.controller); this.boundAdBlockControllers.delete(t.controller); this.boundPtrControllers.delete(t.controller); this.boundThemeColorControllers.delete(t.controller); this.livePtrBridgeTabs.delete(t.id); this.liveThemeBridgeTabs.delete(t.id);
+    MediaSniffer.removeTab(t.id);
     PerformanceMonitor.clearTabTiming(t.id);
   }
   private pickFallbackTabIdAfterClose(closedIdx: number, closedIncognito: boolean): string {
@@ -1326,9 +1365,15 @@ struct Index {
       this.toast(incognito ? '已关闭全部无痕标签页' : '已关闭全部标签页');
     }
   }
-  private applyMemory(): number { return KernelOptimizer.applyMemorySaver(this.tabs, this.activeTabId, this.settings.memorySaverEnabled, this.settings.maxLiveTabs); }
+  private applyMemory(): number {
+    return KernelOptimizer.applyMemorySaver(
+      this.tabs, this.activeTabId, this.settings.memorySaverEnabled, this.settings.maxLiveTabs,
+      (tab: BrowserTab) => this.prepareTabForSleep(tab)
+    );
+  }
 
   private recordOmniboxRecent(rawInput: string, resolvedUrl: string, queryHint?: string): void {
+    this.ensureSecondaryHydrated();
     const active = this.activeTab();
     if (active !== null && active.isIncognito) { return; }
     const trimmed = (rawInput || '').trim();
@@ -2103,8 +2148,12 @@ struct Index {
     }
   }
 
+  private shouldSkipThemeColorSampling(): boolean {
+    return this.viewport.effectiveToolbarPosition === ToolbarPosition.TOP && !this.settings.autoHideToolbar;
+  }
+
   private sampleTabThemeColor(tab: BrowserTab): void {
-    if (!tab.isControllerAttached || tab.isNewTab || tab.isSleeping) { return; }
+    if (!tab.isControllerAttached || tab.isNewTab || tab.isSleeping || this.shouldSkipThemeColorSampling()) { return; }
     const seq = tab.navSeq;
     try {
       tab.controller.runJavaScript(StatusBarColorEngine.getSampleOnceExpression()).then((res: string) => {
@@ -2115,7 +2164,7 @@ struct Index {
   }
 
   private scheduleThemeColorSample(tab: BrowserTab, delayMs: number, lateDelayMs: number = 0): void {
-    if (tab.id !== this.activeTabId) { return; }
+    if (tab.id !== this.activeTabId || this.shouldSkipThemeColorSampling()) { return; }
     if (this.themeColorTimerId !== -1) { clearTimeout(this.themeColorTimerId); this.themeColorTimerId = -1; }
     const tabId = tab.id;
     const seq = tab.navSeq;
@@ -2563,10 +2612,13 @@ struct Index {
                 if (res !== null) { tab.blockedCount = AdBlocker.getTabBlockedCount(tab.id); this.scheduleBlockedSync(); return res; }
                 if (this.settings.mediaSnifferEnabled) {
                   try {
-                    if (!e.request.isMainFrame() && MediaSniffer.captureNativeRequest(
-                      tab.id, e.request.getRequestUrl(), tab.url, tab.title, e.request.getRequestHeader()
-                    )) {
-                      this.scheduleMediaSync(tab.id);
+                    if (!e.request.isMainFrame()) {
+                      const reqUrl = e.request.getRequestUrl();
+                      if (MediaSniffer.detectKindFromUrl(reqUrl).length > 0 && MediaSniffer.captureNativeRequest(
+                        tab.id, reqUrl, tab.url, tab.title, e.request.getRequestHeader()
+                      )) {
+                        this.scheduleMediaSync(tab.id);
+                      }
                     }
                   } catch (_err) {}
                 }
@@ -2625,7 +2677,7 @@ struct Index {
               })
               .onFaviconReceived((e) => {
                 if (e?.favicon) {
-                  TabPreviewCache.setFavicon(tab.id, e.favicon);
+                  TabPreviewCache.setFavicon(tab.id, e.favicon, this.activeTabId);
                   if (!tab.isIncognito) { FaviconService.saveFromPixelMap(tab.url, e.favicon); }
                   this.bumpUiRevisionIfNeeded();
                 }
@@ -3241,7 +3293,7 @@ struct Index {
           palette: this.palette, snapshot: this.perfSnapshot(), layout: this.layout,
           onDismiss: () => { this.showPerformanceSheet = false; },
           onOptimizeMemory: () => {
-            const n = KernelOptimizer.applyMemorySaver(this.tabs, this.activeTabId, true, 1);
+            const n = KernelOptimizer.applyMemorySaver(this.tabs, this.activeTabId, true, 1, (tab: BrowserTab) => this.prepareTabForSleep(tab));
             KernelOptimizer.syncTabActivity(this.tabs, this.activeTabId); this.syncState();
             this.toast(n > 0 ? `已休眠 ${n} 个后台标签释放内存` : '当前内存已处于最优');
           },

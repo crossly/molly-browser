@@ -4,7 +4,7 @@ import { deviceInfo } from '@kit.BasicServicesKit';
 import { createDefaultWindowSafeInsets, WindowSafeInsets } from '../model/LayoutMetrics';
 import {
   BrowserPalette, fastMotion, MOTION_MICRO,
-  RADIUS_DIALOG, RADIUS_ICON_BOX, RADIUS_INPUT, resolveHostBadgeColor, springSnappy
+  RADIUS_DIALOG, RADIUS_ICON_BOX, RADIUS_INPUT, RADIUS_POPOVER, resolveHostBadgeColor, springSnappy
 } from '../theme/BrowserTheme';
 import { applyNativeDialogMaterial, applyNativeSheetMaterial, GlassSurface, glassSurface } from '../theme/GlassMaterial';
 import { UrlHelper } from '../engine/UrlHelper';
@@ -51,6 +51,7 @@ export struct SiteFavicon {
   private isDiskSource: boolean = false;
 
   aboutToAppear(): void { this.syncMonogram(); this.syncSource(); }
+  aboutToDisappear(): void { this.livePixelMap = null; }
   private syncMonogram(): void {
     const next = this.monogram.length > 0 ? this.monogram : UrlHelper.getMonogram(this.title, this.url);
     if (this.displayLetter !== next) { this.displayLetter = next; }
@@ -318,10 +319,43 @@ export struct EmptyStateView {
   }
 }
 
+export function computePopoverMaxHeight(
+  windowHeightVp: number,
+  safeTop: number,
+  safeBottom: number,
+  topMargin: number,
+  bottomMargin: number
+): Length {
+  if (windowHeightVp <= 0) {
+    return '72%';
+  }
+  return Math.max(
+    180,
+    Math.round(windowHeightVp - safeTop - safeBottom - topMargin - bottomMargin - 16)
+  );
+}
+
+export class NativeDialogHandle {
+  private closeFn: (() => void) | null = null;
+
+  public bind(fn: (() => void) | null): void {
+    this.closeFn = fn;
+  }
+
+  public closeNow(): void {
+    const fn = this.closeFn;
+    if (fn !== null) {
+      fn();
+    }
+  }
+}
+
 @CustomDialog
-struct NativeModalDialogHost {
+struct NativeDialogContentHost {
   controller?: CustomDialogController;
   @BuilderParam content: () => void;
+  cornerRadius: number = 0;
+  clipContent: boolean = false;
   onDidClose: () => void = () => {};
 
   aboutToDisappear(): void {
@@ -329,27 +363,34 @@ struct NativeModalDialogHost {
   }
 
   build() {
-    Scroll() {
-      Column() {
-        this.content()
-      }
-      .width('100%')
-      .padding(20)
+    Column() {
+      this.content()
     }
     .width('100%')
-    .scrollBar(BarState.Off)
+    .borderRadius(this.cornerRadius)
+    .clip(this.clipContent)
   }
 }
 
 @Component
-export struct ModalDialogShell {
-  @StorageProp('windowWidthVp') @Watch('onHostConfigChanged') windowWidthVp: number = 0;
+struct NativeDialogPresenter {
+  @StorageProp('windowWidthVp') @Watch('onGeometryChange') windowWidthVp: number = 0;
   @StorageProp('reducedMotion') @Watch('onHostConfigChanged') reducedMotion: boolean = false;
   @Prop @Watch('onHostConfigChanged') palette: BrowserPalette;
-  @Prop @Watch('onHostConfigChanged') maxWidth: number = 380;
-  @Prop dismissible: boolean = true;
+  @Prop tier: 'modal' | 'popover' = 'modal';
+  @Prop @Watch('onHostConfigChanged') dialogWidth: number = 360;
+  @Prop cornerRadius: number = RADIUS_DIALOG;
+  @Prop alignment: DialogAlignment = DialogAlignment.Center;
+  @Prop offsetX: number = 0;
+  @Prop offsetY: number = 0;
+  @Prop autoCancel: boolean = true;
+  @Prop dismissOnGeometryChange: boolean = false;
+  @Prop @Watch('onGeometryChange') geometryKey: string = '';
+  dialogHandle?: NativeDialogHandle = undefined;
+  onWillDismiss?: (action: DismissDialogAction) => void = undefined;
   onDismiss: () => void = () => {};
   @BuilderParam content: () => void;
+
   private dialogController: CustomDialogController | null = null;
   private dismissed: boolean = false;
   private openToken: number = 0;
@@ -360,134 +401,147 @@ export struct ModalDialogShell {
     this.content()
   }
 
-  private resolveTargetWidth(): number {
-    let vpW = this.windowWidthVp;
-    if (vpW <= 0) {
-      try {
-        const d = display.getDefaultDisplaySync();
-        if (d && d.width > 0 && d.densityPixels > 0) {
-          vpW = Math.round(d.width / d.densityPixels);
-        }
-      } catch (_e) {}
-    }
-    const maxCap = Math.min(this.maxWidth, 400);
-    return vpW > 0 ? Math.min(Math.round(vpW * 0.86), maxCap) : Math.min(maxCap, 360);
+  private currentConfigKey(): string {
+    const widthPart = this.dismissOnGeometryChange ? 0 : this.dialogWidth;
+    return `${this.palette.isDark ? 1 : 0}_${this.palette.isIncognito ? 1 : 0}_${this.reducedMotion ? 1 : 0}_${widthPart}`;
   }
 
-  private currentConfigKey(targetWidth: number): string {
-    return `${this.palette.isDark ? 1 : 0}_${this.palette.isIncognito ? 1 : 0}_${this.reducedMotion ? 1 : 0}_${targetWidth}`;
+  private closeNow(): void {
+    if (this.dismissed) { return; }
+    const token = this.openToken;
+    const ctrl = this.dialogController;
+    this.dialogController = null;
+    if (ctrl !== null) {
+      try { ctrl.close(); } catch (_e) {}
+    }
+    this.notifyDismissOnce(token);
+  }
+
+  private onGeometryChange(): void {
+    if (!this.dismissOnGeometryChange || this.dismissed || this.dialogController === null) { return; }
+    this.closeNow();
   }
 
   private onHostConfigChanged(): void {
     if (this.dismissed || this.dialogController === null || !this.palette) { return; }
-    const nextWidth = this.resolveTargetWidth();
-    const nextKey = this.currentConfigKey(nextWidth);
+    const nextKey = this.currentConfigKey();
     if (nextKey === this.openedConfigKey) { return; }
     this.openToken++;
     const prev = this.dialogController;
     this.dialogController = null;
     try { prev.close(); } catch (_e) {}
-    this.openDialog(nextWidth);
+    this.openDialog();
   }
 
-  private openDialog(targetWidth: number): void {
+  private handleWillDismiss(action: DismissDialogAction): void {
+    if (this.onWillDismiss !== undefined) {
+      this.onWillDismiss(action);
+    } else if (this.autoCancel) {
+      action.dismiss();
+    }
+  }
+
+  private openDialog(): void {
     const token = ++this.openToken;
-    this.openedConfigKey = this.currentConfigKey(targetWidth);
-    const seedOpts: CustomDialogControllerOptions = { builder: () => {} };
-    const materialOpts: CustomDialogControllerOptions = applyNativeDialogMaterial(
-      seedOpts,
+    this.openedConfigKey = this.currentConfigKey();
+    const offset: Offset = { dx: this.offsetX, dy: this.offsetY };
+    const clipContent = this.tier === 'popover';
+    const matOpts: CustomDialogControllerOptions = applyNativeDialogMaterial(
+      { builder: (): void => {} },
       this.palette,
-      'modal',
+      this.tier,
       this.reducedMotion
     );
-    let useNativeMaterial = false;
+
+    let created = false;
     if (deviceInfo.sdkApiVersion >= 26) {
       if (deviceInfo.apiAvailable('26.0.0')) {
-        if (materialOpts.systemMaterial !== undefined) {
-          useNativeMaterial = true;
+        if (matOpts.systemMaterial !== undefined) {
+          created = true;
           this.dialogController = new CustomDialogController({
-            builder: NativeModalDialogHost({
+            builder: NativeDialogContentHost({
               content: () => { this.renderDialogContent(); },
+              cornerRadius: this.cornerRadius,
+              clipContent: clipContent,
               onDidClose: () => this.notifyDismissOnce(token)
             }),
-            alignment: DialogAlignment.Center,
-            width: targetWidth,
-            cornerRadius: RADIUS_DIALOG,
+            alignment: this.alignment,
+            offset: offset,
+            width: this.dialogWidth,
+            cornerRadius: this.cornerRadius,
             maskColor: this.palette.scrim,
-            autoCancel: this.dismissible,
+            autoCancel: this.autoCancel,
             customStyle: false,
-            onWillDismiss: (action: DismissDialogAction) => {
-              if (this.dismissible) {
-                action.dismiss();
-              }
-            },
-            systemMaterial: materialOpts.systemMaterial
+            onWillDismiss: (action: DismissDialogAction) => this.handleWillDismiss(action),
+            systemMaterial: matOpts.systemMaterial
           });
         }
       }
     }
-    if (!useNativeMaterial) {
-      let createdWithBlurOpts = false;
-      if (deviceInfo.sdkApiVersion >= 19) {
-        if (deviceInfo.apiAvailable(19)) {
-          if (materialOpts.backgroundBlurStyleOptions !== undefined) {
-            createdWithBlurOpts = true;
-            this.dialogController = new CustomDialogController({
-              builder: NativeModalDialogHost({
-                content: () => { this.renderDialogContent(); },
-                onDidClose: () => this.notifyDismissOnce(token)
-              }),
-              alignment: DialogAlignment.Center,
-              width: targetWidth,
-              cornerRadius: RADIUS_DIALOG,
-              maskColor: this.palette.scrim,
-              autoCancel: this.dismissible,
-              customStyle: false,
-              onWillDismiss: (action: DismissDialogAction) => {
-                if (this.dismissible) {
-                  action.dismiss();
-                }
-              },
-              backgroundColor: materialOpts.backgroundColor,
-              backgroundBlurStyle: materialOpts.backgroundBlurStyle,
-              backgroundBlurStyleOptions: materialOpts.backgroundBlurStyleOptions
-            });
-          }
+    if (!created && deviceInfo.sdkApiVersion >= 19) {
+      if (deviceInfo.apiAvailable(19)) {
+        if (matOpts.backgroundBlurStyleOptions !== undefined) {
+          created = true;
+          this.dialogController = new CustomDialogController({
+            builder: NativeDialogContentHost({
+              content: () => { this.renderDialogContent(); },
+              cornerRadius: this.cornerRadius,
+              clipContent: clipContent,
+              onDidClose: () => this.notifyDismissOnce(token)
+            }),
+            alignment: this.alignment,
+            offset: offset,
+            width: this.dialogWidth,
+            cornerRadius: this.cornerRadius,
+            maskColor: this.palette.scrim,
+            autoCancel: this.autoCancel,
+            customStyle: false,
+            onWillDismiss: (action: DismissDialogAction) => this.handleWillDismiss(action),
+            backgroundColor: matOpts.backgroundColor,
+            backgroundBlurStyle: matOpts.backgroundBlurStyle,
+            backgroundBlurStyleOptions: matOpts.backgroundBlurStyleOptions
+          });
         }
       }
-      if (!createdWithBlurOpts) {
-        this.dialogController = new CustomDialogController({
-          builder: NativeModalDialogHost({
-            content: () => { this.renderDialogContent(); },
-            onDidClose: () => this.notifyDismissOnce(token)
-          }),
-          alignment: DialogAlignment.Center,
-          width: targetWidth,
-          cornerRadius: RADIUS_DIALOG,
-          maskColor: this.palette.scrim,
-          autoCancel: this.dismissible,
-          customStyle: false,
-          onWillDismiss: (action: DismissDialogAction) => {
-            if (this.dismissible) {
-              action.dismiss();
-            }
-          },
-          backgroundColor: materialOpts.backgroundColor,
-          backgroundBlurStyle: materialOpts.backgroundBlurStyle
-        });
-      }
     }
-    this.dialogController?.open();
+    if (!created) {
+      this.dialogController = new CustomDialogController({
+        builder: NativeDialogContentHost({
+          content: () => { this.renderDialogContent(); },
+          cornerRadius: this.cornerRadius,
+          clipContent: clipContent,
+          onDidClose: () => this.notifyDismissOnce(token)
+        }),
+        alignment: this.alignment,
+        offset: offset,
+        width: this.dialogWidth,
+        cornerRadius: this.cornerRadius,
+        maskColor: this.palette.scrim,
+        autoCancel: this.autoCancel,
+        customStyle: false,
+        onWillDismiss: (action: DismissDialogAction) => this.handleWillDismiss(action),
+        backgroundColor: matOpts.backgroundColor,
+        backgroundBlurStyle: matOpts.backgroundBlurStyle
+      });
+    }
+
+    try {
+      this.dialogController?.open();
+    } catch (_e) {
+      this.notifyDismissOnce(token);
+    }
   }
 
   aboutToAppear(): void {
     this.dismissed = false;
-    this.openDialog(this.resolveTargetWidth());
+    this.dialogHandle?.bind(() => this.closeNow());
+    this.openDialog();
   }
 
   aboutToDisappear(): void {
     this.dismissed = true;
     this.openToken++;
+    this.dialogHandle?.bind(null);
     const ctrl = this.dialogController;
     this.dialogController = null;
     if (ctrl !== null) {
@@ -504,6 +558,110 @@ export struct ModalDialogShell {
 
   build() {
     Column().width(0).height(0)
+  }
+}
+
+@Component
+export struct ModalDialogShell {
+  @StorageProp('windowWidthVp') windowWidthVp: number = 0;
+  @Prop palette: BrowserPalette;
+  @Prop maxWidth: number = 380;
+  @Prop dismissible: boolean = true;
+  onDismiss: () => void = () => {};
+  @BuilderParam content: () => void;
+
+  private resolveTargetWidth(): number {
+    let vpW = this.windowWidthVp;
+    if (vpW <= 0) {
+      try {
+        const d = display.getDefaultDisplaySync();
+        if (d && d.width > 0 && d.densityPixels > 0) {
+          vpW = Math.round(d.width / d.densityPixels);
+        }
+      } catch (_e) {}
+    }
+    const maxCap = Math.min(this.maxWidth, 400);
+    return vpW > 0 ? Math.min(Math.round(vpW * 0.86), maxCap) : Math.min(maxCap, 360);
+  }
+
+  build() {
+    NativeDialogPresenter({
+      palette: this.palette,
+      tier: 'modal',
+      dialogWidth: this.resolveTargetWidth(),
+      cornerRadius: RADIUS_DIALOG,
+      alignment: DialogAlignment.Center,
+      autoCancel: this.dismissible,
+      dismissOnGeometryChange: false,
+      onDismiss: () => this.onDismiss()
+    }) {
+      Scroll() {
+        Column() {
+          this.content()
+        }
+        .width('100%')
+        .padding(20)
+      }
+      .width('100%')
+      .scrollBar(BarState.Off)
+    }
+  }
+}
+
+@Component
+export struct AnchoredPopoverShell {
+  @StorageProp('windowHeightVp') windowHeightVp: number = 0;
+  @StorageProp('windowSafeInsets') windowSafeInsets: WindowSafeInsets = createDefaultWindowSafeInsets();
+  @Prop palette: BrowserPalette;
+  @Prop geometryKey: string = '';
+  @Prop topMargin: number = 0;
+  @Prop bottomMargin: number = 66;
+  @Prop dialogWidth: number = 280;
+  @Prop alignment: DialogAlignment = DialogAlignment.BottomEnd;
+  @Prop offsetX: number = 0;
+  @Prop offsetY: number = 0;
+  dialogHandle?: NativeDialogHandle = undefined;
+  onWillDismiss?: (action: DismissDialogAction) => void = undefined;
+  onDismiss: () => void = () => {};
+  @BuilderParam content: () => void;
+
+  build() {
+    NativeDialogPresenter({
+      palette: this.palette,
+      tier: 'popover',
+      dialogWidth: this.dialogWidth,
+      cornerRadius: RADIUS_POPOVER,
+      alignment: this.alignment,
+      offsetX: this.offsetX,
+      offsetY: this.offsetY,
+      autoCancel: true,
+      dismissOnGeometryChange: true,
+      geometryKey: this.geometryKey,
+      dialogHandle: this.dialogHandle,
+      onWillDismiss: this.onWillDismiss,
+      onDismiss: () => this.onDismiss()
+    }) {
+      Scroll() {
+        Column() {
+          this.content()
+        }
+        .width('100%')
+      }
+      .width('100%')
+      .constraintSize({
+        maxHeight: computePopoverMaxHeight(
+          this.windowHeightVp,
+          this.windowSafeInsets.safeTop,
+          this.windowSafeInsets.safeBottom,
+          this.topMargin,
+          this.bottomMargin
+        )
+      })
+      .scrollBar(BarState.Off)
+      .edgeEffect(EdgeEffect.Spring)
+      .borderRadius(RADIUS_POPOVER)
+      .clip(true)
+    }
   }
 }
 

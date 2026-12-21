@@ -213,7 +213,22 @@ export class BrowserTab {
   themeColorNativeDark: boolean = false;
   navSeq: number = 0;
   committedHost: string = '';
-  controller: webview.WebviewController = new webview.WebviewController();
+  private _controller: webview.WebviewController | null = null;
+
+  public get controller(): webview.WebviewController {
+    if (this._controller === null) {
+      this._controller = new webview.WebviewController();
+    }
+    return this._controller;
+  }
+
+  public set controller(v: webview.WebviewController) {
+    this._controller = v;
+  }
+
+  public hasController(): boolean {
+    return this._controller !== null;
+  }
 
   constructor(id: string, url: string, isIncognito: boolean, isDesktopMode: boolean) {
     this.id = id;

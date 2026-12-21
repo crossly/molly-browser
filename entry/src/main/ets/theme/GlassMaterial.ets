@@ -245,6 +245,7 @@ export function applyNativeSheetMaterial(
           opts.materialColor = INCOGNITO_NATIVE_SHEET_TINT;
         }
         mat = new uiMaterial.ImmersiveMaterial(opts);
+        if (NATIVE_MATERIAL_CACHE.size >= 32) { NATIVE_MATERIAL_CACHE.clear(); }
         NATIVE_MATERIAL_CACHE.set(key, mat);
       }
       sheetOptions.systemMaterial = mat;
@@ -291,6 +292,7 @@ export function applyNativeDialogMaterial(
           opts.materialColor = tier === 'modal' ? '#E81E1A2A' : INCOGNITO_NATIVE_SHEET_TINT;
         }
         mat = new uiMaterial.ImmersiveMaterial(opts);
+        if (NATIVE_MATERIAL_CACHE.size >= 32) { NATIVE_MATERIAL_CACHE.clear(); }
         NATIVE_MATERIAL_CACHE.set(key, mat);
       }
       dialogOptions.systemMaterial = mat;
@@ -360,6 +362,7 @@ export function getNativeFloatingBarMaterial(
           opts.materialColor = '#B8FFFFFF';
         }
         mat = new uiMaterial.ImmersiveMaterial(opts);
+        if (NATIVE_MATERIAL_CACHE.size >= 32) { NATIVE_MATERIAL_CACHE.clear(); }
         NATIVE_MATERIAL_CACHE.set(key, mat);
       }
       return mat;

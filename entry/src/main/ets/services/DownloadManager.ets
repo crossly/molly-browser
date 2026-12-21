@@ -199,8 +199,39 @@ export class DownloadManager {
     return lo.startsWith('video/') || lo.startsWith('audio/');
   }
 
-  public setStateListener(onStateChange: DownloadStateListener): void {
+  public setStateListener(onStateChange: DownloadStateListener | null): void {
     this.listener = onStateChange;
+  }
+
+  public setDirListener(onDirChange: ((isSystem: boolean, dir: string) => void) | null): void {
+    this.dirListener = onDirChange;
+  }
+
+  public detachUiListeners(): void {
+    this.listener = null;
+    this.dirListener = null;
+    this.hostContext = undefined;
+  }
+
+  public shutdown(): void {
+    this.activeStreams.forEach((stream: ActiveStreamTask) => {
+      stream.runEpoch++;
+      stream.canceled = true;
+      stream.paused = false;
+      stream.flushBeforePause = null;
+      this.clearIdleTimer(stream);
+      if (stream.req !== null) {
+        const req = stream.req;
+        stream.req = null;
+        this.destroyStreamRequest(req);
+      }
+      this.closeStreamFile(stream);
+      stream.writeChain.then(() => { this.closeStreamFile(stream); }).catch(() => { this.closeStreamFile(stream); });
+    });
+    this.activeStreams.clear();
+    this.activeItems.clear();
+    this.lastNotifyAt.clear();
+    this.detachUiListeners();
   }
 
   public initStorage(ctx: common.UIAbilityContext | undefined, fallbackSandboxDir: string, onDirChange?: (isSystem: boolean, dir: string) => void): void {
@@ -266,6 +297,13 @@ export class DownloadManager {
     let n = 0; for (let i = 0; i < this.records.length; i++) { if (this.records[i].state === 'downloading') { n++; } } return n;
   }
 
+  private destroyStreamRequest(req: http.HttpRequest | null): void {
+    if (req === null) { return; }
+    try { req.off('headersReceive'); } catch (_e) {}
+    try { req.off('dataReceive'); } catch (_e) {}
+    try { req.destroy(); } catch (_e) {}
+  }
+
   private clearIdleTimer(task: ActiveStreamTask): void {
     if (task.idleTimerId !== -1) {
       clearTimeout(task.idleTimerId);
@@ -282,8 +320,9 @@ export class DownloadManager {
       stream.paused = true;
       this.clearIdleTimer(stream);
       if (stream.req !== null) {
-        try { stream.req.destroy(); } catch (_e) {}
+        const req = stream.req;
         stream.req = null;
+        this.destroyStreamRequest(req);
       }
       if (stream.flushBeforePause !== null) {
         const flusher = stream.flushBeforePause;
@@ -577,7 +616,7 @@ export class DownloadManager {
         task.idleTimerId = -1;
         if (!task.canceled && !task.paused && task.req === req) {
           idleTimedOut = true;
-          try { req.destroy(); } catch (_e) {}
+          this.destroyStreamRequest(req);
         }
       }, STREAM_IDLE_TIMEOUT_MS);
     };
@@ -599,7 +638,7 @@ export class DownloadManager {
           } catch (_e) {
             task.writeFailed = true;
             rec.failReason = '存储空间不足或写入失败';
-            try { req.destroy(); } catch (_de) {}
+            this.destroyStreamRequest(req);
             return;
           }
         }
@@ -608,7 +647,7 @@ export class DownloadManager {
         } catch (_e) {
           task.writeFailed = true;
           rec.failReason = '存储空间不足或写入失败';
-          try { req.destroy(); } catch (_de) {}
+          this.destroyStreamRequest(req);
         }
       });
     };
@@ -716,7 +755,7 @@ export class DownloadManager {
         } else {
           if (suspiciousError) {
             // Unexpected HTML/XML/JSON body exceeding 64KB when expecting media -> abort
-            try { req.destroy(); } catch (_e) {}
+            this.destroyStreamRequest(req);
             return;
           }
           flushProbeToDisk();
@@ -749,7 +788,7 @@ export class DownloadManager {
     }).then((statusCode: number) => {
       this.clearIdleTimer(task);
       task.flushBeforePause = null;
-      try { req.destroy(); } catch (_e) {}
+      this.destroyStreamRequest(req);
       if (task.req === req) { task.req = null; }
       if (task.runEpoch !== attemptEpoch || task.paused) { return; }
       if (task.canceled) {
@@ -832,7 +871,7 @@ export class DownloadManager {
     }).catch(() => {
       this.clearIdleTimer(task);
       task.flushBeforePause = null;
-      try { req.destroy(); } catch (_e) {}
+      this.destroyStreamRequest(req);
       if (task.req === req) { task.req = null; }
       if (task.runEpoch !== attemptEpoch || task.paused) { return; }
       if (task.canceled) {
@@ -879,20 +918,29 @@ export class DownloadManager {
   public cancel(guid: string): boolean {
     const stream = this.activeStreams.get(guid);
     if (stream !== undefined) {
+      stream.runEpoch++;
       stream.canceled = true;
       stream.paused = false;
       stream.flushBeforePause = null;
       this.clearIdleTimer(stream);
-      if (stream.req !== null) { try { stream.req.destroy(); } catch (_e) {} stream.req = null; }
+      if (stream.req !== null) {
+        const req = stream.req;
+        stream.req = null;
+        this.destroyStreamRequest(req);
+      }
       const sRec = this.find(guid);
       stream.writeChain.then(() => {
         this.closeStreamFile(stream, sRec ? sRec.savePath : '');
       }).catch(() => {
         this.closeStreamFile(stream, sRec ? sRec.savePath : '');
       });
+      this.activeStreams.delete(guid);
     }
     const item = this.activeItems.get(guid);
-    if (item !== undefined) { try { item.cancel(); } catch (_err) {} }
+    if (item !== undefined) {
+      try { item.cancel(); } catch (_err) {}
+      this.activeItems.delete(guid);
+    }
     if (this.find(guid) === null) return false;
     this.patch(guid, 'canceled', 0); this.lastNotifyAt.delete(guid); this.persistRecords(); this.emit();
     DownloadNotificationService.onDownloadCanceled(this.firstActive(), this.getActiveCount());
@@ -903,11 +951,16 @@ export class DownloadManager {
     const rec = this.find(guid); const item = this.activeItems.get(guid);
     const stream = this.activeStreams.get(guid);
     if (stream !== undefined) {
+      stream.runEpoch++;
       stream.canceled = true;
       stream.paused = false;
       stream.flushBeforePause = null;
       this.clearIdleTimer(stream);
-      if (stream.req !== null) { try { stream.req.destroy(); } catch (_e) {} stream.req = null; }
+      if (stream.req !== null) {
+        const req = stream.req;
+        stream.req = null;
+        this.destroyStreamRequest(req);
+      }
       stream.writeChain.then(() => {
         this.closeStreamFile(stream, deleteLocalFile && rec !== null ? rec.savePath : '');
       }).catch(() => {
@@ -984,7 +1037,11 @@ export class DownloadManager {
   private onFailed(item: webview.WebDownloadItem): void {
     const guid = item.getGuid();
     const next: DownloadState = (item.getState() === webview.WebDownloadState.CANCELED || item.getLastErrorCode() === webview.WebDownloadErrorCode.USER_CANCELED) ? 'canceled' : 'failed';
-    this.activeItems.set(guid, item);
+    if (next === 'canceled') {
+      this.activeItems.delete(guid);
+    } else {
+      this.activeItems.set(guid, item);
+    }
     const rec = this.ensureRecord(item, next, item.getFullPath());
     rec.state = next; rec.speedBytesPerSec = 0;
     if (item.getReceivedBytes() >= 0) rec.receivedBytes = item.getReceivedBytes();

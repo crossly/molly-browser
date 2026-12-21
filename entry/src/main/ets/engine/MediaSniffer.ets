@@ -251,13 +251,18 @@ const DOCUMENT_START_SNIFF_SCRIPT: string = [
   '    if(cl>0&&cl<=maxBytes){clone.text().then(cb).catch(function(){});}',
   '  }catch(e){}',
   '}',
-  'function checkUrlHint(u,via){',
-  '  if(!u||u.indexOf("http")!==0)return;',
+  'function detectUrlHintKind(u){',
+  '  if(!u||u.indexOf("http")!==0)return "";',
   '  var lo=u.toLowerCase().split("?")[0].split("#")[0];',
-  '  if(lo.endsWith(".m3u8"))emit({url:u,kind:"hls",via:via});',
-  '  else if(lo.endsWith(".mpd"))emit({url:u,kind:"dash",via:via});',
-  '  else if(/\\.(mp4|m4v|webm|mov|mkv|flv|3gp|ogv)$/.test(lo))emit({url:u,kind:"video",via:via});',
-  '  else if(/\\.(mp3|m4a|aac|ogg|opus|flac|wav)$/.test(lo))emit({url:u,kind:"audio",via:via});',
+  '  if(lo.endsWith(".m3u8"))return "hls";',
+  '  if(lo.endsWith(".mpd"))return "dash";',
+  '  if(/\\.(mp4|m4v|webm|mov|mkv|flv|3gp|ogv)$/.test(lo))return "video";',
+  '  if(/\\.(mp3|m4a|aac|ogg|opus|flac|wav)$/.test(lo))return "audio";',
+  '  return "";',
+  '}',
+  'function checkUrlHint(u,via){',
+  '  var k=detectUrlHintKind(u);',
+  '  if(k)emit({url:u,kind:k,via:via});',
   '}',
   // Channel 1: PerformanceObserver (buffered network resources)
   'try{',
@@ -374,25 +379,31 @@ const DOCUMENT_START_SNIFF_SCRIPT: string = [
   '  var els=[];collectMediaInRoot(root,"video,audio",els,0);',
   '  for(var i=0;i<els.length;i++){try{if(!els[i].paused)els[i].pause();}catch(e){}}',
   '}',
-  'function inspectEl(el,via){',
-  '  if(!el||!window.__mollySniffActive)return;',
+  'function extractMediaEl(el,via,fallbackPoster){',
+  '  if(!el)return null;',
   '  var tag=el.tagName?el.tagName.toLowerCase():"";',
   '  var mediaEl=(tag==="source"&&el.parentElement)?el.parentElement:el;',
   '  var raw=(tag==="source")?(el.getAttribute("src")||el.src||""):(el.currentSrc||el.getAttribute("src")||el.src||"");',
-  '  if(!raw||raw.indexOf("data:")===0)return;',
+  '  if(!raw||raw.indexOf("data:")===0)return null;',
   '  var w=(mediaEl&&typeof mediaEl.videoWidth==="number")?mediaEl.videoWidth:0;',
   '  var h=(mediaEl&&typeof mediaEl.videoHeight==="number")?mediaEl.videoHeight:0;',
   '  var d=(mediaEl&&typeof mediaEl.duration==="number"&&isFinite(mediaEl.duration)&&mediaEl.duration>0)?mediaEl.duration:0;',
-  '  var vp=(mediaEl&&typeof mediaEl.poster==="string"&&mediaEl.poster)?norm(mediaEl.poster):"";',
+  '  var vp=(mediaEl&&typeof mediaEl.poster==="string"&&mediaEl.poster)?norm(mediaEl.poster):(fallbackPoster||"");',
   '  if(raw.indexOf("blob:")===0){',
-  '    if(w>0||d>0){reportMseMeta(w,h,d,vp);}',
-  '    return;',
+  '    return (w>0||d>0)?{mse:true,width:w,height:h,duration:d,poster:vp}:null;',
   '  }',
-  '  var u=norm(raw);if(!u)return;',
+  '  var u=norm(raw);if(!u)return null;',
   '  var mType=(tag==="source"&&el.getAttribute("type"))?String(el.getAttribute("type")):"";',
   '  var k=kindFromMime(mType);',
   '  if(!k){var lo=u.toLowerCase().split("?")[0];if(lo.endsWith(".m3u8"))k="hls";else if(lo.endsWith(".mpd"))k="dash";else if(tag==="audio"||(mediaEl&&mediaEl.tagName&&mediaEl.tagName.toLowerCase()==="audio"))k="audio";else if(via==="player"||w>0||d>0)k="probe";else k="video";}',
-  '  emit({url:u,kind:k,mime:mType,poster:vp,width:w,height:h,duration:d,via:via});',
+  '  return {mse:false,url:u,kind:k,mime:mType,poster:vp,width:w,height:h,duration:d,via:via};',
+  '}',
+  'function inspectEl(el,via){',
+  '  if(!window.__mollySniffActive)return;',
+  '  var info=extractMediaEl(el,via,"");',
+  '  if(!info)return;',
+  '  if(info.mse){reportMseMeta(info.width,info.height,info.duration,info.poster);return;}',
+  '  emit(info);',
   '}',
   'function scanDom(){',
   '  if(!window.__mollySniffActive||document.hidden)return;',
@@ -403,7 +414,32 @@ const DOCUMENT_START_SNIFF_SCRIPT: string = [
   '  sent.clear();window.__mollySniffActive=true;reportTopMeta();scanDom();',
   '  try{var rs=performance.getEntriesByType("resource")||[];for(var i=0;i<rs.length;i++){if(rs[i]&&rs[i].name)checkUrlHint(rs[i].name,"perf");}}catch(e){}',
   '}',
+  'function pullMediaNow(){',
+  '  var out=[],seen={};',
+  '  function add(o){if(!o||!o.url||o.url.indexOf("http")!==0||seen[o.url])return;seen[o.url]=1;out.push(o);}',
+  '  var pm=pageMeta();',
+  '  if(pm.title||pm.poster)out.push({kind:"__meta",pageUrl:location.href||"",title:pm.title,poster:pm.poster,inFrame:false});',
+  '  try{',
+  '    var nodes=[];collectMediaInRoot(document,"video,audio,source",nodes,0);',
+  '    for(var i=0;i<nodes.length;i++){',
+  '      var info=extractMediaEl(nodes[i],"dom",pm.poster);',
+  '      if(!info)continue;',
+  '      if(info.mse){out.push({kind:"__mse_meta",width:info.width,height:info.height,duration:info.duration,poster:info.poster,pageUrl:location.href||"",inFrame:false});continue;}',
+  '      add({url:info.url,kind:info.kind,mime:info.mime,poster:info.poster,width:info.width,height:info.height,duration:info.duration,via:"dom",pageUrl:location.href||"",title:pm.title});',
+  '    }',
+  '  }catch(e){}',
+  '  try{',
+  '    var rs=performance.getEntriesByType("resource")||[];',
+  '    for(var j=0;j<rs.length;j++){',
+  '      var n=rs[j]&&rs[j].name?String(rs[j].name):"";',
+  '      var rk=detectUrlHintKind(n);',
+  '      if(rk)add({url:n,kind:rk,poster:pm.poster,via:"perf",pageUrl:location.href||"",title:pm.title});',
+  '    }',
+  '  }catch(e){}',
+  '  return JSON.stringify(out);',
+  '}',
   'window.__mollyRescanMedia=runRescanLocal;',
+  'window.__mollyPullMedia=pullMediaNow;',
   // Cross-frame postMessage control bus (parent/self validated)
   'window.addEventListener("message",function(ev){',
   '  try{',
@@ -458,6 +494,9 @@ const RESCAN_MEDIA_SCRIPT: string =
 const PAUSE_PAGE_MEDIA_SCRIPT: string =
   '(function(){try{window.postMessage({__mollyMediaCmd:"pause"},"*");}catch(e){}try{var els=document.querySelectorAll("video,audio");for(var i=0;i<els.length;i++){if(!els[i].paused)els[i].pause();}}catch(e){}})();';
 
+const IMMEDIATE_PULL_SCRIPT: string =
+  '(function(){if(typeof window.__mollyPullMedia!=="function"){' + DOCUMENT_START_SNIFF_SCRIPT + '}if(typeof window.__mollyPullMedia==="function"){try{return window.__mollyPullMedia();}catch(e){}}return "[]";})();';
+
 export class MediaSniffer {
   private static enabled: boolean = false;
   private static readonly tabMedia: Map<string, Map<string, SniffedMediaItem>> = new Map<string, Map<string, SniffedMediaItem>>();
@@ -466,6 +505,7 @@ export class MediaSniffer {
   private static readonly tabVariantUrls: Map<string, Set<string>> = new Map<string, Set<string>>();
   private static readonly tabAudioVariantUrls: Map<string, Set<string>> = new Map<string, Set<string>>();
   private static readonly probedSizeKeys: Set<string> = new Set<string>();
+  private static readonly tabProbeRequests: Map<string, Set<http.HttpRequest>> = new Map<string, Set<http.HttpRequest>>();
   private static readonly DOC_START_SCRIPTS: Array<ScriptItem> = [
     { script: DOCUMENT_START_SNIFF_SCRIPT, scriptRules: ['*'] }
   ];
@@ -478,6 +518,11 @@ export class MediaSniffer {
   public static setEnabled(on: boolean): void {
     MediaSniffer.enabled = on;
     if (!on) {
+      MediaSniffer.tabProbeRequests.forEach((set: Set<http.HttpRequest>) => {
+        set.forEach((req: http.HttpRequest) => { try { req.destroy(); } catch (_e) {} });
+        set.clear();
+      });
+      MediaSniffer.tabProbeRequests.clear();
       MediaSniffer.tabMedia.clear();
       MediaSniffer.tabPageUrl.clear();
       MediaSniffer.tabPageMeta.clear();
@@ -504,20 +549,7 @@ export class MediaSniffer {
   }
 
   public static getImmediatePullScript(): string {
-    return [
-      '(function(){',
-      'var out=[],seen={};',
-      'function add(o){if(!o||!o.url||o.url.indexOf("http")!==0||seen[o.url])return;seen[o.url]=1;out.push(o);}',
-      'function norm(u){try{var p=new URL(u,location.href);if(p.protocol!=="http:"&&p.protocol!=="https:")return "";p.hash="";p.searchParams.delete("bytestart");p.searchParams.delete("byteend");p.searchParams.delete("range");return p.toString();}catch(e){return "";}}',
-      'function collect(root,res,d){if(!root||d>3)return;try{var ns=root.querySelectorAll("video,audio,source");for(var i=0;i<ns.length;i++)res.push(ns[i]);if(res.length>0||d>=3)return;var tw=document.createTreeWalker(root,1),chk=0,c;while((c=tw.nextNode())&&chk<200){if((c.tagName||"").indexOf("-")>0){chk++;if(c.shadowRoot)collect(c.shadowRoot,res,d+1);}}}catch(e){}}',
-      'var ot=document.querySelector("meta[property=\\"og:title\\"]"),oi=document.querySelector("meta[property=\\"og:image\\"]");',
-      'var pt=(ot&&ot.content&&ot.content.trim())||(document.title||""),pp=(oi&&oi.content)?norm(oi.content):"";',
-      'if(pt||pp)out.push({kind:"__meta",pageUrl:location.href||"",title:pt,poster:pp,inFrame:false});',
-      'try{var nodes=[];collect(document,nodes,0);for(var i=0;i<nodes.length;i++){var el=nodes[i],tag=el.tagName?el.tagName.toLowerCase():"",m=(tag==="source"&&el.parentElement)?el.parentElement:el,raw=(tag==="source")?(el.getAttribute("src")||el.src||""):(el.currentSrc||el.getAttribute("src")||el.src||"");if(!raw||raw.indexOf("data:")===0)continue;var w=(m&&typeof m.videoWidth==="number")?m.videoWidth:0,h=(m&&typeof m.videoHeight==="number")?m.videoHeight:0,d=(m&&typeof m.duration==="number"&&isFinite(m.duration)&&m.duration>0)?m.duration:0,vp=(m&&m.poster)?norm(m.poster):pp;if(raw.indexOf("blob:")===0){if(w>0||d>0)out.push({kind:"__mse_meta",width:w,height:h,duration:d,poster:vp,pageUrl:location.href||"",inFrame:false});continue;}var u=norm(raw);if(!u)continue;var mt=(tag==="source"&&el.getAttribute("type"))?String(el.getAttribute("type")):"";add({url:u,kind:tag==="audio"?"audio":"probe",mime:mt,poster:vp,width:w,height:h,duration:d,via:"dom",pageUrl:location.href||"",title:pt});}}catch(e){}',
-      'try{var rs=performance.getEntriesByType("resource")||[];for(var j=0;j<rs.length;j++){var n=rs[j]&&rs[j].name?String(rs[j].name):"";if(!n||n.indexOf("http")!==0)continue;var lo=n.toLowerCase().split("?")[0].split("#")[0];if(lo.endsWith(".m3u8"))add({url:n,kind:"hls",poster:pp,via:"perf",pageUrl:location.href||"",title:pt});else if(lo.endsWith(".mpd"))add({url:n,kind:"dash",poster:pp,via:"perf",pageUrl:location.href||"",title:pt});else if(/\\.(mp4|m4v|webm|mov|mkv|flv|3gp|ogv)$/.test(lo))add({url:n,kind:"video",poster:pp,via:"perf",pageUrl:location.href||"",title:pt});else if(/\\.(mp3|m4a|aac|ogg|opus|flac|wav)$/.test(lo))add({url:n,kind:"audio",poster:pp,via:"perf",pageUrl:location.href||"",title:pt});}}catch(e){}',
-      'return JSON.stringify(out);',
-      '})();'
-    ].join('');
+    return IMMEDIATE_PULL_SCRIPT;
   }
 
   public static ingestImmediatePullResult(tabId: string, rawJsResult: string, fallbackPageUrl: string, fallbackTitle: string): boolean {
@@ -923,7 +955,18 @@ export class MediaSniffer {
     return score;
   }
 
+  private static abortProbesForTab(tabId: string): void {
+    const set = MediaSniffer.tabProbeRequests.get(tabId);
+    if (!set) { return; }
+    MediaSniffer.tabProbeRequests.delete(tabId);
+    set.forEach((req: http.HttpRequest) => {
+      try { req.destroy(); } catch (_e) {}
+    });
+    set.clear();
+  }
+
   public static resetTab(tabId: string, newPageUrl: string = ''): void {
+    MediaSniffer.abortProbesForTab(tabId);
     MediaSniffer.clearProbedSizesForTab(tabId);
     MediaSniffer.tabMedia.delete(tabId);
     MediaSniffer.tabPageMeta.delete(tabId);
@@ -967,6 +1010,7 @@ export class MediaSniffer {
   }
 
   public static removeTab(tabId: string): void {
+    MediaSniffer.abortProbesForTab(tabId);
     MediaSniffer.clearProbedSizesForTab(tabId);
     MediaSniffer.tabMedia.delete(tabId);
     MediaSniffer.tabPageUrl.delete(tabId);
@@ -1406,11 +1450,28 @@ export class MediaSniffer {
 
     const candidates = MediaSniffer.buildPlaybackHeaderCandidates(item, fallbackPageUrl, userAgent, isIncognito);
     const maxAttempts = Math.min(3, candidates.length);
+    const registerReq = (req: http.HttpRequest): void => {
+      let set = MediaSniffer.tabProbeRequests.get(tabId);
+      if (!set) {
+        set = new Set<http.HttpRequest>();
+        MediaSniffer.tabProbeRequests.set(tabId, set);
+      }
+      set.add(req);
+    };
+    const unregisterReq = (req: http.HttpRequest): void => {
+      const set = MediaSniffer.tabProbeRequests.get(tabId);
+      if (set) {
+        set.delete(req);
+        if (set.size === 0) { MediaSniffer.tabProbeRequests.delete(tabId); }
+      }
+      try { req.destroy(); } catch (_e) {}
+    };
     const tryIdx = (idx: number): void => {
-      if (idx >= maxAttempts || !MediaSniffer.enabled) {
+      if (idx >= maxAttempts || !MediaSniffer.enabled || !MediaSniffer.probedSizeKeys.has(probeKey)) {
         return;
       }
       const req = http.createHttp();
+      registerReq(req);
       req.request(item.url, {
         method: http.RequestMethod.HEAD,
         header: candidates[idx],
@@ -1430,7 +1491,10 @@ export class MediaSniffer {
             }
           }
         }
-        try { req.destroy(); } catch (_e) {}
+        unregisterReq(req);
+        if (!MediaSniffer.enabled || !MediaSniffer.probedSizeKeys.has(probeKey)) {
+          return;
+        }
         if (len > 0) {
           const bucket = MediaSniffer.tabMedia.get(tabId);
           const cur = bucket?.get(item.normalizedKey);
@@ -1442,7 +1506,7 @@ export class MediaSniffer {
           tryIdx(idx + 1);
         }
       }).catch(() => {
-        try { req.destroy(); } catch (_e) {}
+        unregisterReq(req);
       });
     };
     tryIdx(0);

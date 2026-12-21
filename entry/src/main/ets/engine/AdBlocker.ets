@@ -2,6 +2,7 @@ import { webview } from '@kit.ArkWeb';
 import { common } from '@kit.AbilityKit';
 import { fileIo } from '@kit.CoreFileKit';
 import { util } from '@kit.ArkTS';
+import { resourceManager } from '@kit.LocalizationKit';
 import { AdBlockSubscription } from '../model/BrowserTypes';
 import {
   AdBlockRuleEngine, AdBlockScriptConfig, CompiledRuleSet, MOLLY_ADBLOCK_BRIDGE_NAME
@@ -57,6 +58,7 @@ export class AdBlocker {
   private static nativeEngineActive: boolean = false;
 
   private static filesDir: string = '';
+  private static appResourceManager: resourceManager.ResourceManager | null = null;
   private static builtinRawText: string = '';
   private static builtinRuleCount: number = 0;
   private static subscriptionRuleCount: number = 0;
@@ -90,6 +92,7 @@ export class AdBlocker {
     AdBlocker.popupGuardEnabled = true;
     AdBlocker.nativeEngineActive = false;
     AdBlocker.filesDir = '';
+    AdBlocker.appResourceManager = null;
     AdBlocker.builtinRawText = '';
     AdBlocker.builtinRuleCount = 0;
     AdBlocker.subscriptionRuleCount = 0;
@@ -119,6 +122,25 @@ export class AdBlocker {
     AdBlocker.cachedDocStartIncognito = null;
   }
 
+  private static ensureBuiltinRawText(): string {
+    if (AdBlocker.builtinRawText.length > 0) { return AdBlocker.builtinRawText; }
+    if (AdBlocker.appResourceManager !== null) {
+      try {
+        const bytes = AdBlocker.appResourceManager.getRawFileContentSync('adblock_rules.txt');
+        const dec = util.TextDecoder.create('utf-8', { ignoreBOM: true });
+        AdBlocker.builtinRawText = dec.decodeToString(bytes);
+      } catch (_e) {
+        AdBlocker.builtinRawText = '';
+      }
+    }
+    return AdBlocker.builtinRawText;
+  }
+
+  private static releaseRawRuleBuffers(): void {
+    AdBlocker.builtinRawText = '';
+    AdBlockSubscriptionService.clearMemoryCache();
+  }
+
   public static init(
     context: common.Context | undefined,
     whitelistHosts: string[],
@@ -131,13 +153,11 @@ export class AdBlocker {
     AdBlocker.customRules = customRules.slice();
     AdBlocker.subscriptions = subscriptions.slice();
 
-    if (context && AdBlocker.builtinRawText.length === 0) {
+    if (context) {
       try {
-        const bytes = context.resourceManager.getRawFileContentSync('adblock_rules.txt');
-        const dec = util.TextDecoder.create('utf-8', { ignoreBOM: true });
-        AdBlocker.builtinRawText = dec.decodeToString(bytes);
+        AdBlocker.appResourceManager = context.getApplicationContext().resourceManager;
       } catch (_e) {
-        AdBlocker.builtinRawText = '';
+        AdBlocker.appResourceManager = context.resourceManager;
       }
     }
 
@@ -153,8 +173,15 @@ export class AdBlocker {
       AdBlocker.hydrateSubscriptionsAsync(seq, false, onAsyncReady);
     } else if (AdBlocker.filesDir.length > 0) {
       AdBlocker.pushNativeRulesetAsync(baseNativeLines, false, seq).then(() => {
-        if (onAsyncReady && seq === AdBlocker.rebuildSeq) { onAsyncReady(); }
-      }).catch(() => {});
+        if (seq === AdBlocker.rebuildSeq) {
+          AdBlocker.releaseRawRuleBuffers();
+          if (onAsyncReady) { onAsyncReady(); }
+        }
+      }).catch(() => {
+        if (seq === AdBlocker.rebuildSeq) { AdBlocker.releaseRawRuleBuffers(); }
+      });
+    } else {
+      AdBlocker.releaseRawRuleBuffers();
     }
   }
 
@@ -165,9 +192,10 @@ export class AdBlocker {
     // 1. User custom rules first (never evicted by subscription quotas)
     AdBlocker.applyCustomRulesInto(next, nativeLines);
 
-    // 2. Built-in curated EasyList rules (from rawfile/adblock_rules.txt)
-    if (AdBlocker.builtinRawText.length > 0) {
-      const builtinStats = AdBlockRuleEngine.parseRulesInto(AdBlocker.builtinRawText, next, nativeLines);
+    // 2. Built-in curated EasyList rules (lazily loaded from rawfile/adblock_rules.txt)
+    const builtinText = AdBlocker.ensureBuiltinRawText();
+    if (builtinText.length > 0) {
+      const builtinStats = AdBlockRuleEngine.parseRulesInto(builtinText, next, nativeLines);
       AdBlocker.builtinRuleCount = builtinStats.totalCount;
     } else {
       AdBlocker.builtinRuleCount = 0;
@@ -199,8 +227,9 @@ export class AdBlocker {
 
       // Priority order: 1. Custom rules -> 2. Built-in rules -> 3. External subscriptions
       AdBlocker.applyCustomRulesInto(next, nativeLines);
-      if (AdBlocker.builtinRawText.length > 0) {
-        const builtinStats = AdBlockRuleEngine.parseRulesInto(AdBlocker.builtinRawText, next, nativeLines);
+      const builtinText = AdBlocker.ensureBuiltinRawText();
+      if (builtinText.length > 0) {
+        const builtinStats = AdBlockRuleEngine.parseRulesInto(builtinText, next, nativeLines);
         AdBlocker.builtinRuleCount = builtinStats.totalCount;
       } else {
         AdBlocker.builtinRuleCount = 0;
@@ -217,10 +246,13 @@ export class AdBlocker {
       AdBlocker.cachedDocStartIncognito = null;
 
       await AdBlocker.pushNativeRulesetAsync(nativeLines, forcePush, seq);
-      if (onAsyncReady && seq === AdBlocker.rebuildSeq) {
-        onAsyncReady();
+      if (seq === AdBlocker.rebuildSeq) {
+        AdBlocker.releaseRawRuleBuffers();
+        if (onAsyncReady) { onAsyncReady(); }
       }
-    }).catch(() => {});
+    }).catch(() => {
+      if (seq === AdBlocker.rebuildSeq) { AdBlocker.releaseRawRuleBuffers(); }
+    });
   }
 
   private static extractInlineCosmetics(sourceSet: CompiledRuleSet): [Record<string, string[]>, Record<string, string[]>] {
@@ -239,14 +271,25 @@ export class AdBlocker {
     return [inlineDom, inlineExc];
   }
 
-  private static applyCustomRulesInto(target: CompiledRuleSet, nativeLines: string[]): void {
-    const customSet = AdBlockRuleEngine.createEmptyRuleSet();
-    if (AdBlocker.customRules.length > 0) {
-      const customText = AdBlocker.customRules.join('\n');
-      AdBlockRuleEngine.parseRulesInto(customText, target, nativeLines);
-      AdBlockRuleEngine.parseRulesInto(customText, customSet);
+  private static mergeRecordLists(dst: Record<string, string[]>, src: Record<string, string[]>): void {
+    const keys = Object.keys(src);
+    for (let i = 0; i < keys.length; i++) {
+      const k = keys[i];
+      const existing = dst[k] ? dst[k].slice() : [];
+      const incoming = src[k];
+      for (let j = 0; j < incoming.length; j++) {
+        if (existing.indexOf(incoming[j]) < 0) { existing.push(incoming[j]); }
+      }
+      dst[k] = existing;
     }
-    const pair = AdBlocker.extractInlineCosmetics(customSet);
+  }
+
+  private static applyCustomRulesInto(target: CompiledRuleSet, nativeLines: string[]): void {
+    if (AdBlocker.customRules.length > 0) {
+      // `target` is always freshly created & empty here, so extractInlineCosmetics(target) avoids double-parsing customRules.
+      AdBlockRuleEngine.parseRulesInto(AdBlocker.customRules.join('\n'), target, nativeLines);
+    }
+    const pair = AdBlocker.extractInlineCosmetics(target);
     AdBlocker.inlineCustomDomainCosmetic = pair[0];
     AdBlocker.inlineCustomDomainExceptions = pair[1];
   }
@@ -311,10 +354,16 @@ export class AdBlocker {
     const baseNativeLines = AdBlocker.compileBaseRulesOnly();
     if (AdBlocker.filesDir.length > 0) {
       AdBlocker.pushNativeRulesetAsync(baseNativeLines, forceNativePush, seq).then(() => {
-        if (onComplete && seq === AdBlocker.rebuildSeq) { onComplete(); }
-      }).catch(() => {});
-    } else if (onComplete) {
-      onComplete();
+        if (seq === AdBlocker.rebuildSeq) {
+          AdBlocker.releaseRawRuleBuffers();
+          if (onComplete) { onComplete(); }
+        }
+      }).catch(() => {
+        if (seq === AdBlocker.rebuildSeq) { AdBlocker.releaseRawRuleBuffers(); }
+      });
+    } else {
+      AdBlocker.releaseRawRuleBuffers();
+      if (onComplete) { onComplete(); }
     }
   }
 
@@ -357,25 +406,35 @@ export class AdBlocker {
     }
   }
 
-  // --- Custom Rules & Subscriptions Management ---
+  // --- Custom Rules & Subscriptions Management (Normal & Incognito unified internally) ---
 
-  public static getCustomRules(): string[] { return AdBlocker.customRules.slice(); }
+  private static getCustomRulesInternal(isIncognito: boolean): string[] {
+    return (isIncognito ? AdBlocker.ephemeralCustomRules : AdBlocker.customRules).slice();
+  }
 
-  public static addCustomRule(rawRule: string, onRebuildDone?: () => void): AddCustomRuleResult {
+  private static addCustomRuleInternal(rawRule: string, isIncognito: boolean, onRebuildDone?: () => void): AddCustomRuleResult {
     const normalized = AdBlockRuleEngine.normalizeUserRule(rawRule);
     if (normalized.length === 0) { return { status: 'invalid', rule: '' }; }
-    if (AdBlocker.customRules.indexOf(normalized) >= 0) {
+    const current = isIncognito ? AdBlocker.ephemeralCustomRules : AdBlocker.customRules;
+    if (current.indexOf(normalized) >= 0) {
       return { status: 'duplicate', rule: normalized };
+    }
+    if (isIncognito) {
+      AdBlocker.ephemeralCustomRules = [normalized, ...AdBlocker.ephemeralCustomRules].slice(0, 200);
+      AdBlocker.rebuildEphemeralRules();
+      return { status: 'added', rule: normalized };
     }
     AdBlocker.customRules = [normalized, ...AdBlocker.customRules].slice(0, 500);
     StorageService.saveAdBlockCustomRules(AdBlocker.customRules);
     // Incremental in-memory parse for immediate zero-latency effect on the current frame
     AdBlockRuleEngine.parseRulesInto(normalized, AdBlocker.compiled);
-    const customSet = AdBlockRuleEngine.createEmptyRuleSet();
-    AdBlockRuleEngine.parseRulesInto(AdBlocker.customRules.join('\n'), customSet);
-    const pair = AdBlocker.extractInlineCosmetics(customSet);
-    AdBlocker.inlineCustomDomainCosmetic = pair[0];
-    AdBlocker.inlineCustomDomainExceptions = pair[1];
+    if (normalized.indexOf('##') >= 0 || normalized.indexOf('#@#') >= 0) {
+      const singleSet = AdBlockRuleEngine.createEmptyRuleSet();
+      AdBlockRuleEngine.parseRulesInto(normalized, singleSet);
+      const pair = AdBlocker.extractInlineCosmetics(singleSet);
+      AdBlocker.mergeRecordLists(AdBlocker.inlineCustomDomainCosmetic, pair[0]);
+      AdBlocker.mergeRecordLists(AdBlocker.inlineCustomDomainExceptions, pair[1]);
+    }
     AdBlocker.cachedDocStartNormal = null;
     AdBlocker.cachedDocStartIncognito = null;
     // Sync combined_easylist.txt and full priority order asynchronously
@@ -383,13 +442,27 @@ export class AdBlocker {
     return { status: 'added', rule: normalized };
   }
 
-  public static removeCustomRule(rule: string, onRebuildDone?: () => void): boolean {
-    const before = AdBlocker.customRules.length;
-    AdBlocker.customRules = AdBlocker.customRules.filter((r: string) => r !== rule);
-    if (AdBlocker.customRules.length === before) { return false; }
+  private static removeCustomRuleInternal(rule: string, isIncognito: boolean, onRebuildDone?: () => void): boolean {
+    const current = isIncognito ? AdBlocker.ephemeralCustomRules : AdBlocker.customRules;
+    const next = current.filter((r: string) => r !== rule);
+    if (next.length === current.length) { return false; }
+    if (isIncognito) {
+      AdBlocker.ephemeralCustomRules = next;
+      AdBlocker.rebuildEphemeralRules();
+      return true;
+    }
+    AdBlocker.customRules = next;
     StorageService.saveAdBlockCustomRules(AdBlocker.customRules);
     AdBlocker.rebuildAllRulesAsync(true, onRebuildDone);
     return true;
+  }
+
+  public static getCustomRules(): string[] { return AdBlocker.getCustomRulesInternal(false); }
+  public static addCustomRule(rawRule: string, onRebuildDone?: () => void): AddCustomRuleResult {
+    return AdBlocker.addCustomRuleInternal(rawRule, false, onRebuildDone);
+  }
+  public static removeCustomRule(rule: string, onRebuildDone?: () => void): boolean {
+    return AdBlocker.removeCustomRuleInternal(rule, false, onRebuildDone);
   }
 
   public static getSubscriptions(): AdBlockSubscription[] { return AdBlocker.subscriptions.slice(); }
@@ -412,7 +485,7 @@ export class AdBlocker {
     };
   }
 
-  // --- Incognito Memory-Only Session Isolation ---
+  // --- Incognito Memory-Only Session Isolation (thin delegators to shared helpers) ---
 
   private static rebuildEphemeralRules(): void {
     const next = AdBlockRuleEngine.createEmptyRuleSet();
@@ -430,57 +503,51 @@ export class AdBlocker {
     AdBlocker.invalidateCaches();
   }
 
-  public static getIncognitoCustomRules(): string[] {
-    return AdBlocker.ephemeralCustomRules.slice();
+  public static getIncognitoCustomRules(): string[] { return AdBlocker.getCustomRulesInternal(true); }
+  public static getIncognitoWhitelistArray(): string[] { return AdBlocker.getWhitelistArrayInternal(true); }
+  public static addIncognitoCustomRule(rawRule: string): AddCustomRuleResult { return AdBlocker.addCustomRuleInternal(rawRule, true); }
+  public static removeIncognitoCustomRule(rule: string): boolean { return AdBlocker.removeCustomRuleInternal(rule, true); }
+  public static removeIncognitoWhitelistHost(host: string): boolean { return AdBlocker.mutateWhitelistHostInternal(host, false, true); }
+  public static toggleIncognitoWhitelist(pageUrl: string): boolean { return AdBlocker.toggleWhitelistInternal(pageUrl, true); }
+
+  // --- Whitelist (Normal & Incognito unified internally) ---
+
+  private static getWhitelistSet(isIncognito: boolean): Set<string> {
+    return isIncognito ? AdBlocker.ephemeralWhitelist : AdBlocker.whitelist;
   }
 
-  public static getIncognitoWhitelistArray(): string[] {
+  private static getWhitelistArrayInternal(isIncognito: boolean): string[] {
     const hosts: string[] = [];
-    AdBlocker.ephemeralWhitelist.forEach((h: string) => { hosts.push(h); });
+    AdBlocker.getWhitelistSet(isIncognito).forEach((h: string) => { hosts.push(h); });
     return hosts;
   }
 
-  public static addIncognitoCustomRule(rawRule: string): AddCustomRuleResult {
-    const normalized = AdBlockRuleEngine.normalizeUserRule(rawRule);
-    if (normalized.length === 0) { return { status: 'invalid', rule: '' }; }
-    if (AdBlocker.ephemeralCustomRules.indexOf(normalized) >= 0) {
-      return { status: 'duplicate', rule: normalized };
-    }
-    AdBlocker.ephemeralCustomRules = [normalized, ...AdBlocker.ephemeralCustomRules].slice(0, 200);
-    AdBlocker.rebuildEphemeralRules();
-    return { status: 'added', rule: normalized };
-  }
-
-  public static removeIncognitoCustomRule(rule: string): boolean {
-    const before = AdBlocker.ephemeralCustomRules.length;
-    AdBlocker.ephemeralCustomRules = AdBlocker.ephemeralCustomRules.filter((r: string) => r !== rule);
-    if (AdBlocker.ephemeralCustomRules.length === before) { return false; }
-    AdBlocker.rebuildEphemeralRules();
-    return true;
-  }
-
-  public static removeIncognitoWhitelistHost(host: string): boolean {
-    const norm = AdBlockRuleEngine.normalizeHost(host);
-    if (!AdBlocker.ephemeralWhitelist.has(norm)) { return false; }
-    AdBlocker.ephemeralWhitelist.delete(norm);
-    AdBlocker.invalidateCaches();
-    return true;
-  }
-
-  public static toggleIncognitoWhitelist(pageUrl: string): boolean {
+  private static toggleWhitelistInternal(pageUrl: string, isIncognito: boolean): boolean {
     const host = AdBlockRuleEngine.normalizeHost(pageUrl);
     if (host.length === 0) { return false; }
+    const set = AdBlocker.getWhitelistSet(isIncognito);
     AdBlocker.invalidateCaches();
-    const existing = AdBlockRuleEngine.findSuffixInSet(host, AdBlocker.ephemeralWhitelist);
-    if (existing.length > 0) {
-      AdBlocker.ephemeralWhitelist.delete(existing);
-      return false;
-    }
-    AdBlocker.ephemeralWhitelist.add(host);
-    return true;
+    const existing = AdBlockRuleEngine.findSuffixInSet(host, set);
+    const added = existing.length === 0;
+    if (added) { set.add(host); } else { set.delete(existing); }
+    if (!isIncognito) { AdBlocker.syncNativeWhitelist(); }
+    return added;
   }
 
-  // --- Whitelist ---
+  private static mutateWhitelistHostInternal(host: string, add: boolean, isIncognito: boolean): boolean {
+    const norm = AdBlockRuleEngine.normalizeHost(host);
+    const set = AdBlocker.getWhitelistSet(isIncognito);
+    if (add) {
+      if (norm.length === 0 || set.has(norm)) { return false; }
+      set.add(norm);
+    } else {
+      if (!set.has(norm)) { return false; }
+      set.delete(norm);
+    }
+    AdBlocker.invalidateCaches();
+    if (!isIncognito) { AdBlocker.syncNativeWhitelist(); }
+    return true;
+  }
 
   public static isWhitelisted(pageUrl: string, isIncognito: boolean = false): boolean {
     if (pageUrl.length === 0) { return false; }
@@ -499,44 +566,10 @@ export class AdBlocker {
     return hit;
   }
 
-  public static toggleWhitelist(pageUrl: string): boolean {
-    const host = AdBlockRuleEngine.normalizeHost(pageUrl);
-    if (host.length === 0) { return false; }
-    AdBlocker.invalidateCaches();
-    const existing = AdBlockRuleEngine.findSuffixInSet(host, AdBlocker.whitelist);
-    if (existing.length > 0) {
-      AdBlocker.whitelist.delete(existing);
-      AdBlocker.syncNativeWhitelist();
-      return false;
-    }
-    AdBlocker.whitelist.add(host);
-    AdBlocker.syncNativeWhitelist();
-    return true;
-  }
-
-  public static addWhitelistHost(host: string): boolean {
-    const norm = AdBlockRuleEngine.normalizeHost(host);
-    if (norm.length === 0 || AdBlocker.whitelist.has(norm)) { return false; }
-    AdBlocker.whitelist.add(norm);
-    AdBlocker.invalidateCaches();
-    AdBlocker.syncNativeWhitelist();
-    return true;
-  }
-
-  public static removeWhitelistHost(host: string): boolean {
-    const norm = AdBlockRuleEngine.normalizeHost(host);
-    if (!AdBlocker.whitelist.has(norm)) { return false; }
-    AdBlocker.whitelist.delete(norm);
-    AdBlocker.invalidateCaches();
-    AdBlocker.syncNativeWhitelist();
-    return true;
-  }
-
-  public static getWhitelistArray(): string[] {
-    const hosts: string[] = [];
-    AdBlocker.whitelist.forEach((h: string) => { hosts.push(h); });
-    return hosts;
-  }
+  public static toggleWhitelist(pageUrl: string): boolean { return AdBlocker.toggleWhitelistInternal(pageUrl, false); }
+  public static addWhitelistHost(host: string): boolean { return AdBlocker.mutateWhitelistHostInternal(host, true, false); }
+  public static removeWhitelistHost(host: string): boolean { return AdBlocker.mutateWhitelistHostInternal(host, false, false); }
+  public static getWhitelistArray(): string[] { return AdBlocker.getWhitelistArrayInternal(false); }
 
   public static loadWhitelist(hosts: string[]): void {
     AdBlocker.whitelist.clear();
@@ -811,26 +844,8 @@ export class AdBlocker {
           if (globalExcs.indexOf(s) < 0) { globalExcs.push(s); }
         });
         const ephPair = AdBlocker.extractInlineCosmetics(AdBlocker.ephemeralCompiled);
-        const eDomKeys = Object.keys(ephPair[0]);
-        for (let i = 0; i < eDomKeys.length; i++) {
-          const k = eDomKeys[i];
-          const existing = inlineDom[k] ? inlineDom[k].slice() : [];
-          const incoming = ephPair[0][k];
-          for (let j = 0; j < incoming.length; j++) {
-            if (existing.indexOf(incoming[j]) < 0) { existing.push(incoming[j]); }
-          }
-          inlineDom[k] = existing;
-        }
-        const eExcKeys = Object.keys(ephPair[1]);
-        for (let i = 0; i < eExcKeys.length; i++) {
-          const k = eExcKeys[i];
-          const existing = inlineExc[k] ? inlineExc[k].slice() : [];
-          const incoming = ephPair[1][k];
-          for (let j = 0; j < incoming.length; j++) {
-            if (existing.indexOf(incoming[j]) < 0) { existing.push(incoming[j]); }
-          }
-          inlineExc[k] = existing;
-        }
+        AdBlocker.mergeRecordLists(inlineDom, ephPair[0]);
+        AdBlocker.mergeRecordLists(inlineExc, ephPair[1]);
       }
     }
 

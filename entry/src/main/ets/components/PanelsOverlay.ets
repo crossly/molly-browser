@@ -19,113 +19,10 @@ interface BookmarkListEntry {
 }
 
 @Component
-struct BookmarkFolderRow {
-  @Consume('panelPalette') palette: BrowserPalette;
-  @Prop folder: BookmarkFolderSummary;
-  onOpenFolder: (path: string) => void = () => {};
-
-  private subtitleText(): string {
-    if (this.folder.subfolderCount > 0) {
-      return `${this.folder.subfolderCount} 个子文件夹 · ${this.folder.bookmarkCount} 条书签`;
-    }
-    return `${this.folder.bookmarkCount} 条书签`;
-  }
-
-  build() {
-    Row({ space: 10 }) {
-      Stack({ alignContent: Alignment.Center }) {
-        SymbolGlyph($r('sys.symbol.folder')).fontSize(19).fontColor([this.palette.accent])
-      }.width(36).height(36).borderRadius(RADIUS_ICON_BOX).backgroundColor(this.palette.accentSoftBg)
-
-      Column({ space: 2 }) {
-        Text(this.folder.name)
-          .fontSize(15).fontWeight(FontWeight.Medium).fontColor(this.palette.textPrimary)
-          .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
-        Text(this.subtitleText())
-          .fontSize(12).fontColor(this.palette.textSecondary)
-          .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
-      }.alignItems(HorizontalAlign.Start).layoutWeight(1)
-
-      SymbolGlyph($r('sys.symbol.chevron_right')).fontSize(15).fontColor([this.palette.textSecondary])
-    }
-    .width('100%').padding({ left: 16, right: 14, top: 12, bottom: 12 }).alignItems(VerticalAlign.Center)
-    .onClick(() => {
-      fireHaptic(HAPTIC_TICK);
-      this.onOpenFolder(this.folder.path);
-    })
-  }
-}
-
-@Component
-struct BookmarkRow {
-  @Consume('panelPalette') palette: BrowserPalette;
-  @Prop item: BookmarkItem;
-  @Prop showFolderPath: boolean = false;
-  onOpen: (url: string) => void = () => {};
-  onEdit: (item: BookmarkItem) => void = () => {};
-  onDelete: (id: string) => void = () => {};
-
-  private subtitleText(): string {
-    if (this.showFolderPath && this.item.folder && this.item.folder.length > 0) {
-      const prettyFolder = BookmarkPortabilityService.formatFolderBreadcrumb(this.item.folder);
-      const host = UrlHelper.formatDisplayHost(this.item.url) || this.item.url;
-      return prettyFolder.length > 0 ? `${prettyFolder} · ${host}` : host;
-    }
-    return this.item.url;
-  }
-
-  build() {
-    Row({ space: 10 }) {
-      SiteFavicon({ palette: this.palette, url: this.item.url, title: this.item.title, boxSize: 36, iconSize: 22, radius: RADIUS_ICON_BOX, solidMonogramBg: true })
-      Column({ space: 2 }) {
-        Text(UrlHelper.displayTitle(this.item.title, this.item.url, this.item.url)).fontSize(15).fontWeight(FontWeight.Medium).fontColor(this.palette.textPrimary).maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
-        Text(this.subtitleText()).fontSize(12).fontColor(this.palette.textSecondary).maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
-      }.alignItems(HorizontalAlign.Start).layoutWeight(1)
-      Button('编辑').height(32).fontSize(12).fontWeight(FontWeight.Medium).fontColor(this.palette.accent).backgroundColor(this.palette.accentSoftBg).borderRadius(16).padding({ left: 12, right: 12 }).onClick(() => this.onEdit(this.item))
-      CircleIconBtn({ symbol: $r('sys.symbol.trash'), iconColor: this.palette.textSecondary, btnSize: 36, iconSize: 16, onTap: () => this.onDelete(this.item.id) })
-    }.width('100%').padding({ left: 16, right: 10, top: 12, bottom: 12 }).alignItems(VerticalAlign.Center).onClick(() => this.onOpen(this.item.url))
-  }
-}
-
-@Component
-struct HistoryRow {
-  @Consume('panelPalette') palette: BrowserPalette; @Prop item: HistoryItem; @Prop timeOnly: boolean = false;
-  onOpen: (url: string) => void = () => {}; onOpenNewTab: (url: string) => void = () => {};
-  onCopy: (url: string) => void = () => {}; onDelete: (id: string) => void = () => {};
-  build() {
-    Row({ space: 10 }) {
-      SiteFavicon({ palette: this.palette, url: this.item.url, title: this.item.title, boxSize: 36, iconSize: 22, radius: RADIUS_ICON_BOX, solidMonogramBg: true })
-      Column({ space: 2 }) {
-        Text(UrlHelper.displayTitle(this.item.title, this.item.url, this.item.url)).fontSize(15).fontWeight(FontWeight.Medium).fontColor(this.palette.textPrimary).maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
-        Text(`${formatShortDateTime(this.item.visitedAt, this.timeOnly)} · ${UrlHelper.formatDisplayHost(this.item.url) || this.item.url}`).fontSize(11.5).fontColor(this.palette.textSecondary).maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
-      }.alignItems(HorizontalAlign.Start).layoutWeight(1)
-      CircleIconBtn({ symbol: $r('sys.symbol.plus'), iconColor: this.palette.accent, btnBg: this.palette.accentSoftBg, btnSize: 34, iconSize: 16, onTap: () => this.onOpenNewTab(this.item.url) })
-      CircleIconBtn({ symbol: $r('sys.symbol.rectangle_on_rectangle'), iconColor: this.palette.textSecondary, btnSize: 34, iconSize: 15, onTap: () => this.onCopy(this.item.url) })
-      CircleIconBtn({ symbol: $r('sys.symbol.trash'), iconColor: this.palette.textSecondary, btnSize: 36, iconSize: 16, onTap: () => this.onDelete(this.item.id) })
-    }.width('100%').padding({ left: 16, right: 8, top: 11, bottom: 11 }).alignItems(VerticalAlign.Center).onClick(() => this.onOpen(this.item.url))
-  }
-}
-
-@Component
-struct OfflineRow {
-  @Consume('panelPalette') palette: BrowserPalette; @Prop item: OfflinePageItem;
-  onOpen: (item: OfflinePageItem) => void = () => {}; onDelete: (item: OfflinePageItem) => void = () => {};
-  build() {
-    Row({ space: 10 }) {
-      SiteFavicon({ palette: this.palette, url: this.item.url, title: this.item.title, boxSize: 36, iconSize: 22, radius: RADIUS_ICON_BOX, solidMonogramBg: true })
-      Column({ space: 2 }) {
-        Text(UrlHelper.displayTitle(this.item.title, this.item.url, this.item.url)).fontSize(15).fontWeight(FontWeight.Medium).fontColor(this.palette.textPrimary).maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
-        Text(`离线归档 · ${UrlHelper.formatDisplayHost(this.item.url) || this.item.url}`).fontSize(12).fontColor(this.palette.textSecondary).maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
-      }.alignItems(HorizontalAlign.Start).layoutWeight(1)
-      CircleIconBtn({ symbol: $r('sys.symbol.trash'), iconColor: this.palette.textSecondary, btnSize: 36, iconSize: 16, onTap: () => this.onDelete(this.item) })
-    }.width('100%').padding({ left: 16, right: 10, top: 12, bottom: 12 }).alignItems(VerticalAlign.Center).onClick(() => this.onOpen(this.item))
-  }
-}
-
-@Component
 export struct PanelsOverlay {
   @StorageProp('windowSafeInsets') windowSafeInsets: WindowSafeInsets = createDefaultWindowSafeInsets();
-  @Prop @Watch('syncPalette') palette: BrowserPalette; @Prop @Watch('onPanelTypeChange') panelType: ActivePanelType = ActivePanelType.NONE;
+  @Prop palette: BrowserPalette;
+  @Prop @Watch('onPanelTypeChange') panelType: ActivePanelType = ActivePanelType.NONE;
   @Link @Watch('rebuildLists') bookmarks: BookmarkItem[];
   @Link @Watch('rebuildLists') history: HistoryItem[];
   @Link @Watch('rebuildLists') offlinePages: OfflinePageItem[];
@@ -135,9 +32,9 @@ export struct PanelsOverlay {
   @Prop adBlockRuleCount: number = 0;
   @Prop sitePermissionOverrideCount: number = 0;
 
-  @Provide('panelPalette') panelPalette: BrowserPalette = this.palette;
-
-  @State @Watch('onSearchQueryChange') searchQuery: string = ''; @State filteredCount: number = 0;
+  @State @Watch('onSearchQueryChange') searchQuery: string = '';
+  @State private appliedQuery: string = '';
+  @State filteredCount: number = 0;
   @State @Watch('onFolderPathChange') currentFolderPath: string = '';
   @State isScrolled: boolean = false;
   @State bookmarkBreadcrumbs: BookmarkBreadcrumb[] = [];
@@ -156,6 +53,7 @@ export struct PanelsOverlay {
   private bookmarksScroller: Scroller = new Scroller();
   private offlineScroller: Scroller = new Scroller();
   private historyScroller: Scroller = new Scroller();
+  private searchDebounceTimer: number = -1;
 
   onDismiss: () => void = () => {}; onRegisterBack: (handler: (() => boolean) | undefined) => void = () => {};
   onOpenUrl: (url: string) => void = () => {}; onOpenUrlInNewTab: (url: string) => void = () => {};
@@ -169,9 +67,16 @@ export struct PanelsOverlay {
   onOpenSiteSettings: () => void = () => {};
   onOpenPrivacyPolicy: () => void = () => {}; onUpdateSettings: (next: BrowserSettings) => void = () => {};
 
-  aboutToAppear(): void { this.syncPalette(); this.rebuildLists(); this.onRegisterBack(() => this.handleInternalBack()); }
-  aboutToDisappear(): void { this.onRegisterBack(undefined); }
-  private syncPalette(): void { this.panelPalette = this.palette; }
+  aboutToAppear(): void { this.rebuildLists(); this.onRegisterBack(() => this.handleInternalBack()); }
+  aboutToDisappear(): void { this.clearSearchDebounce(); this.onRegisterBack(undefined); }
+
+  private clearSearchDebounce(): void {
+    if (this.searchDebounceTimer !== -1) {
+      clearTimeout(this.searchDebounceTimer);
+      this.searchDebounceTimer = -1;
+    }
+  }
+
   private updateScrolled(scroller: Scroller): void {
     let y = 0;
     try {
@@ -183,21 +88,43 @@ export struct PanelsOverlay {
     const next = y > 4;
     if (next !== this.isScrolled) { this.isScrolled = next; }
   }
+
   private onSearchQueryChange(): void {
-    this.rebuildLists();
+    const nextQ = this.searchQuery.trim().toLowerCase();
+    this.clearSearchDebounce();
+    if (nextQ === this.appliedQuery) { return; }
+    if (nextQ.length === 0) {
+      this.appliedQuery = '';
+      this.rebuildLists();
+      return;
+    }
+    this.searchDebounceTimer = setTimeout(() => {
+      this.searchDebounceTimer = -1;
+      const latestQ = this.searchQuery.trim().toLowerCase();
+      if (latestQ !== this.appliedQuery) {
+        this.appliedQuery = latestQ;
+        this.rebuildLists();
+      }
+    }, 100);
   }
+
   private onFolderPathChange(): void {
+    this.clearSearchDebounce();
     this.rebuildLists();
     this.isScrolled = false;
     try { this.bookmarksScroller.scrollTo({ xOffset: 0, yOffset: 0 }); } catch (_e) {}
   }
+
   private onPanelTypeChange(): void {
+    this.clearSearchDebounce();
     this.isScrolled = false;
-    const hadState = this.searchQuery.length > 0 || this.currentFolderPath.length > 0;
+    const hadFolder = this.currentFolderPath.length > 0;
+    this.appliedQuery = '';
     this.searchQuery = '';
     this.currentFolderPath = '';
-    if (!hadState) { this.rebuildLists(); }
+    if (!hadFolder) { this.rebuildLists(); }
   }
+
   private clearPendingOfflineDelete(): void { this.pendingDeleteOfflineId = ''; this.pendingDeleteOfflineTitle = ''; }
   private handleInternalBack(): boolean {
     if (this.editingBookmarkId.length > 0) { this.editingBookmarkId = ''; return true; }
@@ -227,15 +154,31 @@ export struct PanelsOverlay {
     }
     return this.panelType === ActivePanelType.HISTORY ? '历史记录' : (this.panelType === ActivePanelType.OFFLINE ? '离线网页' : 'Molly 设置');
   }
-  private isSearching(): boolean { return this.searchQuery.trim().length > 0; }
-  private filterItems<T>(items: T[], getTitle: (item: T) => string, getUrl: (item: T) => string): T[] {
-    const q = this.searchQuery.trim().toLowerCase(); if (q.length === 0) { return items; }
+  private isSearching(): boolean { return this.appliedQuery.length > 0; }
+  private filterItems<T>(items: T[], q: string, getTitle: (item: T) => string, getUrl: (item: T) => string): T[] {
+    if (q.length === 0) { return items; }
     const out: T[] = [];
     for (let i = 0; i < items.length; i++) {
       const it = items[i]; const u = getUrl(it);
       if (UrlHelper.displayTitle(getTitle(it), u).toLowerCase().indexOf(q) >= 0 || u.toLowerCase().indexOf(q) >= 0) { out.push(it); }
     }
     return out;
+  }
+
+  private folderSubtitle(folder: BookmarkFolderSummary): string {
+    if (folder.subfolderCount > 0) {
+      return `${folder.subfolderCount} 个子文件夹 · ${folder.bookmarkCount} 条书签`;
+    }
+    return `${folder.bookmarkCount} 条书签`;
+  }
+
+  private bookmarkSubtitle(item: BookmarkItem, showFolderPath: boolean): string {
+    if (showFolderPath && item.folder && item.folder.length > 0) {
+      const prettyFolder = BookmarkPortabilityService.formatFolderBreadcrumb(item.folder);
+      const host = UrlHelper.formatDisplayHost(item.url) || item.url;
+      return prettyFolder.length > 0 ? `${prettyFolder} · ${host}` : host;
+    }
+    return item.url;
   }
 
   private bookmarkSummaryText(): string {
@@ -258,8 +201,8 @@ export struct PanelsOverlay {
   }
 
   private rebuildLists(): void {
+    const q = this.appliedQuery;
     if (this.panelType === ActivePanelType.BOOKMARKS) {
-      const q = this.searchQuery.trim().toLowerCase();
       const entries: BookmarkListEntry[] = [];
       if (q.length > 0) {
         for (let i = 0; i < this.bookmarks.length; i++) {
@@ -317,13 +260,12 @@ export struct PanelsOverlay {
       return;
     }
     if (this.panelType === ActivePanelType.OFFLINE) {
-      const list = this.filterItems(this.offlinePages, (i: OfflinePageItem) => i.title, (i: OfflinePageItem) => i.url);
+      const list = this.filterItems(this.offlinePages, q, (i: OfflinePageItem) => i.title, (i: OfflinePageItem) => i.url);
       this.filteredCount = list.length; this.offlineDS.setData(list);
       if (this.filteredCount === 0 && this.isScrolled) { this.isScrolled = false; }
       return;
     }
     if (this.panelType === ActivePanelType.HISTORY) {
-      const q = this.searchQuery.trim().toLowerCase();
       const todayStart = getTodayStartMs(); const yesterdayStart = todayStart - 86400000;
       const today: HistoryItem[] = []; const yesterday: HistoryItem[] = []; const earlier: HistoryItem[] = [];
       for (let i = 0; i < this.history.length; i++) {
@@ -349,6 +291,70 @@ export struct PanelsOverlay {
       Text(label).fontSize(12.5).fontWeight(FontWeight.Bold).fontColor(this.palette.accent).layoutWeight(1)
       Text(`${this.groupCount(key)} 条`).fontSize(11).fontColor(this.palette.textSecondary)
     }.width('100%').padding({ left: 16, right: 16, top: 10, bottom: 6 }).backgroundColor(this.palette.pageBg)
+  }
+
+  @Builder private BookmarkFolderRow(folder: BookmarkFolderSummary) {
+    Row({ space: 10 }) {
+      Stack({ alignContent: Alignment.Center }) {
+        SymbolGlyph($r('sys.symbol.folder')).fontSize(19).fontColor([this.palette.accent])
+      }.width(36).height(36).borderRadius(RADIUS_ICON_BOX).backgroundColor(this.palette.accentSoftBg)
+
+      Column({ space: 2 }) {
+        Text(folder.name)
+          .fontSize(15).fontWeight(FontWeight.Medium).fontColor(this.palette.textPrimary)
+          .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
+        Text(this.folderSubtitle(folder))
+          .fontSize(12).fontColor(this.palette.textSecondary)
+          .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
+      }.alignItems(HorizontalAlign.Start).layoutWeight(1)
+
+      SymbolGlyph($r('sys.symbol.chevron_right')).fontSize(15).fontColor([this.palette.textSecondary])
+    }
+    .width('100%').padding({ left: 16, right: 14, top: 12, bottom: 12 }).alignItems(VerticalAlign.Center)
+    .onClick(() => {
+      fireHaptic(HAPTIC_TICK);
+      this.currentFolderPath = folder.path;
+    })
+  }
+
+  @Builder private BookmarkRow(item: BookmarkItem, showFolderPath: boolean) {
+    Row({ space: 10 }) {
+      SiteFavicon({ palette: this.palette, url: item.url, title: item.title, boxSize: 36, iconSize: 22, radius: RADIUS_ICON_BOX, solidMonogramBg: true })
+      Column({ space: 2 }) {
+        Text(UrlHelper.displayTitle(item.title, item.url, item.url)).fontSize(15).fontWeight(FontWeight.Medium).fontColor(this.palette.textPrimary).maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
+        Text(this.bookmarkSubtitle(item, showFolderPath)).fontSize(12).fontColor(this.palette.textSecondary).maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
+      }.alignItems(HorizontalAlign.Start).layoutWeight(1)
+      Button('编辑').height(32).fontSize(12).fontWeight(FontWeight.Medium).fontColor(this.palette.accent).backgroundColor(this.palette.accentSoftBg).borderRadius(16).padding({ left: 12, right: 12 })
+        .onClick(() => { this.editingBookmarkId = item.id; this.editTitleDraft = item.title; this.editUrlDraft = item.url; })
+      CircleIconBtn({ symbol: $r('sys.symbol.trash'), iconColor: this.palette.textSecondary, btnSize: 36, iconSize: 16, onTap: () => this.onDeleteBookmark(item.id) })
+    }.width('100%').padding({ left: 16, right: 10, top: 12, bottom: 12 }).alignItems(VerticalAlign.Center)
+      .onClick(() => { this.onDismiss(); this.onOpenUrl(item.url); })
+  }
+
+  @Builder private HistoryRow(item: HistoryItem, timeOnly: boolean) {
+    Row({ space: 10 }) {
+      SiteFavicon({ palette: this.palette, url: item.url, title: item.title, boxSize: 36, iconSize: 22, radius: RADIUS_ICON_BOX, solidMonogramBg: true })
+      Column({ space: 2 }) {
+        Text(UrlHelper.displayTitle(item.title, item.url, item.url)).fontSize(15).fontWeight(FontWeight.Medium).fontColor(this.palette.textPrimary).maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
+        Text(`${formatShortDateTime(item.visitedAt, timeOnly)} · ${UrlHelper.formatDisplayHost(item.url) || item.url}`).fontSize(11.5).fontColor(this.palette.textSecondary).maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
+      }.alignItems(HorizontalAlign.Start).layoutWeight(1)
+      CircleIconBtn({ symbol: $r('sys.symbol.plus'), iconColor: this.palette.accent, btnBg: this.palette.accentSoftBg, btnSize: 34, iconSize: 16, onTap: () => { this.onDismiss(); this.onOpenUrlInNewTab(item.url); } })
+      CircleIconBtn({ symbol: $r('sys.symbol.rectangle_on_rectangle'), iconColor: this.palette.textSecondary, btnSize: 34, iconSize: 15, onTap: () => this.onCopyUrl(item.url) })
+      CircleIconBtn({ symbol: $r('sys.symbol.trash'), iconColor: this.palette.textSecondary, btnSize: 36, iconSize: 16, onTap: () => this.onDeleteHistoryItem(item.id) })
+    }.width('100%').padding({ left: 16, right: 8, top: 11, bottom: 11 }).alignItems(VerticalAlign.Center)
+      .onClick(() => { this.onDismiss(); this.onOpenUrl(item.url); })
+  }
+
+  @Builder private OfflineRow(item: OfflinePageItem) {
+    Row({ space: 10 }) {
+      SiteFavicon({ palette: this.palette, url: item.url, title: item.title, boxSize: 36, iconSize: 22, radius: RADIUS_ICON_BOX, solidMonogramBg: true })
+      Column({ space: 2 }) {
+        Text(UrlHelper.displayTitle(item.title, item.url, item.url)).fontSize(15).fontWeight(FontWeight.Medium).fontColor(this.palette.textPrimary).maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
+        Text(`离线归档 · ${UrlHelper.formatDisplayHost(item.url) || item.url}`).fontSize(12).fontColor(this.palette.textSecondary).maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
+      }.alignItems(HorizontalAlign.Start).layoutWeight(1)
+      CircleIconBtn({ symbol: $r('sys.symbol.trash'), iconColor: this.palette.textSecondary, btnSize: 36, iconSize: 16, onTap: () => { this.pendingDeleteOfflineId = item.id; this.pendingDeleteOfflineTitle = UrlHelper.displayTitle(item.title, item.url, item.url); } })
+    }.width('100%').padding({ left: 16, right: 10, top: 12, bottom: 12 }).alignItems(VerticalAlign.Center)
+      .onClick(() => { this.onDismiss(); this.onOpenOfflinePage(item); })
   }
 
   build() {
@@ -428,18 +434,9 @@ export struct PanelsOverlay {
                   LazyForEach(this.bookmarkEntriesDS, (entry: BookmarkListEntry) => {
                     ListItem() {
                       if (entry.kind === 'folder' && entry.folder !== undefined) {
-                        BookmarkFolderRow({
-                          folder: entry.folder,
-                          onOpenFolder: (path: string) => { this.currentFolderPath = path; }
-                        })
+                        this.BookmarkFolderRow(entry.folder)
                       } else if (entry.bookmark !== undefined) {
-                        BookmarkRow({
-                          item: entry.bookmark,
-                          showFolderPath: this.isSearching(),
-                          onOpen: (u: string) => { this.onDismiss(); this.onOpenUrl(u); },
-                          onEdit: (bm: BookmarkItem) => { this.editingBookmarkId = bm.id; this.editTitleDraft = bm.title; this.editUrlDraft = bm.url; },
-                          onDelete: (id: string) => this.onDeleteBookmark(id)
-                        })
+                        this.BookmarkRow(entry.bookmark, this.isSearching())
                       }
                     }
                   }, (e: BookmarkListEntry) => e.key)
@@ -475,10 +472,7 @@ export struct PanelsOverlay {
                 ListItemGroup() {
                   LazyForEach(this.offlineDS, (item: OfflinePageItem) => {
                     ListItem() {
-                      OfflineRow({
-                        item: item, onOpen: (it: OfflinePageItem) => { this.onDismiss(); this.onOpenOfflinePage(it); },
-                        onDelete: (it: OfflinePageItem) => { this.pendingDeleteOfflineId = it.id; this.pendingDeleteOfflineTitle = UrlHelper.displayTitle(it.title, it.url, it.url); }
-                      })
+                      this.OfflineRow(item)
                     }
                   }, (i: OfflinePageItem) => i.id)
                 }.divider({ strokeWidth: 0.5, color: this.palette.divider, startMargin: 62, endMargin: 16 })
@@ -514,12 +508,7 @@ export struct PanelsOverlay {
                   ListItemGroup({ header: this.HistoryGroupHeader(group.key, group.label) }) {
                     LazyForEach(group.ds, (item: HistoryItem) => {
                       ListItem() {
-                        HistoryRow({
-                          item: item, timeOnly: group.key === 'today' || group.key === 'yesterday',
-                          onOpen: (u: string) => { this.onDismiss(); this.onOpenUrl(u); },
-                          onOpenNewTab: (u: string) => { this.onDismiss(); this.onOpenUrlInNewTab(u); },
-                          onCopy: (u: string) => this.onCopyUrl(u), onDelete: (id: string) => this.onDeleteHistoryItem(id)
-                        })
+                        this.HistoryRow(item, group.key === 'today' || group.key === 'yesterday')
                       }
                     }, (i: HistoryItem) => `${i.id}_${i.visitedAt}`)
                   }.divider({ strokeWidth: 0.5, color: this.palette.divider, startMargin: 62, endMargin: 16 })

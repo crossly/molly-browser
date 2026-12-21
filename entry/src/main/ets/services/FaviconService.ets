@@ -1,6 +1,7 @@
 import { image } from '@kit.ImageKit';
 import { fileIo } from '@kit.CoreFileKit';
 import { UrlHelper } from '../engine/UrlHelper';
+import { TabPreviewCache } from './TabPreviewCache';
 
 export class FaviconService {
   private static readonly MAX_FILES: number = 160;
@@ -76,15 +77,21 @@ export class FaviconService {
     const key = FaviconService.hostKey(url);
     if (key.length === 0 || FaviconService.diskKeys.has(key) || FaviconService.savingKeys.has(key)) { return; }
     FaviconService.savingKeys.add(key);
+    TabPreviewCache.retainPixelMap(pm);
 
     const tmpPath = `${FaviconService.cacheDir}/${key}.tmp`;
     const finalPath = `${FaviconService.cacheDir}/${key}.png`;
     let file: fileIo.File | null = null;
     let packer: image.ImagePacker | null = null;
+    let released = false;
     const cleanup = (): void => {
       if (packer !== null) { const p = packer; packer = null; try { p.release().catch(() => {}); } catch (_e) {} }
       if (file !== null) { try { fileIo.closeSync(file.fd); } catch (_e) {} file = null; }
       FaviconService.savingKeys.delete(key);
+      if (!released) {
+        released = true;
+        TabPreviewCache.releasePixelMap(pm);
+      }
     };
     try {
       if (!FaviconService.exists(FaviconService.cacheDir)) { fileIo.mkdirSync(FaviconService.cacheDir, true); }
@@ -99,6 +106,8 @@ export class FaviconService {
       }).catch(() => {
         cleanup();
         try { fileIo.unlinkSync(tmpPath); } catch (_e) {}
+      }).finally(() => {
+        cleanup();
       });
     } catch (_e) { cleanup(); }
   }

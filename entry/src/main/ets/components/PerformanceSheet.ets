@@ -5,74 +5,6 @@ import { BrowserPalette, RADIUS_SUBCARD } from '../theme/BrowserTheme';
 import { BottomSheetShell } from './OverlayPrimitives';
 
 @Component
-struct PerfMetricCard {
-  @Prop palette: BrowserPalette;
-  @Prop icon: Resource;
-  @Prop label: string = '';
-  @Prop value: string = '';
-  @Prop sub: string = '';
-  @Prop accent: boolean = false;
-
-  build() {
-    Column({ space: 6 }) {
-      Row({ space: 6 }) {
-        Image(this.icon).width(15).height(15).fillColor(this.accent ? this.palette.accent : this.palette.iconPrimary)
-        Text(this.label).fontSize(12).fontWeight(FontWeight.Medium).fontColor(this.palette.textSecondary)
-          .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis }).layoutWeight(1)
-      }.width('100%').alignItems(VerticalAlign.Center)
-      Text(this.value).fontSize(20).fontWeight(FontWeight.Bold).fontColor(this.accent ? this.palette.accent : this.palette.textPrimary)
-        .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis }).width('100%')
-      Text(this.sub).fontSize(11).fontColor(this.palette.textSecondary)
-        .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis }).width('100%')
-    }
-    .width('100%').padding(14).borderRadius(RADIUS_SUBCARD).backgroundColor(this.palette.cardBg)
-    .border({ width: 0.5, color: this.palette.cardBorder }).alignItems(HorizontalAlign.Start)
-  }
-}
-
-@Component
-struct PerfEnginePill {
-  @Prop palette: BrowserPalette;
-  @Prop icon: Resource;
-  @Prop text: string = '';
-  @Prop active: boolean = false;
-
-  build() {
-    Row({ space: 5 }) {
-      Image(this.icon).width(13).height(13).fillColor(this.active ? this.palette.accent : this.palette.textSecondary)
-      Text(this.text).fontSize(11).fontWeight(FontWeight.Medium).fontColor(this.active ? this.palette.accent : this.palette.textPrimary).maxLines(1)
-    }
-    .padding({ left: 10, right: 10, top: 6, bottom: 6 }).borderRadius(999).margin({ right: 8, bottom: 8 })
-    .backgroundColor(this.active ? this.palette.accentSoftBg : this.palette.chipBg)
-    .border({ width: 0.5, color: this.active ? this.palette.accent : this.palette.divider })
-  }
-}
-
-@Component
-struct PerfActionBtn {
-  @Prop palette: BrowserPalette;
-  @Prop icon: Resource;
-  @Prop label: string = '';
-  @Prop primary: boolean = false;
-  onTap: () => void = () => {};
-
-  build() {
-    Button({ type: ButtonType.Capsule, stateEffect: true }) {
-      Row({ space: 6 }) {
-        Image(this.icon).width(16).height(16).fillColor(this.primary ? this.palette.onAccent : this.palette.textPrimary)
-        Text(this.label).fontSize(13).fontWeight(FontWeight.Medium)
-          .fontColor(this.primary ? this.palette.onAccent : this.palette.textPrimary)
-          .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis }).flexShrink(1)
-      }.justifyContent(FlexAlign.Center).alignItems(VerticalAlign.Center)
-    }
-    .width('100%').height(42).padding({ left: 10, right: 10 }).borderRadius(21)
-    .backgroundColor(this.primary ? this.palette.accent : this.palette.chipBg)
-    .border({ width: this.primary ? 0 : 0.5, color: this.primary ? Color.Transparent : this.palette.cardBorder, radius: 21 })
-    .onClick(() => this.onTap())
-  }
-}
-
-@Component
 export struct PerformanceSheet {
   @Prop palette: BrowserPalette;
   @Prop snapshot: PerformanceSnapshot = createEmptyPerformanceSnapshot();
@@ -91,6 +23,47 @@ export struct PerformanceSheet {
     return ms <= 0 ? '--' : (ms >= 1000 ? `${(ms / 1000).toFixed(2)} s` : `${ms} ms`);
   }
 
+  @Builder private MetricCard(icon: Resource, label: string, valueFn: () => string, subFn: () => string, accent: boolean = false) {
+    Column({ space: 6 }) {
+      Row({ space: 6 }) {
+        Image(icon).width(15).height(15).fillColor(accent ? this.palette.accent : this.palette.iconPrimary)
+        Text(label).fontSize(12).fontWeight(FontWeight.Medium).fontColor(this.palette.textSecondary)
+          .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis }).layoutWeight(1)
+      }.width('100%').alignItems(VerticalAlign.Center)
+      Text(valueFn()).fontSize(20).fontWeight(FontWeight.Bold).fontColor(accent ? this.palette.accent : this.palette.textPrimary)
+        .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis }).width('100%')
+      Text(subFn()).fontSize(11).fontColor(this.palette.textSecondary)
+        .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis }).width('100%')
+    }
+    .width('100%').padding(14).borderRadius(RADIUS_SUBCARD).backgroundColor(this.palette.cardBg)
+    .border({ width: 0.5, color: this.palette.cardBorder }).alignItems(HorizontalAlign.Start)
+  }
+
+  @Builder private EnginePill(icon: Resource, textFn: () => string, activeFn: () => boolean) {
+    Row({ space: 5 }) {
+      Image(icon).width(13).height(13).fillColor(activeFn() ? this.palette.accent : this.palette.textSecondary)
+      Text(textFn()).fontSize(11).fontWeight(FontWeight.Medium).fontColor(activeFn() ? this.palette.accent : this.palette.textPrimary).maxLines(1)
+    }
+    .padding({ left: 10, right: 10, top: 6, bottom: 6 }).borderRadius(999).margin({ right: 8, bottom: 8 })
+    .backgroundColor(activeFn() ? this.palette.accentSoftBg : this.palette.chipBg)
+    .border({ width: 0.5, color: activeFn() ? this.palette.accent : this.palette.divider })
+  }
+
+  @Builder private ActionBtn(icon: Resource, label: string, primary: boolean, onTap: () => void) {
+    Button({ type: ButtonType.Capsule, stateEffect: true }) {
+      Row({ space: 6 }) {
+        Image(icon).width(16).height(16).fillColor(primary ? this.palette.onAccent : this.palette.textPrimary)
+        Text(label).fontSize(13).fontWeight(FontWeight.Medium)
+          .fontColor(primary ? this.palette.onAccent : this.palette.textPrimary)
+          .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis }).flexShrink(1)
+      }.justifyContent(FlexAlign.Center).alignItems(VerticalAlign.Center)
+    }
+    .width('100%').height(42).padding({ left: 10, right: 10 }).borderRadius(21)
+    .backgroundColor(primary ? this.palette.accent : this.palette.chipBg)
+    .border({ width: primary ? 0 : 0.5, color: primary ? Color.Transparent : this.palette.cardBorder, radius: 21 })
+    .onClick(() => onTap())
+  }
+
   build() {
     BottomSheetShell({
       palette: this.palette, maxWidth: this.layout.sheetMaxWidth,
@@ -101,34 +74,38 @@ export struct PerformanceSheet {
         Column({ space: 10 }) {
           Row({ space: 10 }) {
             Column() {
-              PerfMetricCard({
-                palette: this.palette, icon: $r('app.media.ic_desktop'), label: '活跃 / 休眠标签',
-                value: `${this.snapshot.liveWebTabs} / ${this.snapshot.sleepingTabs}`,
-                sub: this.snapshot.incognitoTabs > 0 ? `共 ${this.snapshot.totalTabs} 个标签 · ${this.snapshot.incognitoTabs} 个无痕` : `共 ${this.snapshot.totalTabs} 个标签页`
-              })
+              this.MetricCard(
+                $r('app.media.ic_desktop'), '活跃 / 休眠标签',
+                () => `${this.snapshot.liveWebTabs} / ${this.snapshot.sleepingTabs}`,
+                () => this.snapshot.incognitoTabs > 0
+                  ? `共 ${this.snapshot.totalTabs} 个标签 · ${this.snapshot.incognitoTabs} 个无痕`
+                  : `共 ${this.snapshot.totalTabs} 个标签页`
+              )
             }.layoutWeight(1)
             Column() {
-              PerfMetricCard({
-                palette: this.palette, icon: $r('app.media.ic_bolt'), label: '估算节省内存',
-                value: this.fmtMem(), sub: '休眠释放 + 追踪防护', accent: true
-              })
+              this.MetricCard(
+                $r('app.media.ic_bolt'), '估算节省内存',
+                () => this.fmtMem(),
+                () => '休眠释放 + 追踪防护',
+                true
+              )
             }.layoutWeight(1)
           }.width('100%')
 
           Row({ space: 10 }) {
             Column() {
-              PerfMetricCard({
-                palette: this.palette, icon: $r('app.media.ic_shield'), label: '网页净化与追踪防护',
-                value: `${this.snapshot.totalBlockedRequests}`,
-                sub: this.snapshot.totalBlockedRequests > 0 ? '已自动过滤追踪请求' : '实时规则防护运行中'
-              })
+              this.MetricCard(
+                $r('app.media.ic_shield'), '网页净化与追踪防护',
+                () => `${this.snapshot.totalBlockedRequests}`,
+                () => this.snapshot.totalBlockedRequests > 0 ? '已自动过滤追踪请求' : '实时规则防护运行中'
+              )
             }.layoutWeight(1)
             Column() {
-              PerfMetricCard({
-                palette: this.palette, icon: $r('app.media.ic_speed'), label: '平均加载耗时',
-                value: this.fmtMs(this.snapshot.avgLoadMs),
-                sub: this.snapshot.lastLoadMs > 0 ? `最近加载 ${this.fmtMs(this.snapshot.lastLoadMs)}` : '浏览网页后自动统计'
-              })
+              this.MetricCard(
+                $r('app.media.ic_speed'), '平均加载耗时',
+                () => this.fmtMs(this.snapshot.avgLoadMs),
+                () => this.snapshot.lastLoadMs > 0 ? `最近加载 ${this.fmtMs(this.snapshot.lastLoadMs)}` : '浏览网页后自动统计'
+              )
             }.layoutWeight(1)
           }.width('100%')
         }.width('100%').padding({ left: 16, right: 16, top: 14 })
@@ -136,10 +113,10 @@ export struct PerformanceSheet {
         Column({ space: 8 }) {
           Text('内核运行状态').fontSize(12).fontWeight(FontWeight.Medium).fontColor(this.palette.textSecondary).width('100%')
           Flex({ wrap: FlexWrap.Wrap, justifyContent: FlexAlign.Start }) {
-            PerfEnginePill({ palette: this.palette, icon: $r('app.media.ic_speed'), text: 'ArkWeb Blink+V8', active: true })
-            PerfEnginePill({ palette: this.palette, icon: $r('app.media.ic_bolt'), text: this.snapshot.bfCacheEnabled ? 'BFCache 已启用' : 'BFCache 已关闭', active: this.snapshot.bfCacheEnabled })
-            PerfEnginePill({ palette: this.palette, icon: $r('app.media.ic_desktop'), text: this.snapshot.renderModeLabel, active: false })
-            PerfEnginePill({ palette: this.palette, icon: $r('app.media.ic_globe'), text: `${UserAgentManager.getActiveDisplayName(false)}`, active: false })
+            this.EnginePill($r('app.media.ic_speed'), () => 'ArkWeb Blink+V8', () => true)
+            this.EnginePill($r('app.media.ic_bolt'), () => this.snapshot.bfCacheEnabled ? 'BFCache 已启用' : 'BFCache 已关闭', () => this.snapshot.bfCacheEnabled)
+            this.EnginePill($r('app.media.ic_desktop'), () => this.snapshot.renderModeLabel, () => false)
+            this.EnginePill($r('app.media.ic_globe'), () => `${UserAgentManager.getActiveDisplayName(false)}`, () => false)
           }.width('100%')
         }.width('100%').padding({ left: 16, right: 16 })
 
@@ -147,10 +124,10 @@ export struct PerformanceSheet {
 
         Row({ space: 10 }) {
           Column() {
-            PerfActionBtn({ palette: this.palette, icon: $r('app.media.ic_bolt'), label: '立即休眠后台标签', primary: true, onTap: () => this.onOptimizeMemory() })
+            this.ActionBtn($r('app.media.ic_bolt'), '立即休眠后台标签', true, () => this.onOptimizeMemory())
           }.layoutWeight(1)
           Column() {
-            PerfActionBtn({ palette: this.palette, icon: $r('app.media.ic_refresh'), label: '预热常用站点连接', primary: false, onTap: () => this.onPreconnectTopSites() })
+            this.ActionBtn($r('app.media.ic_refresh'), '预热常用站点连接', false, () => this.onPreconnectTopSites())
           }.layoutWeight(1)
         }.width('100%').padding({ left: 16, right: 16 })
       }.width('100%')
