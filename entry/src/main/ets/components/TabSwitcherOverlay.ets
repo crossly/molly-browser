@@ -75,7 +75,7 @@ struct SwipeableTabCard {
           Stack({ alignContent: Alignment.Center }) { Image($r('app.media.ic_incognito')).width(13).height(13).fillColor(this.palette.accent) }
             .width(22).height(22).borderRadius(6).backgroundColor(this.palette.accentSoftBg)
         } else if (this.curIsNewTab()) {
-          Image($r('app.media.ic_molly_logo')).width(20).height(20).borderRadius(5).objectFit(ImageFit.Cover)
+          Image($r('app.media.ic_molly_logo')).width(20).height(20).borderRadius(5).objectFit(ImageFit.Cover).interpolation(ImageInterpolation.High)
         } else {
           SiteFavicon({ palette: this.palette, url: this.curUrl(), title: this.curTitle(), tabId: this.tab.id, previewRevision: this.curPreviewRev(), boxSize: 22, iconSize: 16, radius: 6, solidMonogramBg: true })
         }
@@ -113,7 +113,7 @@ struct SwipeableTabCard {
                 .width(44).height(44).borderRadius(22).backgroundColor(this.palette.accentSoftBg)
               Text('无痕新标签页').fontSize(12).fontColor(this.palette.textSecondary)
             } else {
-              Image($r('app.media.ic_molly_logo')).width(38).height(38).borderRadius(11).objectFit(ImageFit.Cover)
+              Image($r('app.media.ic_molly_logo')).width(38).height(38).borderRadius(11).objectFit(ImageFit.Cover).interpolation(ImageInterpolation.High)
               Row({ space: 5 }) {
                 SymbolGlyph($r('sys.symbol.magnifyingglass')).fontSize(11).fontColor([this.palette.textSecondary])
                 Text('搜索或输入网址').fontSize(10).fontColor(this.palette.textSecondary)

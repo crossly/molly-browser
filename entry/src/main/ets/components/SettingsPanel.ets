@@ -251,6 +251,7 @@ export struct SettingsPanel {
       Column() {
         Row({ space: 14 }) {
           Image($r('app.media.ic_molly_logo')).width(52).height(52).borderRadius(RADIUS_SUBCARD).objectFit(ImageFit.Cover)
+            .interpolation(ImageInterpolation.High)
             .shadow({ radius: 14, color: this.palette.isDark ? '#3866B8FF' : '#28185EA8', offsetX: 0, offsetY: 4 })
           Column({ space: 3 }) {
             Row({ space: 8 }) {

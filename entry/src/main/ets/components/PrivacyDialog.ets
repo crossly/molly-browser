@@ -27,7 +27,7 @@ export struct PrivacyDialog {
     }) {
       Column({ space: 14 }) {
         Row({ space: 12 }) {
-          Image($r('app.media.ic_molly_logo')).width(42).height(42).borderRadius(RADIUS_INPUT)
+          Image($r('app.media.ic_molly_logo')).width(42).height(42).borderRadius(RADIUS_INPUT).objectFit(ImageFit.Cover).interpolation(ImageInterpolation.High)
           Column({ space: 2 }) {
             Text(`${AppVersion.APP_NAME_ZH}隐私保护指引`).fontSize(17).fontWeight(FontWeight.Bold).fontColor(this.palette.textPrimary)
               .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })

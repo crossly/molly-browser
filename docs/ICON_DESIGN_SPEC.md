@@ -54,7 +54,7 @@
 | `AppScope/resources/base/media/background.webp` | `512 × 512` | RGB | `cwebp -q 98 -m 6 -sharp_yuv` | `~8.3 KB` | 三次多项式曲面拟合重构的无影纯净晴空霁蓝渐变底图 |
 | `AppScope/resources/base/media/foreground.webp` | `512 × 512` | RGBA | `cwebp -q 98 -m 6 -alpha_q 100 -sharp_yuv` | `~46.6 KB` | 圆形外扩羽化高锐度前景（含主体、锐利叶脉与完整自然投影） |
 | `entry/src/main/resources/base/media/startIcon.webp` | `16 × 16` | RGBA | 无损透明 WebP | `~34 B` | 零 Logo 极速直入启动页兼容占位（配合 `$profile:start_window` 彻底消除冷启动闪屏） |
-| `entry/src/main/resources/base/media/ic_molly_logo.webp` | `192 × 192` | RGB | `cwebp -q 96 -m 6 -sharp_yuv` | `~7.4 KB` | Lanczos + 局部雕塑锐化直出应用内主页/设置页高清 Logo |
+| `entry/src/main/resources/base/media/ic_molly_logo.webp` | `512 × 512` | RGB | `cwebp -q 98 -m 6 -sharp_yuv` | `~41.1 KB` | Lanczos + 局部雕塑锐化直出应用内 3.5x–4x 高分屏超清 Logo（配合 `ImageInterpolation.High`） |
 
 ### 2. 渐变底「拟合背景 + 外扩羽化 + `-sharp_yuv`」无损分层工艺
 1. **拟合纯净渐变底（`background.webp`）**：采样原图外圈 `44 px` 纯净背景区域，对 R/G/B 三通道分别拟合二维三次曲面 `f(x, y)`（外圈拟合误差 `0.96 / 255`），重建出**完全无阴影、无噪点且与原图边缘严丝合缝**的 `512 × 512` 晴空霁蓝微渐变底图。

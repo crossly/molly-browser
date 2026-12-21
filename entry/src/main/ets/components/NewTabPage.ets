@@ -154,6 +154,7 @@ export struct NewTabPage {
         Row({ space: 12 }) {
           Image($r('app.media.ic_molly_logo'))
             .width(this.layout.ntpLogoSize).height(this.layout.ntpLogoSize).borderRadius(Math.round(this.layout.ntpLogoSize * 0.3)).objectFit(ImageFit.Cover)
+            .interpolation(ImageInterpolation.High)
             .shadow({ radius: 18, color: this.palette.isDark ? '#3866B8FF' : '#2C185EA8', offsetX: 0, offsetY: 6 })
           Column({ space: 2 }) {
             Text('Molly')
