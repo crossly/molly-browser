@@ -268,6 +268,29 @@ export struct ChromeToolbar {
     else if (res.action === 'open_tab_switcher') { if (!hadHaptic) { fireHaptic(HAPTIC_THRESHOLD); } this.onTabSwitcherTap(); }
   }
   private handlePanCancel(): void { this.gestureController.onPanCancel(); this.resetDragState(); }
+  private handleSideDockPanStart(): void {
+    this.clearTouchSheen();
+    this.isDraggingSideDock = true;
+    this.sideDragOffsetY = 0;
+  }
+  private handleSideDockPanUpdate(e: GestureEvent): void {
+    if (!e) { return; }
+    this.sideDragOffsetY = e.offsetY;
+  }
+  private handleSideDockPanEnd(): void {
+    const b = this.sideDockBounds(false);
+    const span = Math.max(1, b[1] - b[0]);
+    const finalY = this.sideDockTopY(false);
+    const nextRatio = Math.max(SIDE_DOCK_RATIO_MIN, Math.min(SIDE_DOCK_RATIO_MAX, (finalY - b[0]) / span));
+    this.sideDragOffsetY = 0;
+    this.isDraggingSideDock = false;
+    fireHaptic(HAPTIC_TICK);
+    this.onSideDockRatioYChange(nextRatio);
+  }
+  private handleSideDockPanCancel(): void {
+    this.sideDragOffsetY = 0;
+    this.isDraggingSideDock = false;
+  }
 
   // Floating overlay pill — out of document flow so dragging past 12% triggers zero layout shift
   @Builder private PullSwitcherHintPill() {
@@ -717,29 +740,10 @@ export struct ChromeToolbar {
         .hitTestBehavior(HitTestMode.Default)
         .parallelGesture(
           PanGesture({ direction: PanDirection.Vertical, distance: 12 })
-            .onActionStart(() => {
-              this.clearTouchSheen();
-              this.isDraggingSideDock = true;
-              this.sideDragOffsetY = 0;
-            })
-            .onActionUpdate((e: GestureEvent) => {
-              if (!e) { return; }
-              this.sideDragOffsetY = e.offsetY;
-            })
-            .onActionEnd(() => {
-              const b = this.sideDockBounds(false);
-              const span = Math.max(1, b[1] - b[0]);
-              const finalY = this.sideDockTopY(false);
-              const nextRatio = Math.max(SIDE_DOCK_RATIO_MIN, Math.min(SIDE_DOCK_RATIO_MAX, (finalY - b[0]) / span));
-              this.sideDragOffsetY = 0;
-              this.isDraggingSideDock = false;
-              fireHaptic(HAPTIC_TICK);
-              this.onSideDockRatioYChange(nextRatio);
-            })
-            .onActionCancel(() => {
-              this.sideDragOffsetY = 0;
-              this.isDraggingSideDock = false;
-            })
+            .onActionStart(() => this.handleSideDockPanStart())
+            .onActionUpdate((e: GestureEvent) => this.handleSideDockPanUpdate(e))
+            .onActionEnd(() => this.handleSideDockPanEnd())
+            .onActionCancel(() => this.handleSideDockPanCancel())
         )
       }
       .width('100%').height('100%').padding({ left: 16, right: 16, top: 14, bottom: 20 })
@@ -800,29 +804,10 @@ export struct ChromeToolbar {
       .animation(this.isDraggingSideDock ? { duration: 0 } : springSmooth(this.reducedMotion))
       .parallelGesture(
         PanGesture({ direction: PanDirection.Vertical, distance: 12 })
-          .onActionStart(() => {
-            this.clearTouchSheen();
-            this.isDraggingSideDock = true;
-            this.sideDragOffsetY = 0;
-          })
-          .onActionUpdate((e: GestureEvent) => {
-            if (!e) { return; }
-            this.sideDragOffsetY = e.offsetY;
-          })
-          .onActionEnd(() => {
-            const b = this.sideDockBounds(false);
-            const span = Math.max(1, b[1] - b[0]);
-            const finalY = this.sideDockTopY(false);
-            const nextRatio = Math.max(SIDE_DOCK_RATIO_MIN, Math.min(SIDE_DOCK_RATIO_MAX, (finalY - b[0]) / span));
-            this.sideDragOffsetY = 0;
-            this.isDraggingSideDock = false;
-            fireHaptic(HAPTIC_TICK);
-            this.onSideDockRatioYChange(nextRatio);
-          })
-          .onActionCancel(() => {
-            this.sideDragOffsetY = 0;
-            this.isDraggingSideDock = false;
-          })
+          .onActionStart(() => this.handleSideDockPanStart())
+          .onActionUpdate((e: GestureEvent) => this.handleSideDockPanUpdate(e))
+          .onActionEnd(() => this.handleSideDockPanEnd())
+          .onActionCancel(() => this.handleSideDockPanCancel())
       )
     }
   }
