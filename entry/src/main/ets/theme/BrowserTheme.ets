@@ -1,4 +1,4 @@
-import { window } from '@kit.ArkUI';
+import { curves, window } from '@kit.ArkUI';
 import { common, ConfigurationConstant } from '@kit.AbilityKit';
 import { vibrator } from '@kit.SensorServiceKit';
 import { ThemeMode } from '../model/BrowserTypes';
@@ -32,15 +32,41 @@ export function resolveMotionDuration(baseMs: number, reducedMotion?: boolean): 
 }
 
 export function fastMotion(baseMs: number = MOTION_MICRO, reducedMotion?: boolean): AnimateParam {
-  return { duration: resolveMotionDuration(baseMs, reducedMotion), curve: Curve.FastOutSlowIn };
+  return {
+    duration: resolveMotionDuration(baseMs, reducedMotion),
+    curve: Curve.FastOutSlowIn,
+    expectedFrameRateRange: { min: 60, max: 120, expected: 120 }
+  };
 }
 
-export const RADIUS_ICON_BOX: number = 10;
-export const RADIUS_INPUT: number = 12;
-export const RADIUS_SUBCARD: number = 14;
-export const RADIUS_POPOVER: number = 18;
-export const RADIUS_CARD: number = 18;
-export const RADIUS_DIALOG: number = 24;
+export function springSnappy(reducedMotion?: boolean): AnimateParam {
+  if (isReducedMotion(reducedMotion)) {
+    return { duration: 80, curve: Curve.EaseOut };
+  }
+  return {
+    duration: 220,
+    curve: curves.springMotion(0.32, 0.86),
+    expectedFrameRateRange: { min: 60, max: 120, expected: 120 }
+  };
+}
+
+export function springSmooth(reducedMotion?: boolean): AnimateParam {
+  if (isReducedMotion(reducedMotion)) {
+    return { duration: 90, curve: Curve.EaseOut };
+  }
+  return {
+    duration: 320,
+    curve: curves.springMotion(0.42, 0.90),
+    expectedFrameRateRange: { min: 60, max: 120, expected: 120 }
+  };
+}
+
+export const RADIUS_ICON_BOX: number = 12;
+export const RADIUS_INPUT: number = 14;
+export const RADIUS_SUBCARD: number = 16;
+export const RADIUS_POPOVER: number = 24;
+export const RADIUS_CARD: number = 22;
+export const RADIUS_DIALOG: number = 28;
 
 export const PREVIEW_SCRIM_START: string = '#00000000';
 export const PREVIEW_SCRIM_END: string = '#9E000000';
@@ -52,37 +78,37 @@ export const HAPTIC_THRESHOLD: number = 14;
 export const HAPTIC_LONG_PRESS: number = 16;
 
 const LIGHT: BrowserPalette = {
-  isDark: false, isIncognito: false, pageBg: '#FFFFFF', toolbarBg: '#FFFFFF', floatingBarBg: '#F7F9FC', floatingBorder: '#E1E6EE',
-  glassOmniboxBg: '#12000000', glassFallbackBg: '#C2F7F9FC', glassBorder: '#D9FFFFFF',
-  omniboxBg: '#EFF3F8', omniboxFocusedBg: '#E8EEF6', surfaceElevated: '#FFFFFF', cardBg: '#F8F9FA', cardBorder: '#DADCE0',
-  textPrimary: '#1F1F1F', textSecondary: '#5F6368', iconPrimary: '#3C4043', iconDisabled: '#C4C7C5',
-  accent: '#1A73E8', onAccent: '#FFFFFF', accentSoftBg: '#E8F0FE', brandTitle: '#1B8AC6', progressColor: '#1A73E8',
-  divider: '#E8EAED', scrim: '#66000000', danger: '#D93025', onDanger: '#FFFFFF', dangerSoftBg: '#FCE8E6',
-  success: '#188038', successSoftBg: '#E6F4EA', warning: '#D97706', warningSoftBg: '#FEF3C7',
-  onSolidBadge: '#FFFFFF', iconBoxElevatedBg: '#F1F3F4', topScrimStart: '#61FFFFFF',
-  chipBg: '#F1F3F4', shadowColor: '#24000000'
+  isDark: false, isIncognito: false, pageBg: '#F7F5F4', toolbarBg: '#F7F5F4', floatingBarBg: '#FFFFFF', floatingBorder: '#12141416',
+  glassOmniboxBg: '#09141416', glassFallbackBg: '#C4FFFFFF', glassBorder: '#E6FFFFFF',
+  omniboxBg: '#EFECEB', omniboxFocusedBg: '#E7E3E1', surfaceElevated: '#FFFFFF', cardBg: '#FFFFFF', cardBorder: '#10141416',
+  textPrimary: '#141416', textSecondary: '#5E5C60', iconPrimary: '#242428', iconDisabled: '#B5B2B8',
+  accent: '#0F7650', onAccent: '#FFFFFF', accentSoftBg: '#160F7650', brandTitle: '#0F7650', progressColor: '#0F7650',
+  divider: '#12141416', scrim: '#52141016', danger: '#D93025', onDanger: '#FFFFFF', dangerSoftBg: '#16D93025',
+  success: '#0F7650', successSoftBg: '#160F7650', warning: '#D97706', warningSoftBg: '#1AD97706',
+  onSolidBadge: '#FFFFFF', iconBoxElevatedBg: '#FFFFFF', topScrimStart: '#61F7F5F4',
+  chipBg: '#EFECEB', shadowColor: '#1E141016'
 };
 const DARK: BrowserPalette = {
-  isDark: true, isIncognito: false, pageBg: '#202124', toolbarBg: '#202124', floatingBarBg: '#2B2D31', floatingBorder: '#3E4147',
-  glassOmniboxBg: '#1AFFFFFF', glassFallbackBg: '#C226282C', glassBorder: '#33FFFFFF',
-  omniboxBg: '#303134', omniboxFocusedBg: '#3C4043', surfaceElevated: '#292A2D', cardBg: '#292A2D', cardBorder: '#3C4043',
-  textPrimary: '#E8EAED', textSecondary: '#9AA0A6', iconPrimary: '#E8EAED', iconDisabled: '#5F6368',
-  accent: '#8AB4F8', onAccent: '#132642', accentSoftBg: '#1F3A5F', brandTitle: '#8AB4F8', progressColor: '#8AB4F8',
-  divider: '#35373B', scrim: '#99000000', danger: '#F28B82', onDanger: '#3B100E', dangerSoftBg: '#3C2220',
-  success: '#81C995', successSoftBg: '#1E3326', warning: '#FDD663', warningSoftBg: '#3B2F13',
-  onSolidBadge: '#14161A', iconBoxElevatedBg: '#383A40', topScrimStart: '#61202124',
-  chipBg: '#303134', shadowColor: '#66000000'
+  isDark: true, isIncognito: false, pageBg: '#0B0B0D', toolbarBg: '#111115', floatingBarBg: '#16161A', floatingBorder: '#1EFFFFFF',
+  glassOmniboxBg: '#24000000', glassFallbackBg: '#D816161C', glassBorder: '#30FFFFFF',
+  omniboxBg: '#222228', omniboxFocusedBg: '#2B2B33', surfaceElevated: '#1C1C22', cardBg: '#16161A', cardBorder: '#16FFFFFF',
+  textPrimary: '#F7F7FA', textSecondary: '#A8A6B0', iconPrimary: '#EFEFF4', iconDisabled: '#5A5862',
+  accent: '#3CD093', onAccent: '#082419', accentSoftBg: '#243CD093', brandTitle: '#3CD093', progressColor: '#3CD093',
+  divider: '#1AFFFFFF', scrim: '#8C000000', danger: '#FF5C77', onDanger: '#2A0810', dangerSoftBg: '#24FF5C77',
+  success: '#3CD093', successSoftBg: '#243CD093', warning: '#F0C36D', warningSoftBg: '#24F0C36D',
+  onSolidBadge: '#0B0B0D', iconBoxElevatedBg: '#222228', topScrimStart: '#610B0B0D',
+  chipBg: '#222228', shadowColor: '#59000000'
 };
 const INCOGNITO: BrowserPalette = {
-  isDark: true, isIncognito: true, pageBg: '#1F2023', toolbarBg: '#242529', floatingBarBg: '#2C2D33', floatingBorder: '#43454E',
-  glassOmniboxBg: '#20FFFFFF', glassFallbackBg: '#CC282433', glassBorder: '#42C58AF9',
-  omniboxBg: '#35363C', omniboxFocusedBg: '#3F4148', surfaceElevated: '#2A2B30', cardBg: '#2B2C32', cardBorder: '#44464F',
-  textPrimary: '#F1F3F4', textSecondary: '#A8ABB3', iconPrimary: '#E8EAED', iconDisabled: '#61646C',
-  accent: '#C58AF9', onAccent: '#231336', accentSoftBg: '#3A2A4D', brandTitle: '#C58AF9', progressColor: '#C58AF9',
-  divider: '#383A42', scrim: '#A6000000', danger: '#F28B82', onDanger: '#3B100E', dangerSoftBg: '#3D2322',
-  success: '#81C995', successSoftBg: '#1F3327', warning: '#FDD663', warningSoftBg: '#3D3018',
-  onSolidBadge: '#16141C', iconBoxElevatedBg: '#3D3E47', topScrimStart: '#611F2023',
-  chipBg: '#35363C', shadowColor: '#7A000000'
+  isDark: true, isIncognito: true, pageBg: '#0E0C12', toolbarBg: '#14111A', floatingBarBg: '#1C1826', floatingBorder: '#28C58AF9',
+  glassOmniboxBg: '#24000000', glassFallbackBg: '#DE1E1A2A', glassBorder: '#3AC58AF9',
+  omniboxBg: '#252130', omniboxFocusedBg: '#2F2A3E', surfaceElevated: '#211D2C', cardBg: '#191622', cardBorder: '#1CFFFFFF',
+  textPrimary: '#F7F7FA', textSecondary: '#A8ABB3', iconPrimary: '#EFEFF4', iconDisabled: '#5F5B6B',
+  accent: '#C58AF9', onAccent: '#231336', accentSoftBg: '#26C58AF9', brandTitle: '#C58AF9', progressColor: '#C58AF9',
+  divider: '#1EFFFFFF', scrim: '#99000000', danger: '#FF5C77', onDanger: '#2A0810', dangerSoftBg: '#24FF5C77',
+  success: '#4CE09B', successSoftBg: '#224CE09B', warning: '#F0C36D', warningSoftBg: '#24F0C36D',
+  onSolidBadge: '#12101A', iconBoxElevatedBg: '#252130', topScrimStart: '#610E0C12',
+  chipBg: '#252130', shadowColor: '#66000000'
 };
 
 export function resolvePalette(mode: ThemeMode, systemDark: boolean, incognito: boolean): BrowserPalette {

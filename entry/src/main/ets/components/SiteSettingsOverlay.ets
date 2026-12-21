@@ -9,6 +9,13 @@ import {
 } from '../engine/SitePermissionManager';
 import { BottomSheetShell, EmptyStateView, OverlayHeader, SiteFavicon, SwitchSettingRow } from './OverlayPrimitives';
 
+function permissionSymbol(type: SitePermissionType): Resource | undefined {
+  if (type === 'popups') { return $r('sys.symbol.checkmark_shield_fill'); }
+  if (type === 'autoplay') { return $r('sys.symbol.play_fill'); }
+  if (type === 'location') { return $r('sys.symbol.compass'); }
+  return undefined;
+}
+
 function permissionIcon(type: SitePermissionType): Resource {
   if (type === 'location') { return $r('app.media.ic_globe'); }
   if (type === 'camera' || type === 'screen_capture') { return $r('app.media.ic_video'); }
@@ -198,7 +205,11 @@ struct PermissionCategoryRow {
   build() {
     Row({ space: 12 }) {
       Stack({ alignContent: Alignment.Center }) {
-        Image(permissionIcon(this.permType)).width(18).height(18).fillColor(this.palette.accent)
+        if (permissionSymbol(this.permType) !== undefined) {
+          SymbolGlyph(permissionSymbol(this.permType)!).fontSize(18).fontColor([this.palette.accent])
+        } else {
+          Image(permissionIcon(this.permType)).width(18).height(18).fillColor(this.palette.accent)
+        }
       }.width(36).height(36).borderRadius(RADIUS_ICON_BOX).backgroundColor(this.palette.accentSoftBg)
 
       Column({ space: 2 }) {
@@ -207,7 +218,7 @@ struct PermissionCategoryRow {
           .fontSize(12).fontColor(this.palette.textSecondary).maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
       }.alignItems(HorizontalAlign.Start).layoutWeight(1)
 
-      Image($r('app.media.ic_chevron_right')).width(15).height(15).fillColor(this.palette.textSecondary)
+      SymbolGlyph($r('sys.symbol.chevron_right')).fontSize(15).fontColor([this.palette.textSecondary])
     }
     .width('100%').padding({ left: 14, right: 14, top: 12, bottom: 12 }).alignItems(VerticalAlign.Center)
     .onClick(() => this.onSelect(this.permType))
@@ -263,7 +274,7 @@ struct PermissionSiteOverrideRow {
         .onClick(() => this.cycleDecision())
 
       Stack({ alignContent: Alignment.Center }) {
-        Image($r('app.media.ic_close')).width(14).height(14).fillColor(this.palette.textSecondary)
+        SymbolGlyph($r('sys.symbol.xmark')).fontSize(14).fontColor([this.palette.textSecondary])
       }.width(34).height(34).borderRadius(17).backgroundColor(this.palette.chipBg)
         .onClick(() => { fireHaptic(HAPTIC_TICK); this.onChangeDecision(this.entryOrigin, null); })
     }
@@ -310,7 +321,11 @@ struct SiteDetailPermissionRow {
   build() {
     Row({ space: 12 }) {
       Stack({ alignContent: Alignment.Center }) {
-        Image(permissionIcon(this.permType)).width(17).height(17).fillColor(this.palette.accent)
+        if (permissionSymbol(this.permType) !== undefined) {
+          SymbolGlyph(permissionSymbol(this.permType)!).fontSize(17).fontColor([this.palette.accent])
+        } else {
+          Image(permissionIcon(this.permType)).width(17).height(17).fillColor(this.palette.accent)
+        }
       }.width(34).height(34).borderRadius(RADIUS_ICON_BOX).backgroundColor(this.palette.accentSoftBg)
       Column({ space: 2 }) {
         Text(this.meta().label).fontSize(14).fontWeight(FontWeight.Medium).fontColor(this.palette.textPrimary)
@@ -477,7 +492,8 @@ export struct SiteSettingsOverlay {
         }.width('100%')
       }
       .width('100%').padding(16).backgroundColor(this.palette.cardBg).borderRadius(RADIUS_CARD)
-      .border({ width: 0.6, color: this.palette.divider })
+      .border({ width: 0.5, color: this.palette.cardBorder })
+      .shadow({ radius: 14, color: this.palette.isDark ? '#30000000' : '#0E141016', offsetX: 0, offsetY: 4 })
 
       // 2. Add site exception card
       Column({ space: 10 }) {
@@ -502,7 +518,8 @@ export struct SiteSettingsOverlay {
         }.width('100%')
       }
       .width('100%').padding(16).backgroundColor(this.palette.cardBg).borderRadius(RADIUS_CARD)
-      .border({ width: 0.6, color: this.palette.divider })
+      .border({ width: 0.5, color: this.palette.cardBorder })
+      .shadow({ radius: 14, color: this.palette.isDark ? '#30000000' : '#0E141016', offsetX: 0, offsetY: 4 })
 
       // 3. Existing exceptions list
       Column({ space: 6 }) {
@@ -519,7 +536,8 @@ export struct SiteSettingsOverlay {
             })
           }
           .width('100%').backgroundColor(this.palette.cardBg).borderRadius(RADIUS_CARD)
-          .border({ width: 0.6, color: this.palette.divider })
+          .border({ width: 0.5, color: this.palette.cardBorder })
+          .shadow({ radius: 14, color: this.palette.isDark ? '#30000000' : '#0E141016', offsetX: 0, offsetY: 4 })
         } else {
           Column() {
             ForEach(this.selectedPermEntries, (entry: SitePermissionEntry, idx: number) => {
@@ -536,8 +554,9 @@ export struct SiteSettingsOverlay {
               }.width('100%')
             }, (entry: SitePermissionEntry) => entry.origin)
           }
-          .width('100%').backgroundColor(this.palette.cardBg).borderRadius(RADIUS_CARD)
-          .border({ width: 0.6, color: this.palette.divider }).clip(true)
+          .width('100%').backgroundColor(this.palette.cardBg).borderRadius(RADIUS_CARD).clip(true)
+          .border({ width: 0.5, color: this.palette.cardBorder })
+          .shadow({ radius: 14, color: this.palette.isDark ? '#30000000' : '#0E141016', offsetX: 0, offsetY: 4 })
         }
       }.width('100%')
     }.width('100%')
@@ -557,7 +576,8 @@ export struct SiteSettingsOverlay {
         }.alignItems(HorizontalAlign.Start).layoutWeight(1)
       }
       .width('100%').padding(14).backgroundColor(this.palette.cardBg).borderRadius(RADIUS_CARD)
-      .border({ width: 0.6, color: this.palette.divider })
+      .border({ width: 0.5, color: this.palette.cardBorder })
+      .shadow({ radius: 14, color: this.palette.isDark ? '#30000000' : '#0E141016', offsetX: 0, offsetY: 4 })
 
       Column() {
         ForEach(SITE_PERMISSION_METAS, (meta: SitePermissionMeta, idx: number) => {
@@ -572,8 +592,9 @@ export struct SiteSettingsOverlay {
           }.width('100%')
         }, (meta: SitePermissionMeta) => meta.type)
       }
-      .width('100%').backgroundColor(this.palette.cardBg).borderRadius(RADIUS_CARD)
-      .border({ width: 0.6, color: this.palette.divider }).clip(true)
+      .width('100%').backgroundColor(this.palette.cardBg).borderRadius(RADIUS_CARD).clip(true)
+      .border({ width: 0.5, color: this.palette.cardBorder })
+      .shadow({ radius: 14, color: this.palette.isDark ? '#30000000' : '#0E141016', offsetX: 0, offsetY: 4 })
 
       if (this.selectedOriginOverrideCount > 0) {
         Button('重置此站所有权限为默认', { type: ButtonType.Capsule, stateEffect: true })
@@ -614,7 +635,8 @@ export struct SiteSettingsOverlay {
                 .onClick(() => { this.activeTab = 'by_site'; })
             }
             .width('100%').padding(4).borderRadius(22).backgroundColor(this.palette.cardBg)
-            .border({ width: 0.6, color: this.palette.divider })
+            .border({ width: 0.5, color: this.palette.cardBorder })
+            .shadow({ radius: 12, color: this.palette.isDark ? '#28000000' : '#0A141016', offsetX: 0, offsetY: 3 })
 
             if (this.activeTab === 'by_perm') {
               Column() {
@@ -629,8 +651,9 @@ export struct SiteSettingsOverlay {
                   }.width('100%')
                 }, (meta: SitePermissionMeta) => meta.type)
               }
-              .width('100%').backgroundColor(this.palette.cardBg).borderRadius(RADIUS_CARD)
-              .border({ width: 0.6, color: this.palette.divider }).clip(true)
+              .width('100%').backgroundColor(this.palette.cardBg).borderRadius(RADIUS_CARD).clip(true)
+              .border({ width: 0.5, color: this.palette.cardBorder })
+              .shadow({ radius: 14, color: this.palette.isDark ? '#30000000' : '#0E141016', offsetX: 0, offsetY: 4 })
             } else {
               if (this.siteSummaries.length === 0) {
                 Column() {
@@ -643,7 +666,8 @@ export struct SiteSettingsOverlay {
                   })
                 }
                 .width('100%').backgroundColor(this.palette.cardBg).borderRadius(RADIUS_CARD)
-                .border({ width: 0.6, color: this.palette.divider })
+                .border({ width: 0.5, color: this.palette.cardBorder })
+                .shadow({ radius: 14, color: this.palette.isDark ? '#30000000' : '#0E141016', offsetX: 0, offsetY: 4 })
               } else {
                 Column() {
                   ForEach(this.siteSummaries, (site: SiteSummaryItem, idx: number) => {
@@ -663,15 +687,16 @@ export struct SiteSettingsOverlay {
                             .fontSize(11.5).fontColor(this.palette.textSecondary)
                             .maxLines(2).textOverflow({ overflow: TextOverflow.Ellipsis })
                         }.alignItems(HorizontalAlign.Start).layoutWeight(1)
-                        Image($r('app.media.ic_chevron_right')).width(15).height(15).fillColor(this.palette.textSecondary)
+                        SymbolGlyph($r('sys.symbol.chevron_right')).fontSize(15).fontColor([this.palette.textSecondary])
                       }
                       .width('100%').padding({ left: 14, right: 14, top: 12, bottom: 12 }).alignItems(VerticalAlign.Center)
                       .onClick(() => { this.selectedOrigin = site.origin; })
                     }.width('100%')
                   }, (site: SiteSummaryItem) => `${site.origin}_${this.providedRev}`)
                 }
-                .width('100%').backgroundColor(this.palette.cardBg).borderRadius(RADIUS_CARD)
-                .border({ width: 0.6, color: this.palette.divider }).clip(true)
+                .width('100%').backgroundColor(this.palette.cardBg).borderRadius(RADIUS_CARD).clip(true)
+                .border({ width: 0.5, color: this.palette.cardBorder })
+                .shadow({ radius: 14, color: this.palette.isDark ? '#30000000' : '#0E141016', offsetX: 0, offsetY: 4 })
               }
             }
 
@@ -693,7 +718,8 @@ export struct SiteSettingsOverlay {
                   }.width('100%')
                 }
                 .width('100%').padding(16).backgroundColor(this.palette.cardBg).borderRadius(RADIUS_CARD)
-                .border({ width: 0.6, color: this.palette.danger })
+                .border({ width: 0.8, color: this.palette.danger })
+                .shadow({ radius: 14, color: this.palette.isDark ? '#30000000' : '#0E141016', offsetX: 0, offsetY: 4 })
                 .transition(inlineRevealTransition(this.reducedMotion))
               } else {
                 Button(`重置所有网站权限 (${this.totalOverrideCount})`, { type: ButtonType.Capsule, stateEffect: true })
@@ -712,7 +738,7 @@ export struct SiteSettingsOverlay {
           top: 64
         })
       }
-      .width('100%').height('100%').align(Alignment.Top).scrollBar(BarState.Off)
+      .width('100%').height('100%').align(Alignment.Top).scrollBar(BarState.Off).edgeEffect(EdgeEffect.Spring)
       .expandSafeArea([SafeAreaType.SYSTEM], this.windowSafeInsets.isPortraitThreeButton ? [SafeAreaEdge.TOP] : [SafeAreaEdge.TOP, SafeAreaEdge.BOTTOM])
       .onDidScroll(() => this.syncScrollState())
 

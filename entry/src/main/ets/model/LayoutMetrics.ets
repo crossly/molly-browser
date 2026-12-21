@@ -199,7 +199,7 @@ export function resolveChromeViewportMetrics(
   const isSideDock = effectiveToolbarPosition === ToolbarPosition.SIDE_FLOATING;
   const effectiveToolbarVisible = !isFullScreenVideo && !showFindBar && (isToolbarVisible || activeIsNewTab || !autoHideToolbar);
   const fixedToolbarHeight = Math.max(46, layout.toolbarHeight - 4);
-  const floatingCapHeight = layout.toolbarHeight + 2;
+  const floatingCapHeight = layout.toolbarHeight + 6;
   const floatingBottomPad = insets.navMode === 'gesture' ? 4 : 8;
   const toolbarExpandBottom = effectiveToolbarPosition === ToolbarPosition.BOTTOM_FIXED && !insets.isPortraitThreeButton;
 

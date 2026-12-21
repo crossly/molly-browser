@@ -1,10 +1,11 @@
 import { DEFAULT_SHORTCUTS, getSearchEngineOption, isBottomToolbar, QuickShortcut, SearchEngineId, ToolbarPosition } from '../model/BrowserTypes';
 import { buildGridColumnsTemplate, createDefaultLayoutMetrics, LayoutMetrics } from '../model/LayoutMetrics';
-import { BrowserPalette, fastMotion, fireHaptic, HAPTIC_LONG_PRESS, MOTION_MICRO } from '../theme/BrowserTheme';
+import { BrowserPalette, fastMotion, fireHaptic, HAPTIC_LONG_PRESS, MOTION_MICRO, springSnappy } from '../theme/BrowserTheme';
 import { SiteFavicon } from './OverlayPrimitives';
 
 @Component
 struct ShortcutGridTile {
+  @StorageProp('reducedMotion') reducedMotion: boolean = false;
   @Consume('ntpPalette') palette: BrowserPalette;
   @Consume('ntpEditing') isEditing: boolean;
   @Consume('ntpIconSize') iconSize: number;
@@ -12,29 +13,42 @@ struct ShortcutGridTile {
   onOpen: () => void = () => {};
   onEnterEdit: () => void = () => {};
   onRemove: () => void = () => {};
+  @State private pressed: boolean = false;
 
   build() {
     Stack({ alignContent: Alignment.TopEnd }) {
       Column({ space: 7 }) {
-        SiteFavicon({
-          palette: this.palette, url: this.shortcut.url, title: this.shortcut.title,
-          monogram: this.shortcut.monogram, accentColor: this.shortcut.accentColor,
-          boxSize: this.iconSize, iconSize: Math.round(this.iconSize * 0.56),
-          radius: Math.round(this.iconSize / 2)
-        })
+        Stack({ alignContent: Alignment.Center }) {
+          SiteFavicon({
+            palette: this.palette, url: this.shortcut.url, title: this.shortcut.title,
+            monogram: this.shortcut.monogram, accentColor: this.shortcut.accentColor,
+            boxSize: this.iconSize, iconSize: Math.round(this.iconSize * 0.56),
+            radius: Math.round(this.iconSize / 2)
+          })
+        }
+        .borderRadius(Math.round(this.iconSize / 2))
+        .shadow({ radius: 12, color: this.palette.shadowColor, offsetX: 0, offsetY: 3 })
         Text(this.shortcut.title).fontSize(12).fontColor(this.palette.textPrimary)
           .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
       }
       .width('100%').padding({ top: 6, bottom: 6 }).alignItems(HorizontalAlign.Center)
+      .scale({ x: this.pressed && !this.reducedMotion ? 0.92 : 1, y: this.pressed && !this.reducedMotion ? 0.92 : 1 })
+      .animation(springSnappy(this.reducedMotion))
+      .onTouch((e: TouchEvent) => {
+        if (!e) { return; }
+        if (e.type === TouchType.Down) { this.pressed = true; }
+        else if (e.type === TouchType.Up || e.type === TouchType.Cancel) { this.pressed = false; }
+      })
       .onClick(() => { if (!this.isEditing) { this.onOpen(); } })
       .gesture(LongPressGesture({ repeat: false }).onAction(() => {
+        this.pressed = false;
         fireHaptic(HAPTIC_LONG_PRESS);
         this.onEnterEdit();
       }))
 
       if (this.isEditing) {
         Button({ type: ButtonType.Circle, stateEffect: true }) {
-          Image($r('app.media.ic_close')).width(12).height(12).fillColor(this.palette.onDanger)
+          SymbolGlyph($r('sys.symbol.xmark')).fontSize(11).fontWeight(FontWeight.Bold).fontColor([this.palette.onDanger])
         }
         .width(24).height(24).backgroundColor(this.palette.danger).margin({ top: 0, right: 4 })
         .responseRegion({ x: -4, y: -4, width: 32, height: 32 })
@@ -127,6 +141,7 @@ export struct NewTabPage {
           .padding({ left: Math.max(this.layout.horizontalPadding, this.safeLeft), right: Math.max(this.layout.horizontalPadding, this.safeRight) })
       }
       .width('100%').height('100%').align(Alignment.Top).scrollBar(BarState.Off)
+      .edgeEffect(EdgeEffect.Spring)
       .backgroundColor(this.palette.pageBg)
     }.width('100%').height('100%')
   }
@@ -139,7 +154,7 @@ export struct NewTabPage {
         Row({ space: 12 }) {
           Image($r('app.media.ic_molly_logo'))
             .width(this.layout.ntpLogoSize).height(this.layout.ntpLogoSize).borderRadius(Math.round(this.layout.ntpLogoSize * 0.3)).objectFit(ImageFit.Cover)
-            .shadow({ radius: 14, color: this.palette.shadowColor, offsetX: 0, offsetY: 4 })
+            .shadow({ radius: 18, color: this.palette.isDark ? '#383CD093' : '#2C0F7650', offsetX: 0, offsetY: 6 })
           Column({ space: 2 }) {
             Text('Molly')
               .fontSize(this.layout.isCompactHeight ? 26 : 34).fontWeight(FontWeight.Bold)
@@ -151,10 +166,13 @@ export struct NewTabPage {
       }.alignItems(HorizontalAlign.Center)
 
       Row({ space: 10 }) {
-        Image($r('app.media.ic_search')).width(20).height(20).fillColor(this.palette.textSecondary).margin({ left: 16 })
+        SymbolGlyph($r('sys.symbol.magnifyingglass')).fontSize(19).fontColor([this.palette.textSecondary]).margin({ left: 18 })
         Text('搜索或输入网址').fontSize(this.layout.isCompactHeight ? 14 : 16).fontColor(this.palette.textSecondary).layoutWeight(1)
       }
-      .width('100%').height(this.layout.isCompactHeight ? 42 : 50).borderRadius(this.layout.isCompactHeight ? 21 : 25).backgroundColor(this.palette.omniboxBg)
+      .width('100%').height(this.layout.isCompactHeight ? 44 : 52).borderRadius(this.layout.isCompactHeight ? 22 : 26)
+      .backgroundColor(this.palette.cardBg)
+      .border({ width: 0.8, color: this.palette.cardBorder })
+      .shadow({ radius: 18, color: this.palette.shadowColor, offsetX: 0, offsetY: 5 })
       .alignItems(VerticalAlign.Center).onClick(() => this.onSearchBarTap())
 
       if (this.isEditingShortcuts) {
@@ -186,7 +204,7 @@ export struct NewTabPage {
         GridItem() {
           Column({ space: 7 }) {
             Stack({ alignContent: Alignment.Center }) {
-              Image($r('app.media.ic_add')).width(20).height(20).fillColor(this.palette.textSecondary)
+              SymbolGlyph($r('sys.symbol.plus')).fontSize(20).fontColor([this.palette.textSecondary])
             }.width(this.layout.ntpIconSize).height(this.layout.ntpIconSize).borderRadius(this.layout.ntpIconSize / 2).backgroundColor(this.palette.chipBg)
               .border({ width: 1, style: BorderStyle.Dashed, color: this.palette.cardBorder })
             Text('添加').fontSize(12).fontColor(this.palette.textSecondary)
@@ -198,22 +216,23 @@ export struct NewTabPage {
 
       Column({ space: 10 }) {
         Row({ space: 8 }) {
-          Image(this.toolbarPosition === ToolbarPosition.SIDE_FLOATING
-            ? $r('app.media.ic_desktop')
-            : (isBottomToolbar(this.toolbarPosition) ? $r('app.media.ic_dock_bottom') : $r('app.media.ic_dock_top')))
-            .width(16).height(16).fillColor(this.palette.accent)
+          SymbolGlyph($r('sys.symbol.rectangle_on_rectangle')).fontSize(15).fontColor([this.palette.accent])
           Text(this.getToolbarHintText())
             .fontSize(12).fontColor(this.palette.textSecondary).maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
-        }.padding({ left: 14, right: 14, top: 8, bottom: 8 }).borderRadius(18).backgroundColor(this.palette.chipBg)
+        }.padding({ left: 14, right: 14, top: 8, bottom: 8 }).borderRadius(18).backgroundColor(this.palette.cardBg)
+          .border({ width: 0.6, color: this.palette.cardBorder })
+          .shadow({ radius: 12, color: this.palette.shadowColor, offsetX: 0, offsetY: 3 })
           .onClick(() => this.onToggleToolbarPosition())
 
         Row({ space: 8 }) {
-          Image($r('app.media.ic_shield')).width(15).height(15).fillColor(this.palette.success)
+          SymbolGlyph($r('sys.symbol.checkmark_shield_fill')).fontSize(15).fontColor([this.palette.success])
           Text(`内核优化运行中 · 已防护 ${this.totalBlockedRequests} 次追踪 · 约省 ${this.estimatedMemorySavedMb.toFixed(1)} MB`)
             .fontSize(11).fontColor(this.palette.textSecondary)
             .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis }).flexShrink(1)
-        }.constraintSize({ maxWidth: '100%' }).padding({ left: 12, right: 12, top: 6, bottom: 6 }).borderRadius(14).backgroundColor(this.palette.cardBg)
-          .border({ width: 0.5, color: this.palette.divider }).onClick(() => this.onOpenPerformanceCenter())
+        }.constraintSize({ maxWidth: '100%' }).padding({ left: 12, right: 12, top: 7, bottom: 7 }).borderRadius(16).backgroundColor(this.palette.cardBg)
+          .border({ width: 0.6, color: this.palette.cardBorder })
+          .shadow({ radius: 12, color: this.palette.shadowColor, offsetX: 0, offsetY: 3 })
+          .onClick(() => this.onOpenPerformanceCenter())
       }.alignItems(HorizontalAlign.Center)
     }.width('100%').alignItems(HorizontalAlign.Center)
   }
@@ -228,9 +247,12 @@ export struct NewTabPage {
       Text('在无痕标签页中浏览时，Molly 不会保存您的浏览历史、Cookie 或网站数据。关闭全部无痕标签后将自动清理会话。')
         .fontSize(14).lineHeight(22).fontColor(this.palette.textSecondary).textAlign(TextAlign.Center)
       Row({ space: 10 }) {
-        Image($r('app.media.ic_search')).width(18).height(18).fillColor(this.palette.textSecondary).margin({ left: 16 })
+        SymbolGlyph($r('sys.symbol.magnifyingglass')).fontSize(18).fontColor([this.palette.textSecondary]).margin({ left: 16 })
         Text('无痕搜索或输入网址').fontSize(15).fontColor(this.palette.textSecondary).layoutWeight(1)
-      }.width('100%').height(48).borderRadius(24).backgroundColor(this.palette.omniboxBg).onClick(() => this.onSearchBarTap())
+      }.width('100%').height(50).borderRadius(25).backgroundColor(this.palette.cardBg)
+        .border({ width: 0.8, color: this.palette.cardBorder })
+        .shadow({ radius: 16, color: this.palette.shadowColor, offsetX: 0, offsetY: 4 })
+        .onClick(() => this.onSearchBarTap())
     }.width('100%').padding({ top: 12 }).alignItems(HorizontalAlign.Center)
   }
 }

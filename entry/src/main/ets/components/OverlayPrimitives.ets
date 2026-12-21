@@ -4,7 +4,7 @@ import { deviceInfo } from '@kit.BasicServicesKit';
 import { createDefaultWindowSafeInsets, WindowSafeInsets } from '../model/LayoutMetrics';
 import {
   BrowserPalette, fastMotion, MOTION_MICRO,
-  RADIUS_DIALOG, RADIUS_ICON_BOX, RADIUS_INPUT, resolveHostBadgeColor
+  RADIUS_DIALOG, RADIUS_ICON_BOX, RADIUS_INPUT, resolveHostBadgeColor, springSnappy
 } from '../theme/BrowserTheme';
 import { applyNativeDialogMaterial, applyNativeSheetMaterial, GlassSurface, glassSurface } from '../theme/GlassMaterial';
 import { UrlHelper } from '../engine/UrlHelper';
@@ -117,15 +117,46 @@ export struct SiteFavicon {
 
 @Component
 export struct CircleIconBtn {
-  @Prop icon: Resource; @Prop iconColor: string = '#3C4043'; @Prop btnBg: string = 'transparent';
-  @Prop btnSize: number = 36; @Prop iconSize: number = 18; @Prop isEnabled: boolean = true;
+  @StorageProp('reducedMotion') reducedMotion: boolean = false;
+  @Prop icon?: Resource = undefined;
+  @Prop symbol?: Resource = undefined;
+  @Prop iconColor: string = '#242428'; @Prop btnBg: string = 'transparent';
+  @Prop btnSize: number = 36; @Prop iconSize: number = 18;
+  @Prop @Watch('onEnabledChanged') isEnabled: boolean = true;
+  @State private pressed: boolean = false;
   onTap: () => void = () => {};
+
+  private onEnabledChanged(): void {
+    if (!this.isEnabled && this.pressed) {
+      this.pressed = false;
+    }
+  }
 
   build() {
     Button({ type: ButtonType.Circle, stateEffect: true }) {
-      Image(this.icon).width(this.iconSize).height(this.iconSize).fillColor(this.iconColor)
+      if (this.symbol !== undefined) {
+        SymbolGlyph(this.symbol).fontSize(this.iconSize).fontColor([this.iconColor])
+      } else if (this.icon !== undefined) {
+        Image(this.icon).width(this.iconSize).height(this.iconSize).fillColor(this.iconColor)
+      }
     }.width(this.btnSize).height(this.btnSize).backgroundColor(this.btnBg === 'transparent' ? Color.Transparent : this.btnBg)
-      .enabled(this.isEnabled).onClick(() => this.onTap())
+      .enabled(this.isEnabled)
+      .scale({
+        x: this.pressed && this.isEnabled && !this.reducedMotion ? 0.91 : 1,
+        y: this.pressed && this.isEnabled && !this.reducedMotion ? 0.91 : 1
+      })
+      .animation(springSnappy(this.reducedMotion))
+      .onTouch((e: TouchEvent) => {
+        if (!e) { return; }
+        if (e.type === TouchType.Up || e.type === TouchType.Cancel) {
+          this.pressed = false;
+          return;
+        }
+        if (e.type === TouchType.Down && this.isEnabled) {
+          this.pressed = true;
+        }
+      })
+      .onClick(() => this.onTap())
   }
 }
 
@@ -207,8 +238,8 @@ export struct OverlayHeader {
   build() {
     Column() {
       Row({ space: 8 }) {
-        CircleIconBtn({ icon: $r('app.media.ic_back'), iconColor: this.palette.iconPrimary, btnSize: 40, iconSize: 20, onTap: () => this.onClose() })
-        Text(this.title).fontSize(19).fontWeight(FontWeight.Bold).fontColor(this.palette.textPrimary)
+        CircleIconBtn({ symbol: $r('sys.symbol.chevron_left'), iconColor: this.palette.iconPrimary, btnSize: 40, iconSize: 20, onTap: () => this.onClose() })
+        Text(this.title).fontSize(20).fontWeight(FontWeight.Bold).fontColor(this.palette.textPrimary)
           .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis }).layoutWeight(this.badgeText.length > 0 ? 0 : 1)
           .flexShrink(1)
         if (this.badgeText.length > 0) {
@@ -241,11 +272,11 @@ export struct SearchFilterBar {
   build() {
     Column() {
       Row({ space: 8 }) {
-        Image($r('app.media.ic_search')).width(16).height(16).fillColor(this.palette.textSecondary)
+        SymbolGlyph($r('sys.symbol.magnifyingglass')).fontSize(16).fontColor([this.palette.textSecondary])
         TextInput({ text: this.value, placeholder: this.placeholder }).layoutWeight(1).height(38).fontSize(14).fontColor(this.palette.textPrimary)
-          .placeholderColor(this.palette.textSecondary).backgroundColor(Color.Transparent).padding(0).onChange((v: string) => this.onChange(v))
+          .placeholderColor(this.palette.textSecondary).caretColor(this.palette.accent).backgroundColor(Color.Transparent).padding(0).onChange((v: string) => this.onChange(v))
         if (this.value.length > 0) {
-          CircleIconBtn({ icon: $r('app.media.ic_close'), iconColor: this.palette.textSecondary, btnSize: 34, iconSize: 15, onTap: () => this.onChange('') })
+          CircleIconBtn({ symbol: $r('sys.symbol.xmark'), iconColor: this.palette.textSecondary, btnSize: 34, iconSize: 15, onTap: () => this.onChange('') })
         }
       }.width('100%').height(42).padding({ left: 14, right: 6 })
         .borderRadius(21).backgroundColor(this.palette.omniboxBg).alignItems(VerticalAlign.Center)

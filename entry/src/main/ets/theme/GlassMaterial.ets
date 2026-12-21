@@ -101,24 +101,24 @@ function resolveOpticalSpec(
   const isIncognito = palette.isIncognito;
 
   let radius = 36;
-  let saturation = isDark ? 1.72 : 1.85;
-  let brightness = isDark ? 0.96 : 1.06;
-  let color = isIncognito ? '#C4241F30' : (isDark ? '#B823252A' : '#B8FFFFFF');
-  let shadowRadius = 26;
-  let shadowOffsetY = 8;
+  let saturation = isDark ? 1.65 : 1.85;
+  let brightness = isDark ? 0.90 : 1.06;
+  let color = isIncognito ? '#DE1E1A2A' : (isDark ? '#D816161C' : '#CCFFFFFF');
+  let shadowRadius = 28;
+  let shadowOffsetY = 10;
 
   if (tier === GlassSurface.FLOATING_PILL) {
-    radius = 30;
-    saturation = isDark ? 1.78 : 1.9;
-    brightness = isDark ? 0.98 : 1.08;
-    color = isIncognito ? '#BE241F30' : (isDark ? '#B025272C' : '#B0FFFFFF');
-    shadowRadius = 18;
-    shadowOffsetY = 5;
+    radius = 28;
+    saturation = isDark ? 1.55 : 1.75;
+    brightness = isDark ? 0.92 : 1.08;
+    color = isIncognito ? '#DE1E1A2A' : (isDark ? '#D81C1C24' : '#D0FFFFFF');
+    shadowRadius = 24;
+    shadowOffsetY = 8;
   } else if (tier === GlassSurface.HEADER_BAR) {
     radius = 40;
     saturation = isDark ? 1.58 : 1.72;
-    brightness = isDark ? 0.98 : 1.04;
-    color = isIncognito ? '#D41F2023' : (isDark ? '#CC202124' : '#CCFFFFFF');
+    brightness = isDark ? 0.96 : 1.04;
+    color = isIncognito ? '#D40E0C12' : (isDark ? '#CC0B0B0D' : '#D4F7F5F4');
     shadowRadius = 0;
     shadowOffsetY = 0;
   }
@@ -175,7 +175,7 @@ export class GlassSurfaceModifier implements AttributeModifier<CommonAttribute> 
       })
     if (this.spec.shadowRadius > 0) {
       instance
-        .border({ width: 0.8, color: this.spec.borderColor })
+        .border({ width: 1, color: this.spec.borderColor })
         .shadow({
           radius: this.spec.shadowRadius,
           color: this.shadowColor,
@@ -315,4 +315,55 @@ export function applyNativeDialogMaterial(
     }
   }
   return dialogOptions;
+}
+
+/**
+ * Returns whether HarmonyOS 7.0 (API 26+) native `uiMaterial.ImmersiveMaterial` is available on this device.
+ */
+export function isNativeLiquidGlassSupported(): boolean {
+  return GlassCapability.isNativeSupported();
+}
+
+/**
+ * Returns a cached HarmonyOS 7.0 (API 26+) `uiMaterial.ImmersiveMaterial` for direct `.systemMaterial(...)`
+ * application on floating toolbar capsules (bottom floating bar, side vertical dock, side expanded capsule).
+ *
+ * NOTE: `.systemMaterial(...)` must be called directly on the ArkUI component in `build()` — NOT inside
+ * `AttributeModifier<CommonAttribute>` (where ArkUI does not forward native immersive material filters).
+ */
+export function getNativeFloatingBarMaterial(
+  palette: BrowserPalette,
+  reducedMotion?: boolean,
+  interactive: boolean = true,
+  tintOverride: string = ''
+): SystemUiMaterial | undefined {
+  if (GlassCapability.isNativeSupported() && deviceInfo.sdkApiVersion >= 26) {
+    if (deviceInfo.apiAvailable('26.0.0')) {
+      const reduced = isReducedMotion(reducedMotion);
+      const enableInteractive = interactive && !reduced;
+      const key = `fbar_${palette.isDark ? 1 : 0}_${palette.isIncognito ? 1 : 0}_${reduced ? 1 : 0}_${enableInteractive ? 1 : 0}_${tintOverride}`;
+      let mat = NATIVE_MATERIAL_CACHE.get(key) as uiMaterial.ImmersiveMaterial | undefined;
+      if (mat === undefined) {
+        const opts: uiMaterial.ImmersiveOptions = {
+          style: uiMaterial.ImmersiveStyle.THIN,
+          applyShadow: true,
+          interactive: enableInteractive,
+          lightEffect: reduced ? null : {}
+        };
+        if (tintOverride.length > 0) {
+          opts.materialColor = tintOverride;
+        } else if (palette.isIncognito) {
+          opts.materialColor = '#DE1E1A2A';
+        } else if (palette.isDark) {
+          opts.materialColor = '#CC16161C';
+        } else {
+          opts.materialColor = '#B8FFFFFF';
+        }
+        mat = new uiMaterial.ImmersiveMaterial(opts);
+        NATIVE_MATERIAL_CACHE.set(key, mat);
+      }
+      return mat;
+    }
+  }
+  return undefined;
 }

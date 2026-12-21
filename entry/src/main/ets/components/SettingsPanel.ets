@@ -26,14 +26,17 @@ struct SettingsCard {
   build() {
     Column({ space: this.cardSpace }) { this.content() }
       .width('100%').padding(this.cardPadding).borderRadius(RADIUS_CARD)
-      .backgroundColor(this.palette.cardBg).border({ width: 0.6, color: this.palette.divider }).clip(true)
+      .backgroundColor(this.palette.cardBg).clip(true)
+      .border({ width: 0.5, color: this.palette.cardBorder })
+      .shadow({ radius: 14, color: this.palette.isDark ? '#30000000' : '#0E141016', offsetX: 0, offsetY: 4 })
   }
 }
 
 @Component
 struct SettingsActionRow {
   @Prop palette: BrowserPalette;
-  @Prop icon: Resource;
+  @Prop icon?: Resource = undefined;
+  @Prop symbol?: Resource = undefined;
   @Prop title: string = '';
   @Prop sub: string = '';
   @Prop tone: 'normal' | 'accent' | 'danger' = 'normal';
@@ -42,8 +45,13 @@ struct SettingsActionRow {
   build() {
     Row({ space: 12 }) {
       Stack({ alignContent: Alignment.Center }) {
-        Image(this.icon).width(18).height(18)
-          .fillColor(this.tone === 'danger' ? this.palette.danger : (this.tone === 'accent' ? this.palette.accent : this.palette.iconPrimary))
+        if (this.symbol !== undefined) {
+          SymbolGlyph(this.symbol).fontSize(18)
+            .fontColor([this.tone === 'danger' ? this.palette.danger : (this.tone === 'accent' ? this.palette.accent : this.palette.iconPrimary)])
+        } else if (this.icon !== undefined) {
+          Image(this.icon).width(18).height(18)
+            .fillColor(this.tone === 'danger' ? this.palette.danger : (this.tone === 'accent' ? this.palette.accent : this.palette.iconPrimary))
+        }
       }.width(34).height(34).borderRadius(RADIUS_ICON_BOX)
         .backgroundColor(this.tone === 'danger' ? this.palette.dangerSoftBg : (this.tone === 'accent' ? this.palette.accentSoftBg : this.palette.chipBg))
       Column({ space: 2 }) {
@@ -51,7 +59,7 @@ struct SettingsActionRow {
           .fontColor(this.tone === 'danger' ? this.palette.danger : (this.tone === 'accent' ? this.palette.accent : this.palette.textPrimary))
         Text(this.sub).fontSize(12).lineHeight(17).fontColor(this.palette.textSecondary)
       }.alignItems(HorizontalAlign.Start).layoutWeight(1)
-      if (this.showChevron) { Image($r('app.media.ic_forward')).width(18).height(18).fillColor(this.palette.textSecondary) }
+      if (this.showChevron) { SymbolGlyph($r('sys.symbol.chevron_right')).fontSize(15).fontColor([this.palette.textSecondary]) }
     }.width('100%').padding({ left: 14, right: 14, top: 13, bottom: 13 }).alignItems(VerticalAlign.Center).onClick(() => this.onTap())
   }
 }
@@ -85,14 +93,20 @@ struct SettingsSegPill {
 
 @Component
 struct SettingsSegmentRow {
-  @Prop palette: BrowserPalette; @Prop icon: Resource; @Prop highlight: boolean = false; @Prop title: string = '';
+  @Prop palette: BrowserPalette; @Prop icon?: Resource = undefined; @Prop symbol?: Resource = undefined; @Prop highlight: boolean = false; @Prop title: string = '';
   @Prop sub: string = ''; @Prop badge: string = '';
   field: 'fab' | 'theme' | 'zoom' = 'theme';
   options: SegmentItem[] = []; onSelect: (key: string) => void = () => {};
   build() {
     Column({ space: 9 }) {
       Row({ space: 12 }) {
-        Stack({ alignContent: Alignment.Center }) { Image(this.icon).width(18).height(18).fillColor(this.highlight ? this.palette.accent : this.palette.iconPrimary) }
+        Stack({ alignContent: Alignment.Center }) {
+          if (this.symbol !== undefined) {
+            SymbolGlyph(this.symbol).fontSize(18).fontColor([this.highlight ? this.palette.accent : this.palette.iconPrimary])
+          } else if (this.icon !== undefined) {
+            Image(this.icon).width(18).height(18).fillColor(this.highlight ? this.palette.accent : this.palette.iconPrimary)
+          }
+        }
           .width(34).height(34).borderRadius(RADIUS_ICON_BOX).backgroundColor(this.highlight ? this.palette.accentSoftBg : this.palette.chipBg).animation(fastMotion(MOTION_MICRO))
         Column({ space: 2 }) {
           Text(this.title).fontSize(15).fontWeight(FontWeight.Medium).fontColor(this.palette.textPrimary)
@@ -237,6 +251,7 @@ export struct SettingsPanel {
       Column() {
         Row({ space: 14 }) {
           Image($r('app.media.ic_molly_logo')).width(52).height(52).borderRadius(RADIUS_SUBCARD).objectFit(ImageFit.Cover)
+            .shadow({ radius: 14, color: this.palette.isDark ? '#383CD093' : '#280F7650', offsetX: 0, offsetY: 4 })
           Column({ space: 3 }) {
             Row({ space: 8 }) {
               Text(`${AppVersion.APP_NAME_ZH} · ${AppVersion.APP_NAME_EN}`).fontSize(17).fontWeight(FontWeight.Bold).fontColor(this.palette.textPrimary)
@@ -247,7 +262,9 @@ export struct SettingsPanel {
             Text(`${this.layout.widthVp < 400 ? `v${AppVersion.VERSION_NAME}` : AppVersion.DISPLAY_VERSION} · ${Math.round(this.layout.widthVp)}×${Math.round(this.layout.heightVp)}vp · ${GripAwarenessService.getSourceLabel(this.gripSource)}（${this.detectedHand === 'left' ? '左手' : '右手'}）`)
               .fontSize(12).lineHeight(16).fontColor(this.palette.textSecondary).maxLines(2).textOverflow({ overflow: TextOverflow.Ellipsis })
           }.alignItems(HorizontalAlign.Start).layoutWeight(1)
-        }.width('100%').padding(15).margin({ top: 14 }).borderRadius(RADIUS_CARD).backgroundColor(this.palette.cardBg).border({ width: 0.6, color: this.palette.divider })
+        }.width('100%').padding(15).margin({ top: 14 }).borderRadius(RADIUS_CARD)
+          .backgroundColor(this.palette.cardBg).border({ width: 0.5, color: this.palette.cardBorder })
+          .shadow({ radius: 14, color: this.palette.isDark ? '#30000000' : '#0E141016', offsetX: 0, offsetY: 4 })
 
         SectionHeaderRow({ palette: this.palette, title: '工具栏与单手体验', sub: '专为 16:9.5 阔屏与折叠屏单手操控优化' })
         SettingsCard({ palette: this.palette }) {
@@ -272,7 +289,7 @@ export struct SettingsPanel {
           this.CardDivider()
           SwitchSettingRow({ palette: this.palette, icon: $r('app.media.ic_bolt'), title: '阔屏 / 折叠屏全局握持自适应', sub: '根据握持手与折叠状态智能镜像工具栏、菜单与悬浮栏方向', isOn: this.settings.smartAdaptiveLayout, onToggle: (v: boolean) => this.patch((d: BrowserSettings) => { d.smartAdaptiveLayout = v; }) })
           this.CardDivider()
-          SettingsSegmentRow({ palette: this.palette, icon: $r('app.media.ic_add'), highlight: this.settings.fabPositionMode === FabPositionMode.AUTO_GRIP, title: '标签页新建按钮位置', sub: '自适应停靠左手左下角或右手右下角', field: 'fab', options: FAB_OPTIONS, onSelect: (k: string) => this.patch((d: BrowserSettings) => { d.fabPositionMode = k as FabPositionMode; }) })
+          SettingsSegmentRow({ palette: this.palette, symbol: $r('sys.symbol.plus'), highlight: this.settings.fabPositionMode === FabPositionMode.AUTO_GRIP, title: '标签页新建按钮位置', sub: '自适应停靠左手左下角或右手右下角', field: 'fab', options: FAB_OPTIONS, onSelect: (k: string) => this.patch((d: BrowserSettings) => { d.fabPositionMode = k as FabPositionMode; }) })
         }
 
         SectionHeaderRow({ palette: this.palette, title: '浏览器身份（User-Agent）', sub: '内置多端常用 UA，切换即刻生效' })
@@ -294,7 +311,7 @@ export struct SettingsPanel {
           Column({ space: 5 }) {
             Row() {
               Text(`当前生效：${UserAgentManager.getPresetById(this.settings.userAgentPreset).name}`).fontSize(12).fontWeight(FontWeight.Medium).fontColor(this.palette.textPrimary).layoutWeight(1)
-              Row({ space: 4 }) { Image($r('app.media.ic_copy')).width(13).height(13).fillColor(this.palette.accent); Text('复制').fontSize(12).fontColor(this.palette.accent) }
+              Row({ space: 4 }) { SymbolGlyph($r('sys.symbol.rectangle_on_rectangle')).fontSize(13).fontColor([this.palette.accent]); Text('复制').fontSize(12).fontColor(this.palette.accent) }
                 .padding({ left: 8, right: 8, top: 4, bottom: 4 }).borderRadius(RADIUS_ICON_BOX).backgroundColor(this.palette.accentSoftBg).onClick(() => this.onCopyUserAgent(this.uaText()))
             }.width('100%')
             Text(this.uaText()).fontSize(11).lineHeight(16).fontColor(this.palette.textSecondary).maxLines(3).textOverflow({ overflow: TextOverflow.Ellipsis })
@@ -305,7 +322,7 @@ export struct SettingsPanel {
         SettingsCard({ palette: this.palette }) {
           Column({ space: 9 }) {
             Row({ space: 12 }) {
-              Stack({ alignContent: Alignment.Center }) { Image($r('app.media.ic_search')).width(18).height(18).fillColor(this.palette.accent) }.width(34).height(34).borderRadius(RADIUS_ICON_BOX).backgroundColor(this.palette.accentSoftBg)
+              Stack({ alignContent: Alignment.Center }) { SymbolGlyph($r('sys.symbol.magnifyingglass')).fontSize(18).fontColor([this.palette.accent]) }.width(34).height(34).borderRadius(RADIUS_ICON_BOX).backgroundColor(this.palette.accentSoftBg)
               Text('默认搜索引擎').fontSize(15).fontWeight(FontWeight.Medium).fontColor(this.palette.textPrimary).layoutWeight(1)
               Text(getSearchEngineOption(this.settings.searchEngine).name).fontSize(11).fontWeight(FontWeight.Medium).fontColor(this.palette.accent).padding({ left: 8, right: 8, top: 3, bottom: 3 }).borderRadius(RADIUS_ICON_BOX).backgroundColor(this.palette.accentSoftBg)
             }.width('100%').alignItems(VerticalAlign.Center)
@@ -313,9 +330,9 @@ export struct SettingsPanel {
             this.SearchEngineTrack('境外常用', GLOBAL_SEARCH_ENGINES, 6, 2)
           }.width('100%').padding({ left: 14, right: 14, top: 12, bottom: 13 })
           this.CardDivider()
-          SettingsSegmentRow({ palette: this.palette, icon: $r('app.media.ic_settings'), highlight: false, title: '主题外观', field: 'theme', options: THEME_OPTIONS, onSelect: (k: string) => this.patch((d: BrowserSettings) => { d.themeMode = k as ThemeMode; }) })
+          SettingsSegmentRow({ palette: this.palette, symbol: $r('sys.symbol.gearshape'), highlight: false, title: '主题外观', field: 'theme', options: THEME_OPTIONS, onSelect: (k: string) => this.patch((d: BrowserSettings) => { d.themeMode = k as ThemeMode; }) })
           this.CardDivider()
-          SettingsSegmentRow({ palette: this.palette, icon: $r('app.media.ic_reader'), highlight: this.settings.textZoom !== 100, title: '网页文字缩放', badge: `${this.settings.textZoom}%`, field: 'zoom', options: TEXT_ZOOM_OPTIONS, onSelect: (k: string) => this.patch((d: BrowserSettings) => { d.textZoom = Number(k); }) })
+          SettingsSegmentRow({ palette: this.palette, symbol: $r('sys.symbol.book'), highlight: this.settings.textZoom !== 100, title: '网页文字缩放', badge: `${this.settings.textZoom}%`, field: 'zoom', options: TEXT_ZOOM_OPTIONS, onSelect: (k: string) => this.patch((d: BrowserSettings) => { d.textZoom = Number(k); }) })
           this.CardDivider()
           SwitchSettingRow({ palette: this.palette, icon: $r('app.media.ic_settings'), title: '网页智能深色适配', sub: '深色模式下自动优化未适配暗黑主题的网页，夜间浏览不刺眼', isOn: this.settings.forceWebDark, onToggle: (v: boolean) => this.patch((d: BrowserSettings) => { d.forceWebDark = v; }) })
         }
@@ -327,12 +344,12 @@ export struct SettingsPanel {
           SwitchSettingRow({ palette: this.palette, icon: $r('app.media.ic_shield'), title: '网页净化与广告拦截', sub: 'EasyList 原生内核过滤、网页元素隐藏与广告弹窗拦截', isOn: this.settings.adBlockEnabled, onToggle: (v: boolean) => this.patch((d: BrowserSettings) => { d.adBlockEnabled = v; }) })
           if (this.settings.adBlockEnabled) {
             this.CardDivider()
-            SettingsActionRow({ palette: this.palette, icon: $r('app.media.ic_shield'), title: '广告拦截规则与高级防护', sub: `已生效 ${this.adBlockRuleCount} 条规则 · 自定义规则、订阅与白名单`, tone: 'accent', showChevron: true, onTap: () => this.onOpenAdBlockRules() })
+            SettingsActionRow({ palette: this.palette, symbol: $r('sys.symbol.checkmark_shield_fill'), title: '广告拦截规则与高级防护', sub: `已生效 ${this.adBlockRuleCount} 条规则 · 自定义规则、订阅与白名单`, tone: 'accent', showChevron: true, onTap: () => this.onOpenAdBlockRules() })
           }
           this.CardDivider()
           SettingsActionRow({
             palette: this.palette,
-            icon: $r('app.media.ic_settings'),
+            symbol: $r('sys.symbol.gearshape'),
             title: '网站设置与权限',
             sub: this.sitePermissionOverrideCount > 0
               ? `已配置 ${this.sitePermissionOverrideCount} 项站点权限 · 位置、摄像头、弹窗与重定向`
@@ -365,13 +382,13 @@ export struct SettingsPanel {
 
         SectionHeaderRow({ palette: this.palette, title: '隐私与关于', sub: '' })
         SettingsCard({ palette: this.palette }) {
-          SettingsActionRow({ palette: this.palette, icon: $r('app.media.ic_shield'), title: '隐私政策与权限说明', sub: `纯本地运行 · 零账号与三方统计 SDK · ${AppVersion.DISPLAY_VERSION}`, tone: 'normal', showChevron: true, onTap: () => this.onOpenPrivacyPolicy() })
+          SettingsActionRow({ palette: this.palette, symbol: $r('sys.symbol.checkmark_shield_fill'), title: '隐私政策与权限说明', sub: `纯本地运行 · 零账号与三方统计 SDK · ${AppVersion.DISPLAY_VERSION}`, tone: 'normal', showChevron: true, onTap: () => this.onOpenPrivacyPolicy() })
           this.CardDivider()
-          SettingsActionRow({ palette: this.palette, icon: $r('app.media.ic_delete'), title: '清除浏览缓存与 Cookie', sub: '释放本地磁盘缓存并退出已登录站点', tone: 'danger', showChevron: false, onTap: () => this.onRequestClearCache() })
+          SettingsActionRow({ palette: this.palette, symbol: $r('sys.symbol.trash'), title: '清除浏览缓存与 Cookie', sub: '释放本地磁盘缓存并退出已登录站点', tone: 'danger', showChevron: false, onTap: () => this.onRequestClearCache() })
         }
         Blank().height(20)
       }.width('100%').constraintSize({ maxWidth: this.layout.settingsMaxWidth }).padding({ top: this.topInset, left: Math.max(this.layout.horizontalPadding, this.windowSafeInsets.safeLeft), right: Math.max(this.layout.horizontalPadding, this.windowSafeInsets.safeRight) }).alignItems(HorizontalAlign.Center)
-    }.width('100%').height('100%').align(Alignment.Top).scrollBar(BarState.Off)
+    }.width('100%').height('100%').align(Alignment.Top).scrollBar(BarState.Off).edgeEffect(EdgeEffect.Spring)
       .expandSafeArea([SafeAreaType.SYSTEM], this.windowSafeInsets.isPortraitThreeButton ? [SafeAreaEdge.TOP] : [SafeAreaEdge.TOP, SafeAreaEdge.BOTTOM])
       .onDidScroll(() => this.handleScroll())
   }

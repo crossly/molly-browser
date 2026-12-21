@@ -67,15 +67,15 @@ struct DownloadItemCard {
             .backgroundColor(this.item.state === 'downloading' ? this.palette.chipBg : this.palette.accentSoftBg)
             .borderRadius(17).padding({ left: 12, right: 12 })
             .onClick(() => { if (this.item.state === 'downloading') { this.onPause(this.item.guid); } else { this.onResume(this.item.guid); } })
-          CircleIconBtn({ icon: $r('app.media.ic_close'), iconColor: this.palette.textSecondary, btnSize: 36, iconSize: 16, onTap: () => this.onCancel(this.item) })
+          CircleIconBtn({ symbol: $r('sys.symbol.xmark'), iconColor: this.palette.textSecondary, btnSize: 36, iconSize: 16, onTap: () => this.onCancel(this.item) })
         } else {
           if (this.item.state === 'completed') {
             CircleIconBtn({ icon: $r('app.media.ic_share'), iconColor: this.palette.accent, btnBg: this.palette.accentSoftBg, btnSize: 36, iconSize: 16, onTap: () => this.onShare(this.item) })
-            CircleIconBtn({ icon: $r('app.media.ic_copy'), iconColor: this.palette.textSecondary, btnSize: 36, iconSize: 16, onTap: () => this.onCopyUrl(this.item.url) })
+            CircleIconBtn({ symbol: $r('sys.symbol.rectangle_on_rectangle'), iconColor: this.palette.textSecondary, btnSize: 36, iconSize: 16, onTap: () => this.onCopyUrl(this.item.url) })
           } else {
-            CircleIconBtn({ icon: $r('app.media.ic_refresh'), iconColor: this.palette.accent, btnBg: this.palette.accentSoftBg, btnSize: 36, iconSize: 17, onTap: () => this.onResume(this.item.guid) })
+            CircleIconBtn({ symbol: $r('sys.symbol.arrow_clockwise'), iconColor: this.palette.accent, btnBg: this.palette.accentSoftBg, btnSize: 36, iconSize: 16, onTap: () => this.onResume(this.item.guid) })
           }
-          CircleIconBtn({ icon: $r('app.media.ic_delete'), iconColor: this.palette.textSecondary, btnSize: 36, iconSize: 16, onTap: () => this.onDelete(this.item) })
+          CircleIconBtn({ symbol: $r('sys.symbol.trash'), iconColor: this.palette.textSecondary, btnSize: 36, iconSize: 16, onTap: () => this.onDelete(this.item) })
         }
       }.alignItems(VerticalAlign.Center)
     }.width('100%').padding({ left: 16, right: 10, top: 13, bottom: 13 }).alignItems(VerticalAlign.Center)
@@ -198,7 +198,7 @@ export struct DownloadsOverlay {
                   Column() {
                     Row({ space: 10 }) {
                       Stack({ alignContent: Alignment.Center }) {
-                        Image($r('app.media.ic_download')).width(16).height(16).fillColor(this.usingSystemDownloadDir ? this.palette.success : this.palette.accent)
+                        SymbolGlyph($r('sys.symbol.arrow_down_to_line')).fontSize(16).fontColor([this.usingSystemDownloadDir ? this.palette.success : this.palette.accent])
                       }.width(34).height(34).borderRadius(RADIUS_ICON_BOX).backgroundColor(this.usingSystemDownloadDir ? this.palette.successSoftBg : this.palette.accentSoftBg)
                       Column({ space: 2 }) {
                         Text(this.usingSystemDownloadDir ? '默认保存至系统「下载」目录' : '保存至系统「下载」目录')
@@ -212,7 +212,9 @@ export struct DownloadsOverlay {
                         Text('已就绪').fontSize(11).fontWeight(FontWeight.Medium).fontColor(this.palette.success).padding({ left: 9, right: 9, top: 4, bottom: 4 }).borderRadius(RADIUS_ICON_BOX).backgroundColor(this.palette.successSoftBg)
                       }
                     }.width('100%').padding({ left: 12, right: 12, top: 10, bottom: 10 })
-                      .borderRadius(RADIUS_SUBCARD).backgroundColor(this.palette.cardBg).border({ width: 0.6, color: this.palette.divider })
+                      .borderRadius(RADIUS_SUBCARD).backgroundColor(this.palette.cardBg)
+                      .border({ width: 0.5, color: this.palette.cardBorder })
+                      .shadow({ radius: 12, color: this.palette.isDark ? '#2B000000' : '#0C141016', offsetX: 0, offsetY: 3 })
                       .onClick(() => { if (!this.usingSystemDownloadDir) { this.onAuthorizeSystemDownloadDir(); } })
                   }.width('100%').padding({ left: 16, right: 16, top: 10, bottom: 2 })
 
@@ -257,6 +259,7 @@ export struct DownloadsOverlay {
           }
           .cachedCount(6).width('100%').height('100%').constraintSize({ maxWidth: this.layout.settingsMaxWidth })
           .padding({ left: this.windowSafeInsets.safeLeft, right: this.windowSafeInsets.safeRight }).contentEndOffset(20)
+          .edgeEffect(EdgeEffect.Spring)
           .expandSafeArea([SafeAreaType.SYSTEM], this.windowSafeInsets.isPortraitThreeButton ? [SafeAreaEdge.TOP] : [SafeAreaEdge.TOP, SafeAreaEdge.BOTTOM])
           .onDidScroll(() => this.syncScrollState())
         }.width('100%').height('100%').alignItems(HorizontalAlign.Center)

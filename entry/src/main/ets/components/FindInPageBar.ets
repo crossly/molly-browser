@@ -75,14 +75,14 @@ export struct FindInPageBar {
           }
 
           CircleIconBtn({
-            icon: $r('app.media.ic_chevron_up'), iconColor: this.totalMatches > 0 ? this.palette.iconPrimary : this.palette.iconDisabled,
-            btnSize: 34, iconSize: 20, isEnabled: this.totalMatches > 0, onTap: () => this.onPrev()
+            symbol: $r('sys.symbol.chevron_up'), iconColor: this.totalMatches > 0 ? this.palette.iconPrimary : this.palette.iconDisabled,
+            btnSize: 34, iconSize: 18, isEnabled: this.totalMatches > 0, onTap: () => this.onPrev()
           })
           CircleIconBtn({
-            icon: $r('app.media.ic_chevron_down'), iconColor: this.totalMatches > 0 ? this.palette.iconPrimary : this.palette.iconDisabled,
-            btnSize: 34, iconSize: 20, isEnabled: this.totalMatches > 0, onTap: () => this.onNext()
+            symbol: $r('sys.symbol.chevron_down'), iconColor: this.totalMatches > 0 ? this.palette.iconPrimary : this.palette.iconDisabled,
+            btnSize: 34, iconSize: 18, isEnabled: this.totalMatches > 0, onTap: () => this.onNext()
           })
-          CircleIconBtn({ icon: $r('app.media.ic_close'), iconColor: this.palette.iconPrimary, btnSize: 34, iconSize: 18, onTap: () => this.onClose() })
+          CircleIconBtn({ symbol: $r('sys.symbol.xmark'), iconColor: this.palette.iconPrimary, btnSize: 34, iconSize: 16, onTap: () => this.onClose() })
         }
         .width('100%').height('100%').padding({ left: 12, right: 8 })
         .alignItems(VerticalAlign.Center)

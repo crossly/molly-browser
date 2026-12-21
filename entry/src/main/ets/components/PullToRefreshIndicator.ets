@@ -28,8 +28,8 @@ export struct PullToRefreshIndicator {
       Stack({ alignContent: Alignment.Center }) {
         Stack({ alignContent: Alignment.TopStart }) {
           Stack({ alignContent: Alignment.Center }) {
-            Image($r('app.media.ic_refresh')).width(22).height(22)
-              .fillColor(this.isReached() || this.isRefreshing ? this.palette.accent : this.palette.iconPrimary)
+            SymbolGlyph($r('sys.symbol.arrow_clockwise')).fontSize(20).fontWeight(FontWeight.Medium)
+              .fontColor([this.isReached() || this.isRefreshing ? this.palette.accent : this.palette.iconPrimary])
               .rotate({ angle: this.getIconAngle() })
               .animation(this.isRefreshing ? { duration: 720, curve: Curve.Linear, iterations: -1 } : { duration: 0 })
           }.width('100%').height('100%')
@@ -47,7 +47,7 @@ export struct PullToRefreshIndicator {
       .width(44).height(44).borderRadius(22)
       .attributeModifier(glassSurface(GlassSurface.FLOATING_PILL, this.palette, {
         tintColor: this.isReached()
-          ? (this.palette.isIncognito ? '#42C58AF9' : (this.palette.isDark ? '#428AB4F8' : '#331A73E8'))
+          ? (this.palette.isIncognito ? '#42C58AF9' : (this.palette.isDark ? '#423CD093' : '#330F7650'))
           : undefined,
         shadowRadius: 18
       }))

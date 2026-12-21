@@ -17,6 +17,7 @@ struct TabStatusBadge {
   @Prop label: string = '';
   @Prop tone: 'accentSolid' | 'accentSoft' | 'scrim' | 'successSoft' = 'accentSoft';
   icon?: Resource = undefined;
+  symbol?: Resource = undefined;
 
   private fgColor(): string {
     if (this.tone === 'accentSolid') { return this.palette.onAccent; }
@@ -34,7 +35,9 @@ struct TabStatusBadge {
 
   build() {
     Row({ space: 3 }) {
-      if (this.icon !== undefined) {
+      if (this.symbol !== undefined) {
+        SymbolGlyph(this.symbol).fontSize(10).fontColor([this.fgColor()])
+      } else if (this.icon !== undefined) {
         Image(this.icon).width(10).height(10).fillColor(this.fgColor())
       }
       Text(this.label).fontSize(9.5).fontWeight(FontWeight.Medium).fontColor(this.fgColor())
@@ -79,11 +82,11 @@ struct SwipeableTabCard {
         Text(this.curTitle().length > 0 ? this.curTitle() : '新标签页').fontSize(12.5).fontWeight(FontWeight.Medium).fontColor(this.palette.textPrimary)
           .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis }).layoutWeight(1)
         if (this.curIsLocked()) {
-          CircleIconBtn({ icon: $r('app.media.ic_lock'), iconColor: this.palette.accent, btnBg: this.palette.accentSoftBg, btnSize: 28, iconSize: 13, onTap: () => this.onToggleLock() })
+          CircleIconBtn({ symbol: $r('sys.symbol.lock_fill'), iconColor: this.palette.accent, btnBg: this.palette.accentSoftBg, btnSize: 28, iconSize: 13, onTap: () => this.onToggleLock() })
         } else {
           Row({ space: 1 }) {
-            CircleIconBtn({ icon: $r('app.media.ic_lock_open'), iconColor: this.palette.textSecondary, btnSize: 26, iconSize: 13, onTap: () => this.onToggleLock() }).opacity(0.65)
-            CircleIconBtn({ icon: $r('app.media.ic_close'), iconColor: this.palette.textSecondary, btnSize: 28, iconSize: 14, onTap: () => this.onClose() })
+            CircleIconBtn({ symbol: $r('sys.symbol.lock_open_fill'), iconColor: this.palette.textSecondary, btnSize: 26, iconSize: 13, onTap: () => this.onToggleLock() }).opacity(0.65)
+            CircleIconBtn({ symbol: $r('sys.symbol.xmark'), iconColor: this.palette.textSecondary, btnSize: 28, iconSize: 14, onTap: () => this.onClose() })
           }.alignItems(VerticalAlign.Center)
         }
       }.width('100%').height(38).padding({ left: 8, right: 4 }).alignItems(VerticalAlign.Center).backgroundColor(this.curIsActive() ? this.palette.accentSoftBg : this.palette.cardBg)
@@ -97,11 +100,11 @@ struct SwipeableTabCard {
           Column().width('100%').height(52).linearGradient({ direction: GradientDirection.Bottom, colors: [[PREVIEW_SCRIM_START, 0.0], [PREVIEW_SCRIM_END, 1.0]] }).hitTestBehavior(HitTestMode.None)
           Row({ space: 5 }) {
             Text(UrlHelper.formatDisplayHost(this.curUrl())).fontSize(10.5).fontWeight(FontWeight.Medium).fontColor(PREVIEW_ON_SCRIM_TEXT).maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis }).layoutWeight(1)
-            if (this.curIsLocked()) { TabStatusBadge({ icon: $r('app.media.ic_lock'), label: '已锁定', tone: 'scrim' }) }
+            if (this.curIsLocked()) { TabStatusBadge({ symbol: $r('sys.symbol.lock_fill'), label: '已锁定', tone: 'scrim' }) }
             if (this.curIsActive()) { TabStatusBadge({ label: '当前', tone: 'accentSolid' }) }
             if (this.curIsSleeping()) { TabStatusBadge({ label: '休眠', tone: 'scrim' }) }
             if (this.curIsDesktop()) { TabStatusBadge({ label: '桌面', tone: 'scrim' }) }
-            if (this.curIsMuted()) { Image($r('app.media.ic_volume_off')).width(13).height(13).fillColor(PREVIEW_ON_SCRIM_TEXT) }
+            if (this.curIsMuted()) { SymbolGlyph($r('sys.symbol.speaker_slash')).fontSize(13).fontColor([PREVIEW_ON_SCRIM_TEXT]) }
           }.width('100%').padding({ left: 8, right: 8, bottom: 7 }).alignItems(VerticalAlign.Center)
         } else if (this.curIsNewTab()) {
           Column({ space: 8 }) {
@@ -112,12 +115,12 @@ struct SwipeableTabCard {
             } else {
               Image($r('app.media.ic_molly_logo')).width(38).height(38).borderRadius(11).objectFit(ImageFit.Cover)
               Row({ space: 5 }) {
-                Image($r('app.media.ic_search')).width(11).height(11).fillColor(this.palette.textSecondary)
+                SymbolGlyph($r('sys.symbol.magnifyingglass')).fontSize(11).fontColor([this.palette.textSecondary])
                 Text('搜索或输入网址').fontSize(10).fontColor(this.palette.textSecondary)
               }.width('80%').height(24).padding({ left: 9, right: 9 }).borderRadius(12).backgroundColor(this.palette.omniboxBg).alignItems(VerticalAlign.Center)
             }
             Row({ space: 5 }) {
-              if (this.curIsLocked()) { TabStatusBadge({ icon: $r('app.media.ic_lock'), label: '已锁定', tone: 'accentSoft' }) }
+              if (this.curIsLocked()) { TabStatusBadge({ symbol: $r('sys.symbol.lock_fill'), label: '已锁定', tone: 'accentSoft' }) }
               if (this.curIsActive()) { TabStatusBadge({ label: '当前', tone: 'accentSoft' }) }
             }
           }.width('100%').height('100%').justifyContent(FlexAlign.Center).alignItems(HorizontalAlign.Center).padding({ left: 8, right: 8, bottom: 8 }).backgroundColor(this.palette.pageBg)
@@ -129,7 +132,7 @@ struct SwipeableTabCard {
             Text('无痕页面已隐藏预览').fontSize(10).fontColor(this.palette.textSecondary)
             if (this.curIsLocked() || this.curIsActive()) {
               Row({ space: 5 }) {
-                if (this.curIsLocked()) { TabStatusBadge({ icon: $r('app.media.ic_lock'), label: '已锁定', tone: 'accentSoft' }) }
+                if (this.curIsLocked()) { TabStatusBadge({ symbol: $r('sys.symbol.lock_fill'), label: '已锁定', tone: 'accentSoft' }) }
                 if (this.curIsActive()) { TabStatusBadge({ label: '当前', tone: 'accentSoft' }) }
               }
             }
@@ -139,7 +142,7 @@ struct SwipeableTabCard {
             SiteFavicon({ palette: this.palette, url: this.curUrl(), title: this.curTitle(), tabId: this.tab.id, previewRevision: this.curPreviewRev(), boxSize: 48, iconSize: 28, radius: 14 })
             Text(UrlHelper.formatDisplayHost(this.curUrl())).fontSize(11.5).fontColor(this.palette.textSecondary).maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
             Row({ space: 5 }) {
-              if (this.curIsLocked()) { TabStatusBadge({ icon: $r('app.media.ic_lock'), label: '已锁定', tone: 'accentSoft' }) }
+              if (this.curIsLocked()) { TabStatusBadge({ symbol: $r('sys.symbol.lock_fill'), label: '已锁定', tone: 'accentSoft' }) }
               if (this.curIsActive()) { TabStatusBadge({ label: '当前', tone: 'accentSoft' }) }
               if (this.curIsSleeping()) { TabStatusBadge({ icon: $r('app.media.ic_bolt'), label: '已休眠', tone: 'successSoft' }) }
               if (this.curIsDesktop()) { TabStatusBadge({ label: '桌面版', tone: 'accentSoft' }) }
@@ -149,8 +152,8 @@ struct SwipeableTabCard {
       }.width('100%').layoutWeight(1).clip(true)
     }
     .width('100%').height(this.cardHeight).borderRadius(RADIUS_CARD).backgroundColor(this.palette.cardBg).clip(true)
-    .border({ width: this.curIsActive() ? 2.4 : 0.8, color: this.curIsActive() ? this.palette.accent : this.palette.cardBorder })
-    .shadow({ radius: this.curIsActive() ? 14 : 6, color: this.palette.shadowColor, offsetX: 0, offsetY: 3 })
+    .border({ width: this.curIsActive() ? 2.4 : 0.6, color: this.curIsActive() ? this.palette.accent : this.palette.cardBorder })
+    .shadow({ radius: this.curIsActive() ? 16 : 14, color: this.palette.isDark ? '#38000000' : '#12141016', offsetX: 0, offsetY: 4 })
     .translate({ x: this.dragX })
     .rotate({ angle: this.curIsLocked() ? 0 : Math.max(-8, Math.min(8, this.dragX * 0.04)) })
     .opacity(this.curIsLocked() ? 1 : Math.max(0.22, 1 - Math.abs(this.dragX) / 185))
@@ -199,7 +202,7 @@ struct RecentClosedChip {
       Text(UrlHelper.displayTitle(this.item.title, this.item.url, this.item.url)).fontSize(12).fontColor(this.palette.textPrimary)
         .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis }).constraintSize({ maxWidth: 136 })
     }.padding({ left: 10, right: 12, top: 7, bottom: 7 }).borderRadius(16)
-      .backgroundColor(this.palette.cardBg).border({ width: 0.6, color: this.palette.divider }).onClick(() => this.onRestore())
+      .backgroundColor(this.palette.cardBg).border({ width: 0.5, color: this.palette.cardBorder }).onClick(() => this.onRestore())
   }
 }
 
@@ -321,9 +324,14 @@ export struct TabSwitcherOverlay {
 
   @Builder private NewTabFab() {
     Button({ type: ButtonType.Normal, stateEffect: true }) {
-      Row({ space: 6 }) { Image($r('app.media.ic_add')).width(22).height(22).fillColor(this.palette.onAccent); Text('新建').fontSize(14).fontWeight(FontWeight.Medium).fontColor(this.palette.onAccent) }
+      Row({ space: 6 }) {
+        SymbolGlyph($r('sys.symbol.plus')).fontSize(20).fontColor([this.palette.onAccent])
+        Text('新建').fontSize(14).fontWeight(FontWeight.Medium).fontColor(this.palette.onAccent)
+      }
         .padding({ left: 16, right: 18 }).alignItems(VerticalAlign.Center)
-    }.height(52).borderRadius(26).backgroundColor(this.palette.accent).shadow({ radius: 20, color: this.palette.shadowColor, offsetX: 0, offsetY: 6 }).onClick(() => this.onNewTab(this.showingIncognito))
+    }.height(52).borderRadius(26).backgroundColor(this.palette.accent)
+      .shadow({ radius: 20, color: this.palette.isIncognito ? '#42C58AF9' : (this.palette.isDark ? '#423CD093' : '#360F7650'), offsetX: 0, offsetY: 6 })
+      .onClick(() => this.onNewTab(this.showingIncognito))
   }
 
   @Builder private GroupSegmentDock() {
@@ -338,7 +346,7 @@ export struct TabSwitcherOverlay {
         Text(`无痕 ${this.incognitoCount}`).fontSize(13).fontWeight(this.showingIncognito ? FontWeight.Medium : FontWeight.Normal).fontColor(this.showingIncognito ? this.palette.accent : this.palette.textSecondary)
       }.height(40).padding({ left: 12, right: 14 }).borderRadius(20).backgroundColor(this.showingIncognito ? this.palette.accentSoftBg : Color.Transparent)
         .animation(fastMotion(MOTION_MICRO)).onClick(() => { this.searchText = ''; this.isScrolled = false; this.onSwitchGroup(true); this.scheduleScrollToActive(false); })
-      CircleIconBtn({ icon: $r('app.media.ic_close'), iconColor: this.palette.iconPrimary, btnSize: 40, iconSize: 18, onTap: () => this.onDismiss() })
+      CircleIconBtn({ symbol: $r('sys.symbol.xmark'), iconColor: this.palette.iconPrimary, btnSize: 40, iconSize: 18, onTap: () => this.onDismiss() })
     }.padding(6).height(52).borderRadius(26)
       .attributeModifier(glassSurface(GlassSurface.FLOATING_BAR, this.palette, { shadowRadius: 20 }))
   }
@@ -369,6 +377,7 @@ export struct TabSwitcherOverlay {
               }
             }, (tab: BrowserTab) => tab.id)
           }.columnsTemplate(buildGridColumnsTemplate(this.layout.tabGridColumns)).columnsGap(12).rowsGap(12)
+            .edgeEffect(EdgeEffect.Spring)
             .onAppear(() => this.scheduleScrollToActive(false))
             .onDidScroll(() => this.syncScrollState())
             .padding({
@@ -395,7 +404,7 @@ export struct TabSwitcherOverlay {
             if (!this.showingIncognito && this.recentlyClosedTabs.length > 0) {
               Button({ type: ButtonType.Normal, stateEffect: true }) {
                 Row({ space: 4 }) {
-                  Image($r('app.media.ic_history')).width(14).height(14).fillColor(this.showRecentlyClosed ? this.palette.accent : this.palette.textSecondary)
+                  SymbolGlyph($r('sys.symbol.clock')).fontSize(14).fontColor([this.showRecentlyClosed ? this.palette.accent : this.palette.textSecondary])
                   Text(`最近 ${this.recentlyClosedTabs.length}`).fontSize(12).fontColor(this.showRecentlyClosed ? this.palette.accent : this.palette.textSecondary)
                 }.padding({ left: 9, right: 10 })
               }.height(34).borderRadius(17).backgroundColor(this.showRecentlyClosed ? this.palette.accentSoftBg : this.palette.chipBg)
@@ -403,14 +412,14 @@ export struct TabSwitcherOverlay {
             }
             if (this.activeGroupCount() >= 2 && this.activeGroupCount() < 4) {
               CircleIconBtn({
-                icon: $r('app.media.ic_search'), iconColor: this.showSearch ? this.palette.accent : this.palette.iconPrimary,
-                btnBg: this.showSearch ? this.palette.accentSoftBg : this.palette.chipBg, btnSize: 34, iconSize: 17,
+                symbol: $r('sys.symbol.magnifyingglass'), iconColor: this.showSearch ? this.palette.accent : this.palette.iconPrimary,
+                btnBg: this.showSearch ? this.palette.accentSoftBg : this.palette.chipBg, btnSize: 34, iconSize: 16,
                 onTap: () => { this.showSearch = !this.showSearch; if (!this.showSearch) { this.searchText = ''; } }
               })
             }
             if (this.activeGroupCount() > 0) {
               Button({ type: ButtonType.Normal, stateEffect: true }) {
-                Row({ space: 4 }) { Image($r('app.media.ic_delete')).width(15).height(15).fillColor(this.palette.danger); Text('清空').fontSize(12).fontWeight(FontWeight.Medium).fontColor(this.palette.danger) }.padding({ left: 10, right: 12 })
+                Row({ space: 4 }) { SymbolGlyph($r('sys.symbol.trash')).fontSize(14).fontColor([this.palette.danger]); Text('清空').fontSize(12).fontWeight(FontWeight.Medium).fontColor(this.palette.danger) }.padding({ left: 10, right: 12 })
               }.height(34).borderRadius(17).backgroundColor(this.palette.dangerSoftBg)
                 .opacity(this.closableCountInGroup() === 0 ? 0.45 : 1)
                 .onClick(() => {
@@ -442,7 +451,7 @@ export struct TabSwitcherOverlay {
                       RecentClosedChip({ item: item, onRestore: () => { if (this.recentlyClosedTabs.length <= 1) { this.showRecentlyClosed = false; } this.onRestoreClosedTab(item); } })
                     }, (item: RecentlyClosedTab) => item.id)
                   }.padding({ left: 14, right: 14, bottom: 10 })
-                }.scrollable(ScrollDirection.Horizontal).scrollBar(BarState.Off).width('100%')
+                }.scrollable(ScrollDirection.Horizontal).scrollBar(BarState.Off).edgeEffect(EdgeEffect.Spring).width('100%')
               }.width('100%').constraintSize({ maxWidth: this.layout.settingsMaxWidth })
             }.width('100%').alignItems(HorizontalAlign.Center).transition(inlineRevealTransition())
           }

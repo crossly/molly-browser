@@ -98,7 +98,8 @@ function createNoopOverflowActions(): OverflowMenuDialogActions {
 @Component
 struct OverflowMenuRow {
   @Prop palette: BrowserPalette;
-  @Prop icon: Resource;
+  @Prop icon?: Resource = undefined;
+  @Prop symbol?: Resource = undefined;
   @Prop title: string = '';
   @Prop subtitle: string = '';
   @Prop accentIcon: boolean = false;
@@ -106,9 +107,20 @@ struct OverflowMenuRow {
 
   build() {
     Row({ space: 14 }) {
-      Image(this.icon).width(20).height(20).fillColor(this.accentIcon ? this.palette.accent : this.palette.iconPrimary)
-      Column({ space: 1 }) {
-        Text(this.title).fontSize(15).fontColor(this.palette.textPrimary)
+      Stack({ alignContent: Alignment.Center }) {
+        if (this.symbol !== undefined) {
+          SymbolGlyph(this.symbol)
+            .fontSize(18)
+            .fontColor([this.accentIcon ? this.palette.accent : this.palette.iconPrimary])
+        } else if (this.icon !== undefined) {
+          Image(this.icon)
+            .width(20)
+            .height(20)
+            .fillColor(this.accentIcon ? this.palette.accent : this.palette.iconPrimary)
+        }
+      }.width(20).height(20)
+      Column({ space: 2 }) {
+        Text(this.title).fontSize(15).fontWeight(FontWeight.Medium).fontColor(this.palette.textPrimary)
         if (this.subtitle.length > 0) {
           Text(this.subtitle).fontSize(11).fontColor(this.palette.textSecondary).maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
         }
@@ -121,7 +133,8 @@ struct OverflowMenuRow {
 @Component
 struct OverflowQuickStripButton {
   @Prop palette: BrowserPalette;
-  @Prop icon: Resource;
+  @Prop icon?: Resource = undefined;
+  @Prop symbol?: Resource = undefined;
   @Prop active: boolean = false;
   @Prop isEnabled: boolean = true;
   onTap: () => void = () => {};
@@ -129,6 +142,7 @@ struct OverflowQuickStripButton {
   build() {
     CircleIconBtn({
       icon: this.icon,
+      symbol: this.symbol,
       iconColor: !this.isEnabled ? this.palette.iconDisabled : (this.active ? this.palette.accent : this.palette.iconPrimary),
       btnBg: this.active && this.isEnabled ? this.palette.accentSoftBg : 'transparent',
       btnSize: 38, iconSize: 19, isEnabled: this.isEnabled,
@@ -191,7 +205,7 @@ struct OverflowMenuDialogHost {
           Row() {
             OverflowQuickStripButton({
               palette: this.state.palette,
-              icon: this.state.isBookmarked ? $r('app.media.ic_star_filled') : $r('app.media.ic_star'),
+              symbol: this.state.isBookmarked ? $r('sys.symbol.star_fill') : $r('sys.symbol.star'),
               active: this.state.isBookmarked, isEnabled: !this.state.isNewTab,
               onTap: () => this.runAction(() => this.actions.onToggleBookmark())
             })
@@ -203,7 +217,7 @@ struct OverflowMenuDialogHost {
             })
             OverflowQuickStripButton({
               palette: this.state.palette,
-              icon: $r('app.media.ic_reader'),
+              symbol: $r('sys.symbol.book'),
               active: this.state.isReaderMode, isEnabled: !this.state.isNewTab,
               onTap: () => this.runAction(() => this.actions.onToggleReaderMode())
             })
@@ -215,7 +229,7 @@ struct OverflowMenuDialogHost {
             })
             OverflowQuickStripButton({
               palette: this.state.palette,
-              icon: $r('app.media.ic_refresh'),
+              symbol: $r('sys.symbol.arrow_clockwise'),
               active: false, isEnabled: !this.state.isNewTab,
               onTap: () => this.runAction(() => this.actions.onReload())
             })
@@ -225,7 +239,7 @@ struct OverflowMenuDialogHost {
 
           Divider().strokeWidth(0.5).color(this.state.palette.divider)
           OverflowMenuRow({
-            palette: this.state.palette, icon: $r('app.media.ic_add'), title: '新标签页', subtitle: '', accentIcon: false,
+            palette: this.state.palette, symbol: $r('sys.symbol.plus'), title: '新标签页', subtitle: '', accentIcon: false,
             onTap: () => this.runAction(() => this.actions.onNewTab())
           })
           OverflowMenuRow({
@@ -242,21 +256,21 @@ struct OverflowMenuDialogHost {
 
           Divider().strokeWidth(0.5).color(this.state.palette.divider)
           OverflowMenuRow({
-            palette: this.state.palette, icon: $r('app.media.ic_bookmarks'), title: '书签', subtitle: '', accentIcon: false,
+            palette: this.state.palette, symbol: $r('sys.symbol.bookmark'), title: '书签', subtitle: '', accentIcon: false,
             onTap: () => this.runAction(() => this.actions.onOpenBookmarks())
           })
           OverflowMenuRow({
-            palette: this.state.palette, icon: $r('app.media.ic_history'), title: '历史记录', subtitle: '', accentIcon: false,
+            palette: this.state.palette, symbol: $r('sys.symbol.clock'), title: '历史记录', subtitle: '', accentIcon: false,
             onTap: () => this.runAction(() => this.actions.onOpenHistory())
           })
           OverflowMenuRow({
-            palette: this.state.palette, icon: $r('app.media.ic_download'), title: '下载内容',
+            palette: this.state.palette, symbol: $r('sys.symbol.arrow_down_circle'), title: '下载内容',
             subtitle: this.state.activeDownloadCount > 0 ? `${this.state.activeDownloadCount} 个任务下载中` : '',
             accentIcon: this.state.activeDownloadCount > 0,
             onTap: () => this.runAction(() => this.actions.onOpenDownloads())
           })
           OverflowMenuRow({
-            palette: this.state.palette, icon: $r('app.media.ic_reader'), title: '离线网页',
+            palette: this.state.palette, symbol: $r('sys.symbol.doc_text'), title: '离线网页',
             subtitle: this.state.offlineCount > 0 ? `已保存 ${this.state.offlineCount} 篇可无网阅读` : '',
             accentIcon: false,
             onTap: () => this.runAction(() => this.actions.onOpenOfflinePages())
@@ -266,7 +280,7 @@ struct OverflowMenuDialogHost {
             Divider().strokeWidth(0.5).color(this.state.palette.divider)
             if (this.state.mediaSnifferEnabled) {
               OverflowMenuRow({
-                palette: this.state.palette, icon: $r('app.media.ic_video'), title: '网页媒体嗅探',
+                palette: this.state.palette, symbol: $r('sys.symbol.play_fill'), title: '网页媒体嗅探',
                 subtitle: this.state.sniffedMediaCount > 0 ? `已发现 ${this.state.sniffedMediaCount} 个可播放或下载资源` : '查看或重新扫描当前页视频资源',
                 accentIcon: this.state.sniffedMediaCount > 0,
                 onTap: () => this.runAction(() => this.actions.onOpenMediaSniff())
@@ -274,24 +288,24 @@ struct OverflowMenuDialogHost {
             }
             if (this.state.adBlockEnabled && !this.state.isSiteWhitelisted) {
               OverflowMenuRow({
-                palette: this.state.palette, icon: $r('app.media.ic_shield'), title: '隐藏页面元素',
+                palette: this.state.palette, symbol: $r('sys.symbol.checkmark_shield_fill'), title: '隐藏页面元素',
                 subtitle: '点选页面中的顽固广告或浮层并永久屏蔽', accentIcon: false,
                 onTap: () => this.runAction(() => this.actions.onStartElementPicker())
               })
             }
             OverflowMenuRow({
-              palette: this.state.palette, icon: $r('app.media.ic_reader'),
+              palette: this.state.palette, symbol: $r('sys.symbol.book'),
               title: this.state.isReaderMode ? '退出阅读模式' : '进入阅读模式',
               subtitle: '提取正文，去除杂乱排版', accentIcon: this.state.isReaderMode,
               onTap: () => this.runAction(() => this.actions.onToggleReaderMode())
             })
             OverflowMenuRow({
-              palette: this.state.palette, icon: $r('app.media.ic_download'), title: '保存离线网页',
+              palette: this.state.palette, symbol: $r('sys.symbol.arrow_down_to_line'), title: '保存离线网页',
               subtitle: '归档本页内容，无网也能随时打开', accentIcon: false,
               onTap: () => this.runAction(() => this.actions.onSaveOfflinePage())
             })
             OverflowMenuRow({
-              palette: this.state.palette, icon: $r('app.media.ic_find'), title: '在页面中查找',
+              palette: this.state.palette, symbol: $r('sys.symbol.magnifyingglass'), title: '在页面中查找',
               subtitle: '', accentIcon: false,
               onTap: () => this.runAction(() => this.actions.onOpenFindInPage())
             })
@@ -301,12 +315,12 @@ struct OverflowMenuDialogHost {
               onTap: () => this.runAction(() => this.actions.onSharePage())
             })
             OverflowMenuRow({
-              palette: this.state.palette, icon: $r('app.media.ic_copy'), title: '复制当前网址',
+              palette: this.state.palette, symbol: $r('sys.symbol.rectangle_on_rectangle'), title: '复制当前网址',
               subtitle: '', accentIcon: false,
               onTap: () => this.runAction(() => this.actions.onCopyUrl())
             })
             OverflowMenuRow({
-              palette: this.state.palette, icon: $r('app.media.ic_home'), title: '添加到主页快捷方式',
+              palette: this.state.palette, symbol: $r('sys.symbol.plus_square'), title: '添加到主页快捷方式',
               subtitle: '', accentIcon: false,
               onTap: () => this.runAction(() => this.actions.onAddToSpeedDial())
             })
@@ -326,7 +340,7 @@ struct OverflowMenuDialogHost {
             onTap: () => this.runAction(() => this.actions.onOpenPerformanceCenter())
           })
           OverflowMenuRow({
-            palette: this.state.palette, icon: $r('app.media.ic_settings'), title: '设置',
+            palette: this.state.palette, symbol: $r('sys.symbol.gearshape'), title: '设置',
             subtitle: '', accentIcon: false,
             onTap: () => this.runAction(() => this.actions.onOpenSettings())
           })
@@ -335,6 +349,7 @@ struct OverflowMenuDialogHost {
       .width('100%')
       .constraintSize({ maxHeight: this.state.maxHeightVp > 0 ? this.state.maxHeightVp : '72%' })
       .scrollBar(BarState.Off)
+      .edgeEffect(EdgeEffect.Spring)
       .borderRadius(RADIUS_POPOVER)
       .clip(true)
     }
@@ -496,8 +511,8 @@ export struct OverflowMenu {
     const basePad = this.anchorLeft ? this.startPad : this.endPad;
     let horizontalPad = basePad;
     if (this.toolbarPosition === ToolbarPosition.SIDE_FLOATING) {
-      // Clear the 44vp collapsed side dock (14vp edge margin + 44vp dock + breathing room).
-      const desired = basePad + 58;
+      // Clear the 50vp collapsed side dock (14vp edge margin + 50vp dock + breathing room).
+      const desired = basePad + 64;
       const maxPad = this.windowWidthVp > 0
         ? Math.max(basePad, Math.round(this.windowWidthVp - menuWidth - 12))
         : desired;

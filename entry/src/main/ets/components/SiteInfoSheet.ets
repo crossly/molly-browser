@@ -99,7 +99,8 @@ function createNoopSiteInfoActions(): SiteInfoDialogActions {
 @Component
 struct SiteTogglePillRow {
   @Prop palette: BrowserPalette;
-  @Prop icon: Resource;
+  @Prop icon?: Resource = undefined;
+  @Prop symbol?: Resource = undefined;
   @Prop title: string = '';
   @Prop sub: string = '';
   @Prop pill: string = '';
@@ -110,7 +111,11 @@ struct SiteTogglePillRow {
   build() {
     Row({ space: 12 }) {
       Stack({ alignContent: Alignment.Center }) {
-        Image(this.icon).width(18).height(18).fillColor(this.active ? this.palette.accent : this.palette.iconPrimary)
+        if (this.symbol !== undefined) {
+          SymbolGlyph(this.symbol).fontSize(18).fontColor([this.active ? this.palette.accent : this.palette.iconPrimary])
+        } else if (this.icon !== undefined) {
+          Image(this.icon).width(18).height(18).fillColor(this.active ? this.palette.accent : this.palette.iconPrimary)
+        }
       }.width(36).height(36).borderRadius(18)
         .backgroundColor(this.active ? this.palette.accentSoftBg : this.palette.chipBg)
         .animation(fastMotion(MOTION_MICRO, this.reducedMotion))
@@ -208,8 +213,8 @@ struct SiteInfoDialogHost {
                 isIncognito: this.state.isIncognito, boxSize: 40, iconSize: 24, radius: 12
               })
               Stack({ alignContent: Alignment.Center }) {
-                Image(this.isSecure() ? $r('app.media.ic_lock') : $r('app.media.ic_globe'))
-                  .width(10).height(10).fillColor(this.isSecure() ? this.state.palette.success : this.state.palette.danger)
+                SymbolGlyph(this.isSecure() ? $r('sys.symbol.lock_fill') : $r('sys.symbol.compass'))
+                  .fontSize(10).fontColor([this.isSecure() ? this.state.palette.success : this.state.palette.danger])
               }.width(16).height(16).borderRadius(8)
                 .backgroundColor(this.state.palette.surfaceElevated)
                 .border({ width: 0.8, color: this.isSecure() ? this.state.palette.success : this.state.palette.danger })
@@ -229,7 +234,7 @@ struct SiteInfoDialogHost {
             }.alignItems(HorizontalAlign.Start).layoutWeight(1)
 
             CircleIconBtn({
-              icon: $r('app.media.ic_close'), iconColor: this.state.palette.iconPrimary,
+              symbol: $r('sys.symbol.xmark'), iconColor: this.state.palette.iconPrimary,
               btnBg: this.state.palette.chipBg, btnSize: 36, iconSize: 16, onTap: () => this.closeDialog()
             })
           }.width('100%').padding({ left: 16, right: 12, top: 14, bottom: 10 }).alignItems(VerticalAlign.Center)
@@ -239,7 +244,7 @@ struct SiteInfoDialogHost {
               Text(this.state.currentUrl).fontSize(11).lineHeight(16).fontColor(this.state.palette.textSecondary)
                 .maxLines(2).textOverflow({ overflow: TextOverflow.Ellipsis }).layoutWeight(1)
               Row({ space: 4 }) {
-                Image($r('app.media.ic_copy')).width(13).height(13).fillColor(this.state.palette.accent)
+                SymbolGlyph($r('sys.symbol.rectangle_on_rectangle')).fontSize(13).fontColor([this.state.palette.accent])
                 Text('复制').fontSize(11).fontWeight(FontWeight.Medium).fontColor(this.state.palette.accent)
               }.padding({ left: 9, right: 9, top: 5, bottom: 5 }).borderRadius(12).backgroundColor(this.state.palette.accentSoftBg)
                 .onClick(() => { if (!this.closing) { this.actions.onCopyUrl(); } })
@@ -250,8 +255,8 @@ struct SiteInfoDialogHost {
 
           Row({ space: 12 }) {
             Stack({ alignContent: Alignment.Center }) {
-              Image($r('app.media.ic_shield')).width(18).height(18)
-                .fillColor((!this.state.adBlockEnabled || this.state.isSiteWhitelisted) ? this.state.palette.textSecondary : this.state.palette.accent)
+              SymbolGlyph($r('sys.symbol.checkmark_shield_fill')).fontSize(18)
+                .fontColor([(!this.state.adBlockEnabled || this.state.isSiteWhitelisted) ? this.state.palette.textSecondary : this.state.palette.accent])
             }.width(36).height(36).borderRadius(18)
               .backgroundColor((!this.state.adBlockEnabled || this.state.isSiteWhitelisted) ? this.state.palette.chipBg : this.state.palette.accentSoftBg)
               .animation(fastMotion(MOTION_MICRO, this.state.reducedMotion))
@@ -298,7 +303,7 @@ struct SiteInfoDialogHost {
             this.RowDivider()
             SiteTogglePillRow({
               palette: this.state.palette,
-              icon: $r('app.media.ic_lock'),
+              symbol: this.state.isSiteLocked ? $r('sys.symbol.lock_fill') : $r('sys.symbol.lock_open_fill'),
               title: '锁定当前站点（禁止跳出）',
               sub: this.state.isSiteLocked
                 ? `已锁定在 ${this.state.lockedSiteName || this.getHost()}，拦截一切跨站跳转与弹窗`
@@ -314,7 +319,7 @@ struct SiteInfoDialogHost {
             this.RowDivider()
             SiteTogglePillRow({
               palette: this.state.palette,
-              icon: $r('app.media.ic_shield'),
+              symbol: $r('sys.symbol.checkmark_shield_fill'),
               title: this.state.blockedPopupCount > 0 ? `已拦截弹出式窗口 (${this.state.blockedPopupCount})` : '弹出式窗口和重定向',
               sub: this.state.blockedPopupCount > 0
                 ? '点击查看被拦截的新窗口链接，支持单次打开或本站放行'
@@ -331,8 +336,8 @@ struct SiteInfoDialogHost {
             Column({ space: 0 }) {
               Row({ space: 12 }) {
                 Stack({ alignContent: Alignment.Center }) {
-                  Image($r('app.media.ic_settings')).width(18).height(18)
-                    .fillColor(this.state.siteOverrideCount > 0 ? this.state.palette.accent : this.state.palette.iconPrimary)
+                  SymbolGlyph($r('sys.symbol.gearshape')).fontSize(18)
+                    .fontColor([this.state.siteOverrideCount > 0 ? this.state.palette.accent : this.state.palette.iconPrimary])
                 }.width(36).height(36).borderRadius(18)
                   .backgroundColor(this.state.siteOverrideCount > 0 ? this.state.palette.accentSoftBg : this.state.palette.chipBg)
                 Column({ space: 2 }) {
@@ -378,7 +383,7 @@ struct SiteInfoDialogHost {
 
           this.RowDivider()
           SiteTogglePillRow({
-            palette: this.state.palette, icon: $r('app.media.ic_reader'), title: '阅读模式',
+            palette: this.state.palette, symbol: $r('sys.symbol.book'), title: '阅读模式',
             sub: this.state.isReaderModeActive ? '已开启纯净阅读排版，点击可退出' : '一键净化正文，屏蔽多余排版干扰',
             pill: this.state.isReaderModeActive ? '已开启' : '开启', active: this.state.isReaderModeActive,
             reducedMotion: this.state.reducedMotion,
@@ -394,7 +399,7 @@ struct SiteInfoDialogHost {
           })
           this.RowDivider()
           SiteTogglePillRow({
-            palette: this.state.palette, icon: $r('app.media.ic_volume_off'), title: '标签页静音',
+            palette: this.state.palette, symbol: $r('sys.symbol.speaker_slash'), title: '标签页静音',
             sub: this.state.isMuted ? '已静音此标签页的所有音频与视频声音' : '点击可屏蔽此页面自动播放的声音',
             pill: this.state.isMuted ? '已静音' : '静音', active: this.state.isMuted,
             reducedMotion: this.state.reducedMotion,
@@ -459,7 +464,7 @@ struct SiteInfoDialogHost {
           } else {
             Row({ space: 12 }) {
               Stack({ alignContent: Alignment.Center }) {
-                Image($r('app.media.ic_delete')).width(18).height(18).fillColor(this.state.palette.danger)
+                SymbolGlyph($r('sys.symbol.trash')).fontSize(18).fontColor([this.state.palette.danger])
               }.width(36).height(36).borderRadius(18).backgroundColor(this.state.palette.dangerSoftBg)
               Column({ space: 2 }) {
                 Text('清除此站点缓存').fontSize(14).fontWeight(FontWeight.Medium).fontColor(this.state.palette.danger)
@@ -472,6 +477,7 @@ struct SiteInfoDialogHost {
         }.width('100%')
       }
       .scrollBar(BarState.Off)
+      .edgeEffect(EdgeEffect.Spring)
       .width('100%')
       .constraintSize({ maxHeight: this.state.maxHeightVp > 0 ? this.state.maxHeightVp : '72%' })
       .borderRadius(RADIUS_POPOVER)
@@ -659,7 +665,7 @@ export struct SiteInfoSheet {
     if (this.sideAnchor === 'left') {
       const baseLeft = Math.max(10, this.safeLeft);
       if (this.toolbarPosition === ToolbarPosition.SIDE_FLOATING) {
-        const desired = baseLeft + 58;
+        const desired = baseLeft + 64;
         const maxLeft = this.windowWidthVp > 0
           ? Math.max(baseLeft, Math.round(this.windowWidthVp - dialogWidth - Math.max(10, this.safeRight)))
           : desired;
@@ -670,7 +676,7 @@ export struct SiteInfoSheet {
     } else if (this.sideAnchor === 'right') {
       const baseRight = Math.max(10, this.safeRight);
       if (this.toolbarPosition === ToolbarPosition.SIDE_FLOATING) {
-        const desired = baseRight + 58;
+        const desired = baseRight + 64;
         const maxRight = this.windowWidthVp > 0
           ? Math.max(baseRight, Math.round(this.windowWidthVp - dialogWidth - Math.max(10, this.safeLeft)))
           : desired;

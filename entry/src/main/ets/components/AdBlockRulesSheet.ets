@@ -80,7 +80,7 @@ struct AdBlockSubscriptionRow {
               .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
           }.alignItems(HorizontalAlign.Start).layoutWeight(1)
           CircleIconBtn({
-            icon: $r('app.media.ic_refresh'),
+            symbol: $r('sys.symbol.arrow_clockwise'),
             iconColor: this.palette.accent,
             btnBg: this.palette.accentSoftBg,
             btnSize: 32, iconSize: 15,
@@ -88,7 +88,7 @@ struct AdBlockSubscriptionRow {
             onTap: () => this.onRefresh(this.subId)
           })
           CircleIconBtn({
-            icon: $r('app.media.ic_delete'),
+            symbol: $r('sys.symbol.trash'),
             iconColor: this.palette.textSecondary,
             btnSize: 32, iconSize: 15,
             onTap: () => {
@@ -245,7 +245,7 @@ export struct AdBlockRulesSheet {
                 Text(rule).fontSize(13).fontColor(this.palette.textPrimary)
                   .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis }).layoutWeight(1)
                 CircleIconBtn({
-                  icon: $r('app.media.ic_delete'), iconColor: this.palette.textSecondary,
+                  symbol: $r('sys.symbol.trash'), iconColor: this.palette.textSecondary,
                   btnSize: 32, iconSize: 15, onTap: () => this.onRemoveCustomRule(rule)
                 })
               }.width('100%').padding({ top: 8, bottom: 8 }).alignItems(VerticalAlign.Center)
@@ -276,8 +276,8 @@ export struct AdBlockRulesSheet {
             Column({ space: 12 }) {
               Row({ space: 10 }) {
                 Stack({ alignContent: Alignment.Center }) {
-                  Image($r('app.media.ic_shield')).width(22).height(22)
-                    .fillColor(this.settings.adBlockEnabled ? this.palette.accent : this.palette.textSecondary)
+                  SymbolGlyph($r('sys.symbol.checkmark_shield_fill')).fontSize(22)
+                    .fontColor([this.settings.adBlockEnabled ? this.palette.accent : this.palette.textSecondary])
                 }.width(42).height(42).borderRadius(13)
                   .backgroundColor(this.settings.adBlockEnabled ? this.palette.accentSoftBg : this.palette.chipBg)
                   .animation(fastMotion(MOTION_MICRO))
@@ -299,7 +299,8 @@ export struct AdBlockRulesSheet {
                 AdBlockStatPill({ palette: this.palette, value: `${this.customRules.length}`, label: this.isIncognito ? '无痕临时规则' : '自定义规则', accent: false })
               }.width('100%')
             }.width('100%').padding(14).margin({ top: 14 }).borderRadius(RADIUS_CARD)
-              .backgroundColor(this.palette.cardBg).border({ width: 0.6, color: this.palette.divider })
+              .backgroundColor(this.palette.cardBg).border({ width: 0.5, color: this.palette.cardBorder })
+              .shadow({ radius: 14, color: this.palette.isDark ? '#30000000' : '#0E141016', offsetX: 0, offsetY: 4 })
 
             // 2. Standard Popup Guard Toggle
             if (this.settings.adBlockEnabled) {
@@ -320,8 +321,9 @@ export struct AdBlockRulesSheet {
                       this.patch((d: BrowserSettings) => { d.adBlockBlockPopups = v; });
                     }
                   })
-                }.width('100%').borderRadius(RADIUS_CARD).backgroundColor(this.palette.cardBg)
-                  .border({ width: 0.6, color: this.palette.divider }).clip(true)
+                }.width('100%').borderRadius(RADIUS_CARD).backgroundColor(this.palette.cardBg).clip(true)
+                  .border({ width: 0.5, color: this.palette.cardBorder })
+                  .shadow({ radius: 14, color: this.palette.isDark ? '#30000000' : '#0E141016', offsetX: 0, offsetY: 4 })
               }.width('100%').transition(inlineRevealTransition())
             }
 
@@ -356,7 +358,8 @@ export struct AdBlockRulesSheet {
                 this.CustomRulesListBody()
               }
             }.width('100%').padding(14).borderRadius(RADIUS_CARD)
-              .backgroundColor(this.palette.cardBg).border({ width: 0.6, color: this.palette.divider })
+              .backgroundColor(this.palette.cardBg).border({ width: 0.5, color: this.palette.cardBorder })
+              .shadow({ radius: 14, color: this.palette.isDark ? '#30000000' : '#0E141016', offsetX: 0, offsetY: 4 })
 
             // 4. Filter List Subscriptions (User-supplied EasyList URLs)
             Row({ space: 8 }) {
@@ -400,13 +403,14 @@ export struct AdBlockRulesSheet {
                 }, (sub: AdBlockSubscription) => sub.id)
                 Divider().strokeWidth(0.5).color(this.palette.divider).margin({ left: 14, right: 14 })
                 Row({ space: 6 }) {
-                  Image($r('app.media.ic_add')).width(16).height(16).fillColor(this.palette.accent)
+                  SymbolGlyph($r('sys.symbol.plus')).fontSize(15).fontColor([this.palette.accent])
                   Text('添加新规则订阅').fontSize(13.5).fontWeight(FontWeight.Medium).fontColor(this.palette.accent)
                 }.width('100%').height(44).justifyContent(FlexAlign.Center).alignItems(VerticalAlign.Center)
                   .onClick(() => { this.showAddSubDialog = true; })
               }
-            }.width('100%').borderRadius(RADIUS_CARD).backgroundColor(this.palette.cardBg)
-              .border({ width: 0.6, color: this.palette.divider }).clip(true)
+            }.width('100%').borderRadius(RADIUS_CARD).backgroundColor(this.palette.cardBg).clip(true)
+              .border({ width: 0.5, color: this.palette.cardBorder })
+              .shadow({ radius: 14, color: this.palette.isDark ? '#30000000' : '#0E141016', offsetX: 0, offsetY: 4 })
 
             // 5. Whitelisted Sites
             if (this.whitelistHosts.length > 0) {
@@ -432,8 +436,9 @@ export struct AdBlockRulesSheet {
                       }.width('100%').padding({ left: 14, right: 12, top: 10, bottom: 10 }).alignItems(VerticalAlign.Center)
                     }
                   }, (host: string) => host)
-                }.width('100%').borderRadius(RADIUS_CARD).backgroundColor(this.palette.cardBg)
-                  .border({ width: 0.6, color: this.palette.divider }).clip(true)
+                }.width('100%').borderRadius(RADIUS_CARD).backgroundColor(this.palette.cardBg).clip(true)
+                  .border({ width: 0.5, color: this.palette.cardBorder })
+                  .shadow({ radius: 14, color: this.palette.isDark ? '#30000000' : '#0E141016', offsetX: 0, offsetY: 4 })
               }.width('100%').transition(inlineRevealTransition())
             }
 
@@ -445,7 +450,7 @@ export struct AdBlockRulesSheet {
               top: 56
             })
             .alignItems(HorizontalAlign.Center)
-        }.width('100%').height('100%').align(Alignment.Top).scrollBar(BarState.Off)
+        }.width('100%').height('100%').align(Alignment.Top).scrollBar(BarState.Off).edgeEffect(EdgeEffect.Spring)
           .expandSafeArea([SafeAreaType.SYSTEM], this.windowSafeInsets.isPortraitThreeButton ? [SafeAreaEdge.TOP] : [SafeAreaEdge.TOP, SafeAreaEdge.BOTTOM])
           .onDidScroll(() => this.syncScrollState())
 

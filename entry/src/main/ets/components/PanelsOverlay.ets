@@ -34,7 +34,7 @@ struct BookmarkFolderRow {
   build() {
     Row({ space: 10 }) {
       Stack({ alignContent: Alignment.Center }) {
-        Image($r('app.media.ic_folder')).width(20).height(20).fillColor(this.palette.accent)
+        SymbolGlyph($r('sys.symbol.folder')).fontSize(19).fontColor([this.palette.accent])
       }.width(36).height(36).borderRadius(RADIUS_ICON_BOX).backgroundColor(this.palette.accentSoftBg)
 
       Column({ space: 2 }) {
@@ -46,7 +46,7 @@ struct BookmarkFolderRow {
           .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
       }.alignItems(HorizontalAlign.Start).layoutWeight(1)
 
-      Image($r('app.media.ic_chevron_right')).width(18).height(18).fillColor(this.palette.textSecondary)
+      SymbolGlyph($r('sys.symbol.chevron_right')).fontSize(15).fontColor([this.palette.textSecondary])
     }
     .width('100%').padding({ left: 16, right: 14, top: 12, bottom: 12 }).alignItems(VerticalAlign.Center)
     .onClick(() => {
@@ -82,7 +82,7 @@ struct BookmarkRow {
         Text(this.subtitleText()).fontSize(12).fontColor(this.palette.textSecondary).maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
       }.alignItems(HorizontalAlign.Start).layoutWeight(1)
       Button('编辑').height(32).fontSize(12).fontWeight(FontWeight.Medium).fontColor(this.palette.accent).backgroundColor(this.palette.accentSoftBg).borderRadius(16).padding({ left: 12, right: 12 }).onClick(() => this.onEdit(this.item))
-      CircleIconBtn({ icon: $r('app.media.ic_delete'), iconColor: this.palette.textSecondary, btnSize: 36, iconSize: 16, onTap: () => this.onDelete(this.item.id) })
+      CircleIconBtn({ symbol: $r('sys.symbol.trash'), iconColor: this.palette.textSecondary, btnSize: 36, iconSize: 16, onTap: () => this.onDelete(this.item.id) })
     }.width('100%').padding({ left: 16, right: 10, top: 12, bottom: 12 }).alignItems(VerticalAlign.Center).onClick(() => this.onOpen(this.item.url))
   }
 }
@@ -99,9 +99,9 @@ struct HistoryRow {
         Text(UrlHelper.displayTitle(this.item.title, this.item.url, this.item.url)).fontSize(15).fontWeight(FontWeight.Medium).fontColor(this.palette.textPrimary).maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
         Text(`${formatShortDateTime(this.item.visitedAt, this.timeOnly)} · ${UrlHelper.formatDisplayHost(this.item.url) || this.item.url}`).fontSize(11.5).fontColor(this.palette.textSecondary).maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
       }.alignItems(HorizontalAlign.Start).layoutWeight(1)
-      CircleIconBtn({ icon: $r('app.media.ic_add'), iconColor: this.palette.accent, btnBg: this.palette.accentSoftBg, btnSize: 34, iconSize: 16, onTap: () => this.onOpenNewTab(this.item.url) })
-      CircleIconBtn({ icon: $r('app.media.ic_copy'), iconColor: this.palette.textSecondary, btnSize: 34, iconSize: 15, onTap: () => this.onCopy(this.item.url) })
-      CircleIconBtn({ icon: $r('app.media.ic_delete'), iconColor: this.palette.textSecondary, btnSize: 36, iconSize: 16, onTap: () => this.onDelete(this.item.id) })
+      CircleIconBtn({ symbol: $r('sys.symbol.plus'), iconColor: this.palette.accent, btnBg: this.palette.accentSoftBg, btnSize: 34, iconSize: 16, onTap: () => this.onOpenNewTab(this.item.url) })
+      CircleIconBtn({ symbol: $r('sys.symbol.rectangle_on_rectangle'), iconColor: this.palette.textSecondary, btnSize: 34, iconSize: 15, onTap: () => this.onCopy(this.item.url) })
+      CircleIconBtn({ symbol: $r('sys.symbol.trash'), iconColor: this.palette.textSecondary, btnSize: 36, iconSize: 16, onTap: () => this.onDelete(this.item.id) })
     }.width('100%').padding({ left: 16, right: 8, top: 11, bottom: 11 }).alignItems(VerticalAlign.Center).onClick(() => this.onOpen(this.item.url))
   }
 }
@@ -117,7 +117,7 @@ struct OfflineRow {
         Text(UrlHelper.displayTitle(this.item.title, this.item.url, this.item.url)).fontSize(15).fontWeight(FontWeight.Medium).fontColor(this.palette.textPrimary).maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
         Text(`离线归档 · ${UrlHelper.formatDisplayHost(this.item.url) || this.item.url}`).fontSize(12).fontColor(this.palette.textSecondary).maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
       }.alignItems(HorizontalAlign.Start).layoutWeight(1)
-      CircleIconBtn({ icon: $r('app.media.ic_delete'), iconColor: this.palette.textSecondary, btnSize: 36, iconSize: 16, onTap: () => this.onDelete(this.item) })
+      CircleIconBtn({ symbol: $r('sys.symbol.trash'), iconColor: this.palette.textSecondary, btnSize: 36, iconSize: 16, onTap: () => this.onDelete(this.item) })
     }.width('100%').padding({ left: 16, right: 10, top: 12, bottom: 12 }).alignItems(VerticalAlign.Center).onClick(() => this.onOpen(this.item))
   }
 }
@@ -368,7 +368,7 @@ export struct PanelsOverlay {
                           ForEach(this.bookmarkBreadcrumbs, (crumb: BookmarkBreadcrumb, idx: number) => {
                             Row({ space: 4 }) {
                               if (idx > 0) {
-                                Image($r('app.media.ic_chevron_right')).width(14).height(14).fillColor(this.palette.textSecondary)
+                                SymbolGlyph($r('sys.symbol.chevron_right')).fontSize(12).fontColor([this.palette.textSecondary])
                               }
                               Text(crumb.label)
                                 .fontSize(12.5)
@@ -388,7 +388,7 @@ export struct PanelsOverlay {
                           }, (c: BookmarkBreadcrumb) => `${c.path}_${c.isCurrent}`)
                         }.padding({ left: 16, right: 16, bottom: 8 }).alignItems(VerticalAlign.Center)
                       }
-                      .scrollable(ScrollDirection.Horizontal).scrollBar(BarState.Off)
+                      .scrollable(ScrollDirection.Horizontal).scrollBar(BarState.Off).edgeEffect(EdgeEffect.Spring)
                       .align(Alignment.Start).width('100%')
                     }
 
@@ -448,6 +448,7 @@ export struct PanelsOverlay {
             }
             .cachedCount(6).width('100%').height('100%').constraintSize({ maxWidth: this.layout.settingsMaxWidth })
             .padding({ left: this.windowSafeInsets.safeLeft, right: this.windowSafeInsets.safeRight }).contentEndOffset(20)
+            .edgeEffect(EdgeEffect.Spring)
             .expandSafeArea([SafeAreaType.SYSTEM], this.windowSafeInsets.isPortraitThreeButton ? [SafeAreaEdge.TOP] : [SafeAreaEdge.TOP, SafeAreaEdge.BOTTOM])
             .onDidScroll(() => this.updateScrolled(this.bookmarksScroller))
           }.width('100%').height('100%').alignItems(HorizontalAlign.Center)
@@ -485,6 +486,7 @@ export struct PanelsOverlay {
             }
             .cachedCount(6).width('100%').height('100%').constraintSize({ maxWidth: this.layout.settingsMaxWidth })
             .padding({ left: this.windowSafeInsets.safeLeft, right: this.windowSafeInsets.safeRight }).contentEndOffset(20)
+            .edgeEffect(EdgeEffect.Spring)
             .expandSafeArea([SafeAreaType.SYSTEM], this.windowSafeInsets.isPortraitThreeButton ? [SafeAreaEdge.TOP] : [SafeAreaEdge.TOP, SafeAreaEdge.BOTTOM])
             .onDidScroll(() => this.updateScrolled(this.offlineScroller))
           }.width('100%').height('100%').alignItems(HorizontalAlign.Center)
@@ -526,6 +528,7 @@ export struct PanelsOverlay {
             }
             .cachedCount(6).width('100%').height('100%').constraintSize({ maxWidth: this.layout.settingsMaxWidth })
             .padding({ left: this.windowSafeInsets.safeLeft, right: this.windowSafeInsets.safeRight }).contentEndOffset(20)
+            .edgeEffect(EdgeEffect.Spring)
             .expandSafeArea([SafeAreaType.SYSTEM], this.windowSafeInsets.isPortraitThreeButton ? [SafeAreaEdge.TOP] : [SafeAreaEdge.TOP, SafeAreaEdge.BOTTOM])
             .onDidScroll(() => this.updateScrolled(this.historyScroller))
           }.width('100%').height('100%').alignItems(HorizontalAlign.Center)
