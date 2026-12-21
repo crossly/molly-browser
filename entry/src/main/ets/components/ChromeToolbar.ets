@@ -113,7 +113,7 @@ export struct ChromeToolbar {
   }
   private pullReadyAccentTint(): string {
     if (this.palette.isIncognito) { return '#CCC58AF9'; }
-    return this.palette.isDark ? '#CC3CD093' : '#CC0F7650';
+    return this.palette.isDark ? '#CC66B8FF' : '#CC185EA8';
   }
   private shouldMirror(): boolean { return this.smartAdaptiveLayout && this.effectiveHand === 'left'; }
   private sideDockCollapsedHeight(): number {
@@ -676,7 +676,7 @@ export struct ChromeToolbar {
         .width(38).height(38).backgroundColor(this.palette.accent)
         .shadow({
           radius: 10,
-          color: this.palette.isIncognito ? '#40C58AF9' : (this.palette.isDark ? '#383CD093' : '#300F7650'),
+          color: this.palette.isIncognito ? '#40C58AF9' : (this.palette.isDark ? '#3866B8FF' : '#30185EA8'),
           offsetX: 0,
           offsetY: 3
         })

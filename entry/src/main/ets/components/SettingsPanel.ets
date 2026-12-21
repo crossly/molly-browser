@@ -251,7 +251,7 @@ export struct SettingsPanel {
       Column() {
         Row({ space: 14 }) {
           Image($r('app.media.ic_molly_logo')).width(52).height(52).borderRadius(RADIUS_SUBCARD).objectFit(ImageFit.Cover)
-            .shadow({ radius: 14, color: this.palette.isDark ? '#383CD093' : '#280F7650', offsetX: 0, offsetY: 4 })
+            .shadow({ radius: 14, color: this.palette.isDark ? '#3866B8FF' : '#28185EA8', offsetX: 0, offsetY: 4 })
           Column({ space: 3 }) {
             Row({ space: 8 }) {
               Text(`${AppVersion.APP_NAME_ZH} · ${AppVersion.APP_NAME_EN}`).fontSize(17).fontWeight(FontWeight.Bold).fontColor(this.palette.textPrimary)

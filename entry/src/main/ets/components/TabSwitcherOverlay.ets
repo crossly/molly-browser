@@ -330,7 +330,7 @@ export struct TabSwitcherOverlay {
       }
         .padding({ left: 16, right: 18 }).alignItems(VerticalAlign.Center)
     }.height(52).borderRadius(26).backgroundColor(this.palette.accent)
-      .shadow({ radius: 20, color: this.palette.isIncognito ? '#42C58AF9' : (this.palette.isDark ? '#423CD093' : '#360F7650'), offsetX: 0, offsetY: 6 })
+      .shadow({ radius: 20, color: this.palette.isIncognito ? '#42C58AF9' : (this.palette.isDark ? '#4266B8FF' : '#36185EA8'), offsetX: 0, offsetY: 6 })
       .onClick(() => this.onNewTab(this.showingIncognito))
   }
 

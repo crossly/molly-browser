@@ -198,9 +198,9 @@ node scripts/bump-version.mjs [build|patch|minor|major]
 
 ```text
 molly-browser/
-├── AppScope/                     # 应用全局配置（app.json5、多语言名称、东方竹青莫比乌斯 WebP 分层图标）
-├── assets/                       # 应用图标（1024×1024 东方竹青莫比乌斯主视觉）与多形态商店预览截图
-├── docs/                         # 东方竹青莫比乌斯图标视觉与无损渐变分层规范（ICON_DESIGN_SPEC.md）
+├── AppScope/                     # 应用全局配置（app.json5、多语言名称、晴空霁蓝莫比乌斯 WebP 分层图标）
+├── assets/                       # 应用图标（1024×1024 晴空霁蓝莫比乌斯主视觉）与多形态商店预览截图
+├── docs/                         # 晴空霁蓝莫比乌斯图标视觉与高锐度渐变分层规范（ICON_DESIGN_SPEC.md）
 ├── entry/src/main/ets/
 │   ├── entryability/             # EntryAbility（窗口安全区/键盘避让、减少动态效果、内核预热）
 │   ├── pages/                    # Index.ets（浏览器主容器、状态栏融合层、ArkWeb 多标签与返回栈）

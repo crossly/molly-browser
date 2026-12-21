@@ -52,7 +52,7 @@ export struct PullToRefreshIndicator {
       .width(44).height(44).borderRadius(22)
       .attributeModifier(glassSurface(GlassSurface.FLOATING_PILL, this.palette, {
         tintColor: this.isReached()
-          ? (this.palette.isIncognito ? '#42C58AF9' : (this.palette.isDark ? '#423CD093' : '#330F7650'))
+          ? (this.palette.isIncognito ? '#42C58AF9' : (this.palette.isDark ? '#4266B8FF' : '#33185EA8'))
           : undefined,
         shadowRadius: 18
       }))
