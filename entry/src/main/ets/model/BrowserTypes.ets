@@ -213,6 +213,8 @@ export class BrowserTab {
   themeColorNativeDark: boolean = false;
   navSeq: number = 0;
   committedHost: string = '';
+  hasCommittedPage: boolean = false;
+  originTabId: string = '';
   private _controller: webview.WebviewController | null = null;
 
   public get controller(): webview.WebviewController {
@@ -252,6 +254,14 @@ export interface GroupClearPartition {
 
 export function canCloseTab(tab: BrowserTab | undefined | null): boolean {
   return tab !== undefined && tab !== null && !tab.isLocked;
+}
+
+/**
+ * Returns true when a direct-download navigation left a transient blank tab
+ * that has never rendered a real webpage and can safely auto-close once DownloadManager takes over.
+ */
+export function shouldAutoCloseDownloadTab(tab: BrowserTab | undefined | null): boolean {
+  return tab !== undefined && tab !== null && !tab.isNewTab && !tab.hasCommittedPage && !tab.canGoBack && canCloseTab(tab);
 }
 
 export function countLockedTabsInGroup(tabs: BrowserTab[], incognito: boolean): number {

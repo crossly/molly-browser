@@ -9,13 +9,15 @@ export interface SampledThemeColor {
 }
 
 /**
- * Universal W3C status-bar color fusion engine (Meta-First + Fast 3-Point Top-Edge Consensus).
+ * Universal W3C status-bar color fusion engine (Visual-Edge-First + 7-Point Consensus).
  * Strictly zero domain, URL, or site-specific selector hardcoding:
- *  1) W3C <meta name="theme-color"> (respecting media queries) checked first to avoid DOM reflows
- *  2) 3-point top-edge rendered background consensus via document.elementsFromPoint
- *     (capped at 5 layers, 4-level WeakMap-memoized ancestor opacity, gradient & CSS Color 4 canvas parsing)
+ *  1) 7-point top-edge rendered background consensus via document.elementsFromPoint
+ *     (WeakMap-memoized ancestor opacity up to 16 levels, linear/radial gradient direction
+ *      handling, and 1x1 offscreen Canvas fallback for CSS Color 4 & named colors)
+ *  2) W3C <meta name="theme-color"> (respecting media queries) when top edge is a full-bleed
+ *     hero media surface or lacks solid majority consensus (>= 4/7)
  *  3) document.body / document.documentElement background fallback
- *  4) Dual-channel delivery: document_start observer/scroll push + O(1) runJavaScript pull
+ *  4) Dual-channel delivery: document_start observer/scroll/transition push + O(1) runJavaScript pull
  *  5) Exact WCAG 2.1 contrast-maximizing icon inversion + Chromium-aligned force-dark mapping
  */
 export class StatusBarColorEngine {
@@ -154,7 +156,7 @@ function isHeroMediaElement(el,vw){
 function effectiveOpacity(el,opCache,firstCs){
   if(opCache&&opCache.has(el))return opCache.get(el);
   var op=1,cur=el,hops=0;
-  while(cur&&cur.nodeType===1&&hops<4){
+  while(cur&&cur.nodeType===1&&hops<16){
     if(hops>0&&opCache&&opCache.has(cur)){op*=opCache.get(cur);break;}
     var cs=(hops===0&&firstCs)?firstCs:window.getComputedStyle(cur);
     if(cs){
@@ -169,13 +171,13 @@ function effectiveOpacity(el,opCache,firstCs){
   if(opCache)opCache.set(el,op);
   return op;
 }
-function samplePoint(x,y,vw,opCache,rootRgb){
+function samplePoint(x,y,vw,opCache,rootRgb,darkBackdrop){
   try{
     if(!document.elementsFromPoint)return {rgb:null,hero:false};
     var els=document.elementsFromPoint(x,y);
     if(!els||!els.length)return {rgb:null,hero:false};
     var layers=[],hero=false;
-    for(var i=0;i<els.length&&i<10&&layers.length<5;i++){
+    for(var i=0;i<els.length&&i<32&&layers.length<6;i++){
       var el=els[i];
       if(!el||el.nodeType!==1)continue;
       var cs=window.getComputedStyle(el);
@@ -206,19 +208,19 @@ function samplePoint(x,y,vw,opCache,rootRgb){
     }
     if(!layers.length)return {rgb:null,hero:hero};
     var acc=layers[layers.length-1];
-    if(acc[3]<0.96)acc=blend(acc,rootRgb||[255,255,255,1]);
+    if(acc[3]<0.96)acc=blend(acc,rootRgb||(darkBackdrop?[11,11,13,1]:[247,245,244,1]));
     for(var j=layers.length-2;j>=0;j--){acc=blend(layers[j],acc);}
     return {rgb:acc,hero:hero};
   }catch(_){return {rgb:null,hero:false};}
 }
-function sampleTopEdge(rootRgb){
+function sampleTopEdge(rootRgb,darkBackdrop){
   try{
     var w=window.innerWidth||0;
     if(w<40)return {hex:'',count:0,heroHits:0};
-    var fracs=[0.15,0.50,0.85],counts={},bestHex='',bestCount=0,firstHex='',heroHits=0;
+    var fracs=[0.08,0.22,0.36,0.50,0.64,0.78,0.92],counts={},bestHex='',bestCount=0,firstHex='',heroHits=0;
     var opCache=typeof WeakMap==='function'?new WeakMap():null;
     for(var i=0;i<fracs.length;i++){
-      var pt=samplePoint(Math.max(1,Math.round(w*fracs[i])),6,w,opCache,rootRgb);
+      var pt=samplePoint(Math.max(1,Math.round(w*fracs[i])),6,w,opCache,rootRgb,darkBackdrop);
       if(pt.hero)heroHits++;
       if(!pt.rgb)continue;
       var hex=rgbToHex(pt.rgb[0],pt.rgb[1],pt.rgb[2]);
@@ -232,15 +234,26 @@ function sampleTopEdge(rootRgb){
 function computePayload(){
   try{
     var root=readRootInfo(),nativeDark=root.nativeDark,hex='';
+    var darkBackdrop=nativeDark;
+    if(!darkBackdrop){try{darkBackdrop=!!(window.matchMedia&&window.matchMedia('(prefers-color-scheme: dark)').matches);}catch(_){}}
+    var edge=sampleTopEdge(root.rootRgb,darkBackdrop);
     var meta=readMetaThemeColor();
+    // Visual-Edge-First: when an explicit theme-color exists, require majority top-edge consensus (>=4/7)
+    // to override it; without theme-color, accept any solid top-edge consensus (>=2/7).
+    // When both top-edge and root canvas are transparent, emit empty hex so host fuses with actual <Web> pageBg.
     if(meta){
-      hex=rgbToHex(meta.rgb[0],meta.rgb[1],meta.rgb[2]);
-      if(meta.fromDarkMedia)nativeDark=true;
-    }else{
-      var edge=sampleTopEdge(root.rootRgb);
-      if(edge.hex){hex=edge.hex;}
-      else if(root.rootRgb){hex=rgbToHex(root.rootRgb[0],root.rootRgb[1],root.rootRgb[2]);}
-      else if(!nativeDark){hex='#FFFFFF';}
+      if(edge.hex&&edge.heroHits<4&&edge.count>=4){
+        hex=edge.hex;
+      }else{
+        hex=rgbToHex(meta.rgb[0],meta.rgb[1],meta.rgb[2]);
+        if(meta.fromDarkMedia)nativeDark=true;
+      }
+    }else if(edge.hex&&edge.heroHits<4&&edge.count>=2){
+      hex=edge.hex;
+    }else if(edge.hex){
+      hex=edge.hex;
+    }else if(root.rootRgb){
+      hex=rgbToHex(root.rootRgb[0],root.rootRgb[1],root.rootRgb[2]);
     }
     if(hex){
       var c=parseCssColor(hex);
@@ -299,6 +312,7 @@ function startObservers(){
   }catch(_){}
   window.addEventListener('scroll',scheduleScroll,{capture:true,passive:true});
   window.addEventListener('resize',scheduleMut,{passive:true});
+  document.addEventListener('transitionend',scheduleMut,{capture:true,passive:true});
   if(window.matchMedia){
     try{window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change',scheduleMut);}catch(_){}
   }

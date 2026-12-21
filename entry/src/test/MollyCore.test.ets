@@ -1,7 +1,8 @@
 import { describe, beforeEach, afterEach, it, expect } from '@ohos/hypium';
 import {
   BookmarkItem, BrowserTab, canCloseTab, countLockedTabsInGroup, partitionTabsForGroupClear, RenderModeSetting,
-  SearchEngineId, SIDE_DOCK_RATIO_MAX, SIDE_DOCK_RATIO_MIN, ThemeMode, ToolbarPosition, UserAgentPresetId
+  SearchEngineId, shouldAutoCloseDownloadTab, SIDE_DOCK_RATIO_MAX, SIDE_DOCK_RATIO_MIN, ThemeMode, ToolbarPosition,
+  UserAgentPresetId
 } from '../main/ets/model/BrowserTypes';
 import { resolvePalette } from '../main/ets/theme/BrowserTheme';
 import { GestureController } from '../main/ets/engine/GestureController';
@@ -1233,11 +1234,15 @@ export default function mollyCoreTest(): void {
       expect(lightParsed.valid).assertTrue();
       expect(lightParsed.hex).assertEqual('#FFFFFF');
       expect(lightParsed.pageNativeDark).assertFalse();
-      // Native-dark transparent UA canvas ('|1') is valid and must NOT be dropped
+      // Native-dark & transparent UA canvas ('|1' and '|0') are valid and must NOT be dropped
       const nativeDarkCanvas = StatusBarColorEngine.parseBridgePayload('|1');
       expect(nativeDarkCanvas.valid).assertTrue();
       expect(nativeDarkCanvas.hex).assertEqual('');
       expect(nativeDarkCanvas.pageNativeDark).assertTrue();
+      const transparentCanvas = StatusBarColorEngine.parseBridgePayload('|0');
+      expect(transparentCanvas.valid).assertTrue();
+      expect(transparentCanvas.hex).assertEqual('');
+      expect(transparentCanvas.pageNativeDark).assertFalse();
       expect(StatusBarColorEngine.getSampleOnceExpression().includes('computePayload')).assertTrue();
 
       // Exact WCAG 2.1 dual-endpoint contrast: mid-gray & pastels (#A0A0A0, #F28B82) choose dark icons;
@@ -1261,8 +1266,9 @@ export default function mollyCoreTest(): void {
       expect(StatusBarColorEngine.resolveEffectiveStatusBarColor('#FFFFFF', false, darkPalette, true)).assertEqual('#121212');
       expect(StatusBarColorEngine.isLightColor(StatusBarColorEngine.resolveEffectiveStatusBarColor('#B0B0B0', false, darkPalette, true))).assertFalse();
       expect(StatusBarColorEngine.resolveEffectiveStatusBarColor('#FFFFFF', false, incognitoPalette, true)).assertEqual('#121212');
-      // forceWebDark=false preserves actual light webpage color so status bar stays fused
+      // forceWebDark=false preserves actual light webpage color, and transparent roots fuse with <Web> pageBg
       expect(StatusBarColorEngine.resolveEffectiveStatusBarColor('#FFFFFF', false, darkPalette, false)).assertEqual('#FFFFFF');
+      expect(StatusBarColorEngine.resolveEffectiveStatusBarColor('', false, darkPalette, false)).assertEqual(darkPalette.pageBg);
       // native-dark webpages keep their exact dark header tint even with forceWebDark enabled
       expect(StatusBarColorEngine.resolveEffectiveStatusBarColor('#0D1117', true, darkPalette, true)).assertEqual('#0D1117');
 
@@ -1311,6 +1317,20 @@ export default function mollyCoreTest(): void {
       const clearAllNormal = partitionTabsForGroupClear([t1, t2], false);
       expect(clearAllNormal.closedTabs.length).assertEqual(2);
       expect(clearAllNormal.lockedKeptCount).assertEqual(0);
+
+      // Direct-download transient blank tab auto-close policy
+      const dlBlank = new BrowserTab('dl1', 'https://example.com/app.hap', false, false);
+      expect(shouldAutoCloseDownloadTab(dlBlank)).assertTrue();
+      dlBlank.isLocked = true;
+      expect(shouldAutoCloseDownloadTab(dlBlank)).assertFalse();
+      const dlCommitted = new BrowserTab('dl2', 'https://example.com/releases', false, false);
+      dlCommitted.hasCommittedPage = true;
+      expect(shouldAutoCloseDownloadTab(dlCommitted)).assertFalse();
+      const dlWithHistory = new BrowserTab('dl3', 'https://example.com/file.zip', false, false);
+      dlWithHistory.canGoBack = true;
+      expect(shouldAutoCloseDownloadTab(dlWithHistory)).assertFalse();
+      const dlNtp = new BrowserTab('dl4', '', false, false);
+      expect(shouldAutoCloseDownloadTab(dlNtp)).assertFalse();
     });
   });
 }

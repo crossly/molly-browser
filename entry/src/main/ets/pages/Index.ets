@@ -6,7 +6,8 @@ import { picker } from '@kit.CoreFileKit';
 import {
   AdBlockSubscription, BookmarkItem, BrowserSettings, BrowserTab, canCloseTab, cloneSettings, createDefaultSettings,
   DEFAULT_SHORTCUTS, FabPositionMode, getSearchEngineOption, HistoryItem, OfflinePageItem, OmniboxRecentEntry,
-  partitionTabsForGroupClear, PersistedTabSnapshot, QuickShortcut, RecentlyClosedTab, ToolbarPosition
+  partitionTabsForGroupClear, PersistedTabSnapshot, QuickShortcut, RecentlyClosedTab, shouldAutoCloseDownloadTab,
+  ToolbarPosition
 } from '../model/BrowserTypes';
 import {
   ChromeViewportMetrics, classifyFormFactor, createDefaultLayoutMetrics, createDefaultWindowSafeInsets,
@@ -221,6 +222,7 @@ struct Index {
   private scrollFreezeUntil: number = 0;
   private tabSeq: number = 1; private loaded: boolean = false; private secondaryHydrated: boolean = false;
   private adBlockerReady: boolean = false; private webMountReady: boolean = false; private firstAppearDone: boolean = false;
+  private isPageDisposed: boolean = false;
 
   aboutToAppear(): void {
     try { this.getUIContext().setKeyboardAvoidMode(KeyboardAvoidMode.RESIZE); } catch (_ke) {}
@@ -234,6 +236,7 @@ struct Index {
   }
 
   aboutToDisappear(): void {
+    this.isPageDisposed = true;
     if (this.isFullScreenVideo || this.isMediaPlayerFullscreen) { this.setFullScreenWindowMode(false); }
     this.gripService.stop(); this.clearTimers(); this.dismissContextMenu();
     this.resolveJsDialog(false, '', false); this.clearAllPendingPermissions(); this.persistSession();
@@ -797,6 +800,7 @@ struct Index {
     const inc = active !== null ? active.isIncognito : this.activeIsIncognito;
     const originTabId = active !== null ? active.id : this.activeTabId;
     const spawned = this.makeTab(rec.targetUrl, inc, this.settings.desktopModeDefault);
+    spawned.originTabId = originTabId;
     AdBlocker.allowSiteTemporarily(spawned.id, rec.targetUrl);
     this.tabs = [...this.tabs, spawned];
     this.tabAddedPulseSeq++;
@@ -915,6 +919,7 @@ struct Index {
     const restored: BrowserTab[] = [];
     for (let i = 0; i < session.tabs.length; i++) {
       const s = session.tabs[i]; const tab = this.makeTab(s.url, false, s.isDesktopMode, s.title, s.isLocked === true);
+      tab.hasCommittedPage = !tab.isNewTab && tab.url.length > 0;
       if (!tab.isNewTab && i !== session.activeIndex) { tab.isSleeping = true; }
       restored.push(tab);
     }
@@ -1169,6 +1174,7 @@ struct Index {
     const prevTabId = this.activeTabId;
     const hadTabs = this.tabs.length > 0;
     const tab = this.makeTab(url, incognito, this.settings.desktopModeDefault);
+    if (hadTabs && prevTabId.length > 0 && prevTabId !== tab.id) { tab.originTabId = prevTabId; }
     this.tabs = [...this.tabs, tab];
     if (hadTabs) { this.tabAddedPulseSeq++; }
     if (url.length > 0) { KernelOptimizer.preconnectUrl(url); }
@@ -1705,6 +1711,61 @@ struct Index {
       this.toast(`已切换 UA：${UserAgentManager.getPresetById(next.userAgentPreset).name}`);
     }
     this.applyMemory(); this.syncState();
+  }
+
+  private handleTabDownloadStarted(tabId: string, _url: string, _fileName: string): void {
+    setTimeout(() => {
+      if (this.isPageDisposed) { return; }
+      const tab = this.tabs.find((t: BrowserTab) => t.id === tabId);
+      if (!tab) { return; }
+      if (shouldAutoCloseDownloadTab(tab)) {
+        const sameGroup = this.tabs.filter((t: BrowserTab) => t.isIncognito === tab.isIncognito);
+        if (sameGroup.length > 1) {
+          const originOk = tab.originTabId.length > 0 && tab.originTabId !== tab.id &&
+            sameGroup.some((t: BrowserTab) => t.id === tab.originTabId);
+          let nextId = '';
+          if (originOk) {
+            nextId = tab.originTabId;
+          } else {
+            for (let i = sameGroup.length - 1; i >= 0; i--) {
+              if (sameGroup[i].id !== tab.id) { nextId = sameGroup[i].id; break; }
+            }
+          }
+          const wasActive = tab.id === this.activeTabId;
+          this.disposeTab(tab);
+          this.tabs = this.tabs.filter((t: BrowserTab) => t.id !== tab.id);
+          if (this.pendingUndo !== null && !this.pendingUndo.isDestructive) {
+            this.pendingUndo = null; this.undoBannerText = ''; this.undoActionLabel = '撤销';
+            if (this.undoTimerId !== -1) { clearTimeout(this.undoTimerId); this.undoTimerId = -1; }
+          }
+          if (wasActive && nextId.length > 0) {
+            this.activateTab(nextId);
+          } else {
+            this.applyMemory(); this.syncState(); this.persistSession();
+          }
+        } else {
+          // Sole tab in its group: return cleanly to New Tab Page instead of hanging as a blank screen
+          this.disposeTab(tab);
+          tab.isNewTab = true; tab.url = ''; tab.title = tab.isIncognito ? '无痕标签页' : '新标签页';
+          tab.isLoading = false; tab.progress = 0; tab.loadError = '';
+          tab.themeColor = ''; tab.themeColorNativeDark = false; tab.committedHost = '';
+          tab.hasCommittedPage = false; tab.originTabId = '';
+          this.applyMemory(); this.syncState(); this.persistSession();
+        }
+        return;
+      }
+      // Existing webpage triggered a direct download in-place: keep page open and clear any stuck loading/URL state
+      tab.isLoading = false; tab.progress = 100;
+      if (tab.isControllerAttached) {
+        try {
+          const liveUrl = tab.controller.getUrl();
+          if (liveUrl && liveUrl.length > 0 && liveUrl !== 'about:blank') { tab.url = liveUrl; }
+          const liveTitle = tab.controller.getTitle();
+          if (liveTitle && liveTitle.length > 0) { tab.title = liveTitle; }
+        } catch (_e) {}
+      }
+      this.syncState();
+    }, 120);
   }
 
   private handleDownloadsUpdated(recs: DownloadRecord[]): void {
@@ -2345,9 +2406,13 @@ struct Index {
                 if (this.settings.mediaSnifferEnabled) { this.attachMediaBridge(tab); }
                 if (this.settings.pullToRefreshEnabled) { this.attachPtrBridge(tab); }
                 this.attachThemeColorBridge(tab);
-                this.downloadManager.attachToController(tab.controller, this.appSubDir('downloads'), (recs: DownloadRecord[]) => {
-                  this.handleDownloadsUpdated(recs);
-                });
+                this.downloadManager.attachToController(
+                  tab.controller,
+                  this.appSubDir('downloads'),
+                  (recs: DownloadRecord[]) => { this.handleDownloadsUpdated(recs); },
+                  tab.id,
+                  (tid: string, u: string, f: string) => { this.handleTabDownloadStarted(tid, u, f); }
+                );
                 KernelOptimizer.syncTabActivity(this.tabs, this.activeTabId);
               })
               .onAdsBlocked((e) => {
@@ -2476,10 +2541,16 @@ struct Index {
                 }
               })
               .onPageVisible(() => {
+                if (!tab.isNewTab && tab.url.length > 0 && tab.url !== 'about:blank') {
+                  tab.hasCommittedPage = true;
+                }
                 this.sampleTabThemeColor(tab);
               })
               .onPageEnd((e) => {
                 if (e?.url) { tab.url = e.url; }
+                if (!tab.isNewTab && tab.url.length > 0 && tab.url !== 'about:blank' && tab.loadError.length === 0) {
+                  tab.hasCommittedPage = true;
+                }
                 tab.isLoading = false; tab.progress = 100; if (tab.id === this.activeTabId) { this.isPullRefreshing = false; }
                 PerformanceMonitor.recordPageEnd(tab.id);
                 if (tab.isControllerAttached) {
@@ -2592,6 +2663,7 @@ struct Index {
                 }
 
                 const spawned = this.makeTab(rawTarget, tab.isIncognito, this.settings.desktopModeDefault);
+                spawned.originTabId = tab.id;
                 this.tabs = [...this.tabs, spawned];
                 this.tabAddedPulseSeq++;
                 this.activateTab(spawned.id);

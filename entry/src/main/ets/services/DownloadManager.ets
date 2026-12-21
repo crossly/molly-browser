@@ -7,6 +7,7 @@ import { DownloadNotificationService } from './DownloadNotificationService';
 
 export type DownloadState = 'downloading' | 'paused' | 'completed' | 'failed' | 'canceled';
 export type DownloadStateListener = (records: DownloadRecord[]) => void;
+export type DownloadTabStartedListener = (tabId: string, url: string, fileName: string) => void;
 
 interface ActiveStreamTask {
   req: http.HttpRequest | null;
@@ -96,6 +97,7 @@ export class DownloadManager {
   private hostContext: common.UIAbilityContext | undefined = undefined;
   private listener: DownloadStateListener | null = null;
   private dirListener: ((isSystem: boolean, dir: string) => void) | null = null;
+  private tabStartedListener: DownloadTabStartedListener | null = null;
   private managerDelegateBound: boolean = false;
   private hydrated: boolean = false;
   private authInFlight: Promise<string> | null = null;
@@ -210,6 +212,7 @@ export class DownloadManager {
   public detachUiListeners(): void {
     this.listener = null;
     this.dirListener = null;
+    this.tabStartedListener = null;
     this.hostContext = undefined;
   }
 
@@ -277,18 +280,36 @@ export class DownloadManager {
     return this.authInFlight;
   }
 
-  public attachToController(controller: webview.WebviewController, downloadDir: string, onStateChange: DownloadStateListener): void {
+  public attachToController(
+    controller: webview.WebviewController,
+    downloadDir: string,
+    onStateChange: DownloadStateListener,
+    tabId: string = '',
+    onTabDownloadStarted?: DownloadTabStartedListener
+  ): void {
     const dir = this.trimDir(downloadDir); if (dir.length > 0) { this.sandboxDir = dir; }
-    this.listener = onStateChange; this.ensureDir(this.getEffectiveDownloadDir());
+    this.listener = onStateChange;
+    if (onTabDownloadStarted) { this.tabStartedListener = onTabDownloadStarted; }
+    this.ensureDir(this.getEffectiveDownloadDir());
     if (this.delegate === null) {
       const d = new webview.WebDownloadDelegate();
-      d.onBeforeDownload((item: webview.WebDownloadItem) => { this.onBefore(item); });
+      d.onBeforeDownload((item: webview.WebDownloadItem) => { this.onBefore(item, ''); });
       d.onDownloadUpdated((item: webview.WebDownloadItem) => { this.onUpdate(item); });
       d.onDownloadFinish((item: webview.WebDownloadItem) => { this.onFinish(item); });
       d.onDownloadFailed((item: webview.WebDownloadItem) => { this.onFailed(item); });
       this.delegate = d;
     }
-    try { controller.setDownloadDelegate(this.delegate); } catch (_err) {}
+    let controllerDelegate: webview.WebDownloadDelegate = this.delegate;
+    if (tabId.length > 0) {
+      const boundTabId = tabId;
+      const td = new webview.WebDownloadDelegate();
+      td.onBeforeDownload((item: webview.WebDownloadItem) => { this.onBefore(item, boundTabId); });
+      td.onDownloadUpdated((item: webview.WebDownloadItem) => { this.onUpdate(item); });
+      td.onDownloadFinish((item: webview.WebDownloadItem) => { this.onFinish(item); });
+      td.onDownloadFailed((item: webview.WebDownloadItem) => { this.onFailed(item); });
+      controllerDelegate = td;
+    }
+    try { controller.setDownloadDelegate(controllerDelegate); } catch (_err) {}
     if (!this.managerDelegateBound) { try { webview.WebDownloadManager.setDownloadDelegate(this.delegate); this.managerDelegateBound = true; } catch (_err) {} }
   }
 
@@ -983,7 +1004,7 @@ export class DownloadManager {
     this.persistRecords(); this.emit();
   }
 
-  private onBefore(item: webview.WebDownloadItem): void {
+  private onBefore(item: webview.WebDownloadItem, sourceTabId: string = ''): void {
     const guid = item.getGuid(); this.activeItems.set(guid, item);
     const startInDir = (targetDir: string): void => {
       this.ensureDir(targetDir);
@@ -994,8 +1015,14 @@ export class DownloadManager {
       rec.percent = DownloadManager.pct(item.getPercentComplete(), rec.receivedBytes, rec.totalBytes);
       try { item.start(savePath); } catch (_err) { this.patch(guid, 'failed', 0); }
       this.persistRecords(); this.lastNotifyAt.set(guid, Date.now()); this.emit();
-      if (rec.state === 'downloading') { DownloadNotificationService.onDownloadStarted(rec, this.getActiveCount()); }
-      else { DownloadNotificationService.onDownloadFailed(rec, this.firstActive(), this.getActiveCount()); }
+      if (rec.state === 'downloading') {
+        DownloadNotificationService.onDownloadStarted(rec, this.getActiveCount());
+        if (sourceTabId.length > 0 && this.tabStartedListener !== null) {
+          this.tabStartedListener(sourceTabId, rec.url, rec.fileName);
+        }
+      } else {
+        DownloadNotificationService.onDownloadFailed(rec, this.firstActive(), this.getActiveCount());
+      }
     };
     if (this.systemDownloadDir.length > 0 && this.exists(this.systemDownloadDir)) { startInDir(this.systemDownloadDir); return; }
     this.requestSystemDownloadDir().then((sysDir: string) => startInDir(sysDir.length > 0 ? sysDir : this.sandboxDir)).catch(() => startInDir(this.sandboxDir));
