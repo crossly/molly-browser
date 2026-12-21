@@ -5,20 +5,20 @@
 <h1 align="center">茉莉浏览器 · Molly</h1>
 
 <p align="center">
-  面向 <strong>HarmonyOS NEXT</strong> 多形态设备的轻量级原生浏览器（约 <strong>1.78 MB</strong>）<br>
-  基于 <strong>ArkUI Stage 模型</strong> 与 <strong>ArkWeb（原生 Chromium Blink + V8 内核）</strong> 构建
+  面向 <strong>HarmonyOS NEXT / HarmonyOS 7.0</strong> 多形态设备的轻量级原生浏览器（未签名约 <strong>1.83 MB</strong>，签名约 <strong>1.89 MB</strong>）<br>
+  基于 <strong>ArkUI Stage 模型</strong>、<strong>原生液态玻璃材质</strong> 与 <strong>ArkWeb（原生 Chromium Blink + V8 内核）</strong> 构建
 </p>
 
 <p align="center">
   <a href="https://github.com/crossly/molly-browser/releases">
-    <img src="https://img.shields.io/github/v/release/crossly/molly-browser?label=Release&color=2E7D32" alt="GitHub Release">
+    <img src="https://img.shields.io/github/v/release/crossly/molly-browser?label=Release&color=185EA8" alt="GitHub Release">
   </a>
   <a href="https://github.com/crossly/molly-browser/actions/workflows/release.yml">
     <img src="https://img.shields.io/github/actions/workflow/status/crossly/molly-browser/release.yml?label=Release%20Build" alt="Release Build">
   </a>
-  <img src="https://img.shields.io/badge/HarmonyOS-NEXT%20API%2012%2B-0A59F7" alt="HarmonyOS NEXT API 12+">
-  <img src="https://img.shields.io/badge/Engine-ArkWeb%20Chromium-1A73E8" alt="ArkWeb Chromium">
-  <img src="https://img.shields.io/badge/Size-~1.78%20MB-6A1B9A" alt="Package Size ~1.78 MB">
+  <img src="https://img.shields.io/badge/HarmonyOS-API%2012%20~%2026%20(7.0)-0A59F7" alt="HarmonyOS API 12 ~ 26">
+  <img src="https://img.shields.io/badge/Engine-ArkWeb%20Chromium-185EA8" alt="ArkWeb Chromium">
+  <img src="https://img.shields.io/badge/Size-~1.83%20MB-185EA8" alt="Package Size ~1.83 MB">
   <a href="https://t.me/mollybroswer">
     <img src="https://img.shields.io/badge/Telegram-%E8%AE%A8%E8%AE%BA%E7%BB%84-26A5E4?logo=telegram&logoColor=white" alt="Telegram 讨论组">
   </a>
@@ -109,16 +109,16 @@
 - **三层 AI 握持手自适应**：结合鸿蒙 AI 握持状态、按需重力姿态采样与触控分布，自动镜像单手工具栏、侧边悬浮胶囊停靠侧、菜单与站点面板方向以及多标签新建按钮位置。
 - **动态状态栏色彩融合**：
   - 保持原生安全区无遮挡布局，彻底避免网页顶部按钮被状态栏遮挡无法点击；
-  - 通过通用 W3C 顶缘 7 点视觉采样与计算样式合成，实时融合状态栏底色（兼容纯色、线性渐变、CSS Color 4、原生暗色与网页强制深色感知反演），依据 WCAG 2.1 双端精确对比度自动反色状态栏黑白图标，并与底部三键导航栏解耦、零 WebView 重排。
-- **全工具栏滑动手势与通用防误触下拉刷新**：
-  - **纵向滑展开多标签页**（自动定位至当前活跃标签；在管理器内关闭激活标签或撤销恢复时保持留在管理器内，不打断连续清理）；**横向滑切换标签**；长按后退/前进呼出历史栈、长按标签数弹快捷操作。
+  - 通过通用 W3C 顶缘 7 点视觉采样与透明根背景融合（视觉顶边优先），实时贴合网页顶栏底色（兼容纯色、线性渐变、CSS Color 4、透明顶栏、原生暗色与网页强制深色感知反演），依据 WCAG 2.1 双端精确对比度自动反色状态栏黑白图标，并与底部三键导航栏解耦、零 WebView 重排。
+- **全工具栏滑动手势、标签防误关锁定与通用防误触下拉刷新**：
+  - **纵向滑展开多标签页**（自动定位至当前活跃标签；支持**标签页防误关锁定**，锁定后禁止单页关闭与滑删并在清空同组时自动保留）；**横向滑切换标签**；长按后退/前进呼出历史栈、长按标签数弹快捷操作。
   - **通用防误触深度下拉刷新**：基于 W3C 标准（`VisualViewport` 缩放、`overscroll-behavior-y`、`touch-action`、嵌套可滚容器与 Shadow DOM 遍历）前置判定，大幅减少内滚页面与复杂 Web 应用中的误刷新。
-- **全仓统一视觉与无障碍动效**：统一浅色/深色/无痕语义色板令牌、组件规范与破坏性操作二次确认/撤销口径，全链路贯通系统「减少动态效果」无障碍设置。
+- **鸿蒙 7.0 原生液态玻璃与无障碍动效**：悬浮工具栏、侧边胶囊、半屏面板、更多菜单、站点浮层与弹窗全面接入系统原生液态玻璃材质（API 12–25 平滑降级光学玻璃）、温暖瓷白 / 黑曜石卡片质感、`SymbolGlyph` 系统图标、原生 `LoadingProgress` 与 120Hz 弹簧动效，全链路贯通系统「减少动态效果」无障碍设置。
 
 ### 2. 极致轻量、极速响应与 ArkWeb 内核优化
-- **约 1.78 MB 超小包体，即开即用**：纯血 ArkTS + ArkWeb 原生实现，应用图标与启动图无损转制 WebP 并开启 Release 混淆精简，冷启动无阻塞上屏。
-- **标准 EasyList 广告拦截与可视化元素点选（默认开启）**：接入 ArkWeb 原生 C++ 规则加速内核，内置 269 条通用基础规则，支持外部 EasyList 订阅（离线缓存与并行刷新）、自定义规则、`$popup` 弹窗规则、可视化「隐藏页面元素」点选器、单标签「锁定当前站点」与无痕会话纯内存隔离；自动拦截恶意外部 App 强制唤起协议（如 `baiduboxapp://`、`intent://`）。
-- **低内存渲染、智能休眠与列表虚拟化**：默认 `RenderProcessMode.SINGLE` 单渲染进程 + `BackForwardCache` 瞬时前进/后退；内置 **Memory Saver（内存省电模式）**按 LRU 自动休眠超限后台标签（上限可设 2～8），在「内核性能与省电中心」实时展示活跃/休眠状态与估算省电内存；历史、书签、离线页、下载与多标签列表全面接入 `LazyForEach` 虚拟化与 `@Observed`/`@Provide` 细粒度局部刷新。
+- **约 1.83 MB 超小原生包体，纯净零 Logo 冷启动**：纯血 ArkTS + ArkWeb 原生实现，高清莫比乌斯环 WebP 分层图标与白名单属性混淆精简（未签名约 1.83 MB / 签名约 1.89 MB），极简主题色启动页无闪烁上屏。
+- **标准 EasyList 广告拦截与多线程规则编译（默认开启）**：接入 ArkWeb 原生 C++ 规则加速内核，规则编译迁移至后台 `TaskPool` 异步执行不阻塞主线程；内置 269 条通用基础规则，支持外部 EasyList 订阅（离线缓存与并行刷新）、自定义规则、`$popup` 弹窗规则、可视化「隐藏页面元素」点选器、单标签「锁定当前站点」与无痕会话纯内存隔离；自动拦截恶意外部 App 强制唤起协议（如 `baiduboxapp://`、`intent://`）。
+- **低内存渲染、泄漏治理与全列表虚拟化**：默认 `RenderProcessMode.SINGLE` 单渲染进程 + `BackForwardCache` 瞬时前进/后退；内置 **Memory Saver（内存省电模式）**按 LRU 自动休眠超限后台标签（上限可设 2～8），完善 JS Bridge / `PixelMap` 引用计数 / 流式下载连接全生命周期回收；多标签、历史、书签、离线页、下载、媒体嗅探与站点权限全面接入 `LazyForEach` 虚拟化。
 
 ### 3. 按需网页视频嗅探、轻量播放器与流式下载（默认关闭）
 默认关闭以保证**零脚本注入、零额外开销**，可在设置中随时按需开启：
@@ -130,7 +130,7 @@
 - **网页权限中心与弹出式窗口管理**：提供「网站设置」全量权限管理，支持地理位置、摄像头、麦克风、屏幕共享、剪贴板、媒体自动播放与弹出式窗口的全局默认策略、单站独立覆盖与一键重置（支持撤销）；被拦截弹窗收纳至工具栏轻量计数徽章，支持随时查看、单次打开或信任当前站点；无痕模式下全部权限与记录走纯内存隔离。
 - **地址栏与多端书签互通**：点击搜索自动激活输入光标，空态优先展示近期通过地址栏搜索与直达的记录；内置百度、必应、搜狗、360、夸克、Google、DuckDuckGo、Yahoo 输入期一键快切；书签支持 **Chrome 通用 Netscape HTML / Chromium JSON 多级文件夹无损导入与导出**（自动去重并支持 4.5 秒撤销），主页快捷方式支持从收藏夹直接批量勾选。
 - **全场景真实 Favicon 缓存**：三级图标引擎（ArkWeb 实时抓拍 → 本地磁盘持久化离线复用 → 源站智能回退），覆盖首页、历史、书签、离线页、地址栏、多标签卡片与站点面板。
-- **系统公共下载目录 + 单通知进度提醒**：接入 `DocumentPickerMode.DOWNLOAD` 默认保存至系统「下载」目录，配合 `@kit.NotificationKit` 官方下载模板单条原位更新进度，点击已下载文件直接唤起系统「选择打开方式」或 ShareKit 分享。
+- **系统公共下载目录、直链自动关页 + 单通知进度提醒**：接入 `DocumentPickerMode.DOWNLOAD` 默认保存至系统「下载」目录，配合 `@kit.NotificationKit` 官方下载模板单条原位更新进度；打开直链下载并由下载管理接管后，自动关闭未渲染网页的临时空白标签并返回原页面；点击已下载文件直接唤起系统「选择打开方式」或 ShareKit 分享。
 - **阅读模式、可选深色适配与纯本地隐私**：内置极简阅读模式、网页文字缩放（85%～130%）、MHTML 离线网页归档、页内查找、无图模式、标签静音与无痕浏览；**「网页智能深色适配」默认关闭**作为可选项尊重网页原生配色；全应用零账号、零第三方统计/广告 SDK，首次隐私同意前零外网请求。
 
 ---
@@ -171,7 +171,7 @@ ohpm install --all
 # 构建 Debug 包（本地联调）
 hvigorw assembleHap --mode module -p module=entry@default -p product=default -p buildMode=debug --no-daemon
 
-# 构建 Release 未签名包（体积约 1.78 MB，已开启混淆优化）
+# 构建 Release 未签名包（体积约 1.83 MB，已开启白名单属性混淆优化）
 hvigorw assembleHap --mode module -p module=entry@default -p product=default -p buildMode=release --no-daemon
 ```
 
@@ -189,7 +189,7 @@ node scripts/bump-version.mjs [build|patch|minor|major]
 ## 自动发布（GitHub Actions）
 
 项目已配置 [`.github/workflows/release.yml`](.github/workflows/release.yml)：
-- **触发方式**：推送形如 `v*` 的版本 Tag（如 `v1.5.1`），或在 GitHub Actions 页面手动触发 `workflow_dispatch`。
+- **触发方式**：推送形如 `v*` 的版本 Tag（如 `v1.5.2`），或在 GitHub Actions 页面手动触发 `workflow_dispatch`。
 - **自动产出**：在 `ubuntu-latest` 上安装 HarmonyOS CLI 工具链，执行 `ohpm install --all` 与 `hvigorw assembleHap ... -p buildMode=release --no-daemon`，生成 **Release 未签名包**（`Molly-v<version>-b<build>-release-unsigned.hap`）与 `SHA256SUMS.txt`，自动创建/更新对应的 GitHub Release 并附带对应版本变更日志。
 
 ---
@@ -208,7 +208,7 @@ molly-browser/
 │   ├── engine/                   # 内核优化、EasyList 规则/广告拦截、媒体嗅探、状态栏采色、下拉防护、站点权限、手势与阅读模式
 │   ├── services/                 # 存储、流式下载、系统权限、规则订阅、通知、Favicon/缩略图缓存、AI 握持感知与书签互通
 │   ├── model/                    # 数据模型、多形态响应式布局指标、版本元数据
-│   └── theme/                    # 统一浅色/深色/无痕配色令牌与系统栏/动效/触觉工具
+│   └── theme/                    # 统一浅色/深色/无痕配色令牌、原生液态玻璃材质（GlassMaterial）与系统栏/动效/触觉工具
 ├── entry/src/test/               # 核心引擎与布局/规则/采色/权限单元测试（MollyCore.test.ets）
 ├── scripts/                      # 版本号同步脚本（bump-version.mjs）
 ├── .github/workflows/            # GitHub Actions 自动构建与 Release 工作流
