@@ -190,7 +190,7 @@ node scripts/bump-version.mjs [build|patch|minor|major]
 ## 自动发布（GitHub Actions）
 
 项目已配置 [`.github/workflows/release.yml`](.github/workflows/release.yml)：
-- **触发方式**：推送形如 `v*` 的版本 Tag（如 `v1.5.3`），或在 GitHub Actions 页面手动触发 `workflow_dispatch`。
+- **触发方式**：推送形如 `v*` 的版本 Tag（如 `v1.5.4`），或在 GitHub Actions 页面手动触发 `workflow_dispatch`。
 - **自动产出**：在 `ubuntu-latest` 上安装 HarmonyOS CLI 工具链，执行 `ohpm install --all` 与 `hvigorw assembleHap ... -p buildMode=release --no-daemon`，生成 **Release 未签名包**（`Molly-v<version>-b<build>-release-unsigned.hap`）与 `SHA256SUMS.txt`，自动创建/更新对应的 GitHub Release 并附带对应版本变更日志。
 
 ---

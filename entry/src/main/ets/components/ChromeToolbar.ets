@@ -196,9 +196,6 @@ export struct ChromeToolbar {
   private sideDockNativeOffsetX(): number {
     return (this.sideDockTucked() ? (this.shouldMirror() ? -14 : 14) : 0) + this.sideExpandedNativeOffsetX();
   }
-  private capsuleWidth(mode: GlassBarMode): Length {
-    return mode === 'bottom' ? '100%' : (mode === 'sideExpanded' ? this.viewport.sideDockExpandedMaxWidth : 50);
-  }
   private nativeShellWidth(mode: GlassBarMode): Length {
     return mode === 'bottom' ? '100%' : (mode === 'sideExpanded' ? this.viewport.sideDockExpandedMaxWidth + 32 : 82);
   }
@@ -258,16 +255,9 @@ export struct ChromeToolbar {
     this.onSideDockRatioYChange(nextRatio);
   }
   private handleSideDockPanCancel(): void { this.sideDragOffsetY = 0; this.isDraggingSideDock = false; }
-  private toolbarPanGesture(): GestureType {
-    return PanGesture({ direction: PanDirection.All, distance: 6 })
-      .onActionStart(() => this.handlePanStart()).onActionUpdate((e: GestureEvent) => this.handlePanUpdate(e))
-      .onActionEnd((e: GestureEvent) => this.handlePanEnd(e)).onActionCancel(() => this.handlePanCancel());
-  }
-  private sideDockPanGesture(): GestureType {
-    return PanGesture({ direction: PanDirection.Vertical, distance: 12 })
-      .onActionStart(() => this.handleSideDockPanStart()).onActionUpdate((e: GestureEvent) => this.handleSideDockPanUpdate(e))
-      .onActionEnd(() => this.handleSideDockPanEnd()).onActionCancel(() => this.handleSideDockPanCancel());
-  }
+  // NOTE: Do NOT extract PanGesture into helper methods or ternary expressions inside .parallelGesture(...).
+  // ArkTS ets-loader only compiles inline gesture literals; helper calls silently emit empty Gesture.create()/pop().
+  // Guarded by scripts/check-arkui-gestures.mjs and CI.
 
   @Builder private PullSwitcherHintPill() {
     if (this.isDraggingGesture && this.pullSwitcherProgress > 0.12) {
@@ -502,19 +492,37 @@ export struct ChromeToolbar {
             .width(this.viewport.sideDockExpandedMaxWidth).height(this.capsuleHeight()).borderRadius(this.capsuleRadius())
             .systemMaterial(getNativeFloatingBarMaterial(this.palette, this.reducedMotion, true))
             .hitTestBehavior(HitTestMode.Default)
+        } else if (mode === 'bottom') {
+          Stack({ alignContent: Alignment.TopStart }) { this.CapsuleContent(false) }
+            .width('100%')
+            .constraintSize({ maxWidth: this.layout.floatingBarMaxWidth })
+            .height(this.capsuleHeight())
+            .borderRadius(this.capsuleRadius())
+            .systemMaterial(getNativeFloatingBarMaterial(this.palette, this.reducedMotion, true))
+            .scale(this.pullSwitcherReady ? { x: 1.02, y: 1.02 } : { x: 1.0, y: 1.0 })
+            .animation(springSnappy(this.reducedMotion))
+            .hitTestBehavior(this.isVisible ? HitTestMode.Default : HitTestMode.None)
+            .parallelGesture(
+              PanGesture({ direction: PanDirection.All, distance: 6 })
+                .onActionStart(() => this.handlePanStart())
+                .onActionUpdate((e: GestureEvent) => this.handlePanUpdate(e))
+                .onActionEnd((e: GestureEvent) => this.handlePanEnd(e))
+                .onActionCancel(() => this.handlePanCancel())
+            )
         } else {
-          Stack({ alignContent: Alignment.TopStart }) {
-            if (mode === 'sideVertical') { this.SideVerticalDockContent() } else { this.CapsuleContent(false) }
-          }
-          .width(this.capsuleWidth(mode))
-          .constraintSize(mode === 'bottom' ? { maxWidth: this.layout.floatingBarMaxWidth } : {})
-          .height(mode === 'sideVertical' ? this.sideDockExactHeight() : this.capsuleHeight())
-          .borderRadius(mode === 'sideVertical' ? 25 : this.capsuleRadius())
-          .systemMaterial(getNativeFloatingBarMaterial(this.palette, this.reducedMotion, mode !== 'sideVertical' || !this.sideDockTucked()))
-          .scale(mode === 'bottom' && this.pullSwitcherReady ? { x: 1.02, y: 1.02 } : { x: 1.0, y: 1.0 })
-          .animation(mode === 'bottom' ? springSnappy(this.reducedMotion) : { duration: 0 })
-          .hitTestBehavior(mode === 'bottom' ? (this.isVisible ? HitTestMode.Default : HitTestMode.None) : HitTestMode.Default)
-          .parallelGesture(mode === 'bottom' ? this.toolbarPanGesture() : this.sideDockPanGesture())
+          Stack({ alignContent: Alignment.TopStart }) { this.SideVerticalDockContent() }
+            .width(50)
+            .height(this.sideDockExactHeight())
+            .borderRadius(25)
+            .systemMaterial(getNativeFloatingBarMaterial(this.palette, this.reducedMotion, !this.sideDockTucked()))
+            .hitTestBehavior(HitTestMode.Default)
+            .parallelGesture(
+              PanGesture({ direction: PanDirection.Vertical, distance: 12 })
+                .onActionStart(() => this.handleSideDockPanStart())
+                .onActionUpdate((e: GestureEvent) => this.handleSideDockPanUpdate(e))
+                .onActionEnd(() => this.handleSideDockPanEnd())
+                .onActionCancel(() => this.handleSideDockPanCancel())
+            )
         }
       }
       .width('100%').height('100%')
@@ -555,23 +563,44 @@ export struct ChromeToolbar {
         .translate({ y: this.sideDockTopY(true) })
         .hitTestBehavior(HitTestMode.Default).onTouch((e: TouchEvent) => this.handleCapsuleTouch(e))
         .transition(this.sideExpandTransition())
+    } else if (mode === 'bottom') {
+      Stack({ alignContent: Alignment.TopStart }) { this.CapsuleContent(false) }
+        .width('100%')
+        .constraintSize({ maxWidth: this.layout.floatingBarMaxWidth })
+        .height(this.capsuleHeight())
+        .borderRadius(this.capsuleRadius())
+        .attributeModifier(glassSurface(GlassSurface.FLOATING_BAR, this.palette))
+        .scale(this.fallbackScale('bottom'))
+        .hitTestBehavior(this.isVisible ? HitTestMode.Default : HitTestMode.None)
+        .onTouch((e: TouchEvent) => this.handleCapsuleTouch(e))
+        .animation(springSnappy(this.reducedMotion))
+        .parallelGesture(
+          PanGesture({ direction: PanDirection.All, distance: 6 })
+            .onActionStart(() => this.handlePanStart())
+            .onActionUpdate((e: GestureEvent) => this.handlePanUpdate(e))
+            .onActionEnd((e: GestureEvent) => this.handlePanEnd(e))
+            .onActionCancel(() => this.handlePanCancel())
+        )
     } else {
-      Stack({ alignContent: Alignment.TopStart }) {
-        if (mode === 'sideVertical') { this.SideVerticalDockContent() } else { this.CapsuleContent(false) }
-      }
-      .width(this.capsuleWidth(mode))
-      .constraintSize(mode === 'bottom' ? { maxWidth: this.layout.floatingBarMaxWidth } : {})
-      .height(mode === 'sideVertical' ? this.sideDockExactHeight() : this.capsuleHeight())
-      .borderRadius(mode === 'sideVertical' ? 25 : this.capsuleRadius())
-      .attributeModifier(glassSurface(GlassSurface.FLOATING_BAR, this.palette, mode === 'sideVertical' ? { shadowRadius: this.sideDockTucked() ? 8 : 20 } : undefined))
-      .margin(mode === 'sideVertical' ? { left: this.viewport.sideDockLeftMargin, right: this.viewport.sideDockRightMargin } : { left: 0, right: 0 })
-      .opacity(mode === 'sideVertical' && this.sideDockTucked() ? 0.42 : 1.0)
-      .scale(this.fallbackScale(mode))
-      .translate(mode === 'sideVertical' ? { x: this.sideDockTucked() ? (this.shouldMirror() ? -14 : 14) : 0, y: this.sideDockTopY(false) } : { x: 0, y: 0 })
-      .hitTestBehavior(mode === 'bottom' ? (this.isVisible ? HitTestMode.Default : HitTestMode.None) : HitTestMode.Default)
-      .onTouch((e: TouchEvent) => this.handleCapsuleTouch(e))
-      .animation(mode === 'sideVertical' ? (this.isDraggingSideDock ? { duration: 0 } : springSmooth(this.reducedMotion)) : springSnappy(this.reducedMotion))
-      .parallelGesture(mode === 'bottom' ? this.toolbarPanGesture() : this.sideDockPanGesture())
+      Stack({ alignContent: Alignment.TopStart }) { this.SideVerticalDockContent() }
+        .width(50)
+        .height(this.sideDockExactHeight())
+        .borderRadius(25)
+        .attributeModifier(glassSurface(GlassSurface.FLOATING_BAR, this.palette, { shadowRadius: this.sideDockTucked() ? 8 : 20 }))
+        .margin({ left: this.viewport.sideDockLeftMargin, right: this.viewport.sideDockRightMargin })
+        .opacity(this.sideDockTucked() ? 0.42 : 1.0)
+        .scale(this.fallbackScale('sideVertical'))
+        .translate({ x: this.sideDockTucked() ? (this.shouldMirror() ? -14 : 14) : 0, y: this.sideDockTopY(false) })
+        .hitTestBehavior(HitTestMode.Default)
+        .onTouch((e: TouchEvent) => this.handleCapsuleTouch(e))
+        .animation(this.isDraggingSideDock ? { duration: 0 } : springSmooth(this.reducedMotion))
+        .parallelGesture(
+          PanGesture({ direction: PanDirection.Vertical, distance: 12 })
+            .onActionStart(() => this.handleSideDockPanStart())
+            .onActionUpdate((e: GestureEvent) => this.handleSideDockPanUpdate(e))
+            .onActionEnd(() => this.handleSideDockPanEnd())
+            .onActionCancel(() => this.handleSideDockPanCancel())
+        )
     }
   }
   @Builder private FloatingGlassBar(mode: GlassBarMode) {
@@ -598,7 +627,13 @@ export struct ChromeToolbar {
       }
       .width('100%').backgroundColor(this.palette.toolbarBg)
       .expandSafeArea([SafeAreaType.SYSTEM], isTop ? [SafeAreaEdge.TOP] : (this.viewport.toolbarExpandBottom ? [SafeAreaEdge.BOTTOM] : []))
-      .parallelGesture(this.toolbarPanGesture())
+      .parallelGesture(
+        PanGesture({ direction: PanDirection.All, distance: 6 })
+          .onActionStart(() => this.handlePanStart())
+          .onActionUpdate((e: GestureEvent) => this.handlePanUpdate(e))
+          .onActionEnd((e: GestureEvent) => this.handlePanEnd(e))
+          .onActionCancel(() => this.handlePanCancel())
+      )
       this.PullSwitcherHintPill()
     }
     .width('100%').translate({ y: this.getTranslateY() }).opacity(this.isVisible ? 1 : 0)

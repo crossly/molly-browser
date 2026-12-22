@@ -3,6 +3,15 @@
 版本编码规范：`versionCode = MAJOR * 1_000_000 + MINOR * 10_000 + PATCH * 100 + BUILD`  
 后续迭代可通过 `node scripts/bump-version.mjs [build|patch|minor|major]` 自动同步更新 `AppScope/app.json5` 与 `AppVersion.ets`。
 
+## v1.5.4 · Build 1 (`versionCode: 1050401`)
+### 交互手势修复与工程防回归
+- **恢复全形态工具栏滑动手势**：修复 `v1.5.2` 重构将 `PanGesture` 抽离为辅助方法导致 ArkTS 编译器静默丢弃手势的问题，全面恢复：
+  - 顶部固定工具栏**下拉**展开多标签页管理；
+  - 底部悬浮（含 HarmonyOS 7.0 原生液态玻璃与光学玻璃降级）及底部固定工具栏**上滑**展开多标签页管理；
+  - 工具栏**左右滑动**快速切换相邻标签页；
+  - 侧边悬浮胶囊**上下拖拽**自由调节停靠高度。
+- **新增 ArkUI 手势内联自动化防回归门禁**：新增 [scripts/check-arkui-gestures.mjs](scripts/check-arkui-gestures.mjs) 并接入 GitHub Actions Release 构建流程，自动校验全仓所有手势绑定均为直接内联声明（并支持校验编译产物零空壳手势），杜绝同类手势丢失再次回归。
+
 ## v1.5.3 · Build 1 (`versionCode: 1050301`)
 ### 稳定性与核心问题修复
 - **彻底修复标签页长时间无活动 / 休眠后假死且刷新无效的问题**：
