@@ -63,17 +63,62 @@ export class KernelOptimizer {
     KernelOptimizer.runSafe(() => { webview.WebviewController.prepareForPageLoad(origin, true, 2); });
   }
 
-  public static syncTabActivity(tabs: BrowserTab[], activeTabId: string): void {
+  public static syncTabActivity(tabs: BrowserTab[], activeTabId: string, forceActive: boolean = false): void {
     for (let i = 0; i < tabs.length; i++) {
       const t = tabs[i];
       if (!t.isControllerAttached || t.isSleeping || t.isNewTab) { continue; }
       const shouldBeActive = t.id === activeTabId;
-      if (t.isWebActive === shouldBeActive) { continue; }
+      if (t.isWebActive === shouldBeActive && !(forceActive && shouldBeActive)) { continue; }
       KernelOptimizer.runSafe(() => {
         if (shouldBeActive) { t.controller.onActive(); } else { t.controller.onInactive(); }
         t.isWebActive = shouldBeActive;
       });
     }
+  }
+
+  public static putTabToSleep(tab: BrowserTab, onBeforeSleep?: (t: BrowserTab) => void): void {
+    if (onBeforeSleep) {
+      KernelOptimizer.runSafe(() => { onBeforeSleep(tab); });
+    }
+    if (tab.isControllerAttached && tab.hasController()) {
+      KernelOptimizer.runSafe(() => { tab.controller.onInactive(); tab.controller.stopAllMedia(); });
+    }
+    tab.isSleeping = true;
+    tab.isControllerAttached = false;
+    tab.isWebActive = null;
+    tab.isRenderUnresponsive = false;
+    tab.isLoading = false;
+    tab.webGeneration++;
+    PerformanceMonitor.clearTabTiming(tab.id);
+    tab.controller = new webview.WebviewController();
+  }
+
+  public static prepareTabForRecreate(
+    tab: BrowserTab,
+    onBeforeReset?: (t: BrowserTab) => void,
+    terminateHungProcess: boolean = false
+  ): void {
+    if (onBeforeReset) {
+      KernelOptimizer.runSafe(() => { onBeforeReset(tab); });
+    }
+    if (tab.isControllerAttached && tab.hasController()) {
+      KernelOptimizer.runSafe(() => { tab.controller.stop(); tab.controller.onInactive(); tab.controller.stopAllMedia(); });
+      if (terminateHungProcess) {
+        KernelOptimizer.runSafe(() => { tab.controller.terminateRenderProcess(); });
+      }
+    }
+    tab.isSleeping = false;
+    tab.isControllerAttached = false;
+    tab.isWebActive = null;
+    tab.isRenderUnresponsive = false;
+    tab.isReaderMode = false;
+    tab.loadError = '';
+    tab.isLoading = !tab.isNewTab && tab.url.length > 0;
+    tab.progress = tab.isLoading ? 15 : 0;
+    tab.webGeneration++;
+    tab.lastActiveTime = Date.now();
+    PerformanceMonitor.clearTabTiming(tab.id);
+    tab.controller = new webview.WebviewController();
   }
 
   public static applyMemorySaver(
@@ -92,27 +137,32 @@ export class KernelOptimizer {
     let hibernated = 0; let remaining = live.length;
     for (let i = 0; i < live.length && remaining > limit; i++) {
       const c = live[i]; if (c.id === activeTabId) { continue; }
-      if (onBeforeSleep) {
-        KernelOptimizer.runSafe(() => { onBeforeSleep(c); });
-      }
-      if (c.isControllerAttached) { KernelOptimizer.runSafe(() => { c.controller.onInactive(); c.controller.stopAllMedia(); }); }
-      c.isSleeping = true; c.isControllerAttached = false; c.isWebActive = null; c.isLoading = false;
-      PerformanceMonitor.clearTabTiming(c.id);
-      c.controller = new webview.WebviewController(); hibernated++; remaining--;
+      KernelOptimizer.putTabToSleep(c, onBeforeSleep);
+      hibernated++; remaining--;
     }
     return hibernated;
   }
 
-  public static wakeTab(tab: BrowserTab): void {
+  public static wakeTab(tab: BrowserTab): boolean {
+    let woke = false;
     if (tab.isSleeping) {
+      woke = true;
       tab.isSleeping = false;
+      tab.isRenderUnresponsive = false;
+      tab.loadError = '';
       if (tab.isControllerAttached) {
+        tab.webGeneration++;
         tab.controller = new webview.WebviewController();
       }
       tab.isControllerAttached = false;
       tab.isWebActive = null;
+      if (!tab.isNewTab && tab.url.length > 0) {
+        tab.isLoading = true;
+        tab.progress = 15;
+      }
     }
     tab.lastActiveTime = Date.now();
+    return woke;
   }
   public static onAppBackground(): void {
     if (!KernelOptimizer.initialized) { return; }

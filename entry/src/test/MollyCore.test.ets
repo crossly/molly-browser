@@ -1,8 +1,8 @@
 import { describe, beforeEach, afterEach, it, expect } from '@ohos/hypium';
 import {
-  BookmarkItem, BrowserTab, canCloseTab, countLockedTabsInGroup, partitionTabsForGroupClear, RenderModeSetting,
-  SearchEngineId, shouldAutoCloseDownloadTab, SIDE_DOCK_RATIO_MAX, SIDE_DOCK_RATIO_MIN, ThemeMode, ToolbarPosition,
-  UserAgentPresetId
+  BookmarkItem, BrowserTab, canCloseTab, countLockedTabsInGroup, evaluateRenderExitAction, partitionTabsForGroupClear,
+  RENDER_EXIT_LOOP_WINDOW_MS, RenderModeSetting, SearchEngineId, shouldAutoCloseDownloadTab, SIDE_DOCK_RATIO_MAX,
+  SIDE_DOCK_RATIO_MIN, tabMountKey, tabNeedsWebRecovery, ThemeMode, ToolbarPosition, UserAgentPresetId
 } from '../main/ets/model/BrowserTypes';
 import { resolvePalette } from '../main/ets/theme/BrowserTheme';
 import { GestureController } from '../main/ets/engine/GestureController';
@@ -1331,6 +1331,48 @@ export default function mollyCoreTest(): void {
       expect(shouldAutoCloseDownloadTab(dlWithHistory)).assertFalse();
       const dlNtp = new BrowserTab('dl4', '', false, false);
       expect(shouldAutoCloseDownloadTab(dlNtp)).assertFalse();
+    });
+  });
+
+  describe('TabRecoveryPolicyTest', () => {
+    it('tracksWebGenerationMountKeysAndRecoveryNeeds', 0, () => {
+      const tab = new BrowserTab('tab_rec', 'https://example.com', false, false);
+      expect(tabMountKey(tab)).assertEqual('tab_rec_0');
+      // Detached web tab needs recovery so refresh/navigation revives it instead of silently dropping
+      expect(tabNeedsWebRecovery(tab)).assertTrue();
+
+      tab.isControllerAttached = true;
+      expect(tabNeedsWebRecovery(tab)).assertFalse();
+
+      tab.isRenderUnresponsive = true;
+      expect(tabNeedsWebRecovery(tab)).assertTrue();
+      tab.isRenderUnresponsive = false;
+
+      tab.isSleeping = true;
+      expect(tabNeedsWebRecovery(tab)).assertTrue();
+      tab.webGeneration++;
+      expect(tabMountKey(tab)).assertEqual('tab_rec_1');
+
+      const ntp = new BrowserTab('tab_ntp_rec', '', false, false);
+      expect(tabNeedsWebRecovery(ntp)).assertFalse();
+      expect(tabNeedsWebRecovery(undefined)).assertFalse();
+    });
+
+    it('evaluatesRenderExitActionsWithoutZombieTabsOrCrashLoops', 0, () => {
+      const t0 = 100000;
+      // Background tab or app in background always hibernates cleanly instead of hanging in zombie state
+      expect(evaluateRenderExitAction(false, true, true, 0, 0, t0)).assertEqual('sleep');
+      expect(evaluateRenderExitAction(true, false, true, 0, 0, t0)).assertEqual('sleep');
+      expect(evaluateRenderExitAction(true, true, false, 0, 0, t0)).assertEqual('sleep');
+
+      // Foreground active tab auto-recreates up to max retries within the crash loop window
+      expect(evaluateRenderExitAction(true, true, true, 0, 0, t0)).assertEqual('recreate');
+      expect(evaluateRenderExitAction(true, true, true, 1, t0, t0 + 1500)).assertEqual('recreate');
+      // Rapid 3rd exit within window falls back to recoverable error screen
+      expect(evaluateRenderExitAction(true, true, true, 2, t0 + 1500, t0 + 3000)).assertEqual('show_error');
+      // Once past the loop window, automatic recovery is allowed again
+      expect(evaluateRenderExitAction(true, true, true, 2, t0 + 1500, t0 + 1500 + RENDER_EXIT_LOOP_WINDOW_MS + 1))
+        .assertEqual('recreate');
     });
   });
 }

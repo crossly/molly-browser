@@ -201,6 +201,10 @@ export class BrowserTab {
   isSleeping: boolean = false;
   isControllerAttached: boolean = false;
   isWebActive: boolean | null = null;
+  webGeneration: number = 0;
+  isRenderUnresponsive: boolean = false;
+  renderExitRecoveryCount: number = 0;
+  lastRenderExitAt: number = 0;
   lastActiveTime: number = Date.now();
   lastScrollY: number = 0;
   loadError: string = '';
@@ -262,6 +266,46 @@ export function canCloseTab(tab: BrowserTab | undefined | null): boolean {
  */
 export function shouldAutoCloseDownloadTab(tab: BrowserTab | undefined | null): boolean {
   return tab !== undefined && tab !== null && !tab.isNewTab && !tab.hasCommittedPage && !tab.canGoBack && canCloseTab(tab);
+}
+
+export type RenderExitAction = 'sleep' | 'recreate' | 'show_error';
+
+export const RENDER_EXIT_LOOP_WINDOW_MS = 12000;
+export const RENDER_EXIT_MAX_AUTO_RETRIES = 2;
+
+export function tabMountKey(tab: BrowserTab): string {
+  return `${tab.id}_${tab.webGeneration}`;
+}
+
+/**
+ * Returns true when a web tab cannot handle an ordinary controller.refresh()/loadUrl()
+ * and must be revived by mounting a fresh <Web> instance with a new WebviewController.
+ */
+export function tabNeedsWebRecovery(tab: BrowserTab | undefined | null): boolean {
+  return tab !== undefined && tab !== null && !tab.isNewTab && tab.url.length > 0 &&
+    (tab.isSleeping || !tab.isControllerAttached || tab.isRenderUnresponsive);
+}
+
+/**
+ * Pure policy for handling ArkWeb onRenderExited without leaving zombie tabs or entering crash loops:
+ * - Background tabs or exits while the app is backgrounded safely hibernate ('sleep') so they wake cleanly on focus.
+ * - Foreground active tabs auto-recreate up to RENDER_EXIT_MAX_AUTO_RETRIES within RENDER_EXIT_LOOP_WINDOW_MS.
+ * - Repeated rapid crashes fall back to 'show_error' so the user can manually reload without an infinite crash loop.
+ */
+export function evaluateRenderExitAction(
+  isActiveTab: boolean,
+  appInForeground: boolean,
+  hasUrl: boolean,
+  prevRecoveryCount: number,
+  lastExitAt: number,
+  nowMs: number
+): RenderExitAction {
+  if (!isActiveTab || !appInForeground || !hasUrl) {
+    return 'sleep';
+  }
+  const withinWindow = lastExitAt > 0 && (nowMs - lastExitAt) >= 0 && (nowMs - lastExitAt) <= RENDER_EXIT_LOOP_WINDOW_MS;
+  const recentCount = withinWindow ? prevRecoveryCount : 0;
+  return recentCount < RENDER_EXIT_MAX_AUTO_RETRIES ? 'recreate' : 'show_error';
 }
 
 export function countLockedTabsInGroup(tabs: BrowserTab[], incognito: boolean): number {
