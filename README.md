@@ -125,6 +125,7 @@
 默认关闭以保证**零脚本注入、零额外开销**，可在设置中随时按需开启：
 - **通用媒体嗅探**：自动识别网页直链音视频与 HLS / DASH 流媒体，支持主清单清晰度优选、同名多视频智能消歧与直链过期提示。
 - **轻量原生播放器**：一键接管网页视频，支持沉浸播放、横/竖屏自适应全屏、倍速、静音及**可拖拽贴边悬浮小窗**（边看视频边刷网页）；退后台或关闭无痕标签时自动停止保护隐私。
+- **原页面内页内播放**：嗅探到视频后可原地接管页面内 `<video>` 播放器——原生浮层按视频元素位置精准覆盖，原视频自动隐藏，滚动实时跟随；失败时自动回退全屏播放器。
 - **原生异步流式下载**：支持 256KB 分块异步落盘、`Range` 断点暂停续传、`Content-Disposition` 真实文件名识别与错误页拦截。
 
 ### 4. 网页权限中心、弹窗管理与日常浏览能力
@@ -190,7 +191,7 @@ node scripts/bump-version.mjs [build|patch|minor|major]
 ## 自动发布（GitHub Actions）
 
 项目已配置 [`.github/workflows/release.yml`](.github/workflows/release.yml)：
-- **触发方式**：推送形如 `v*` 的版本 Tag（如 `v1.5.4`），或在 GitHub Actions 页面手动触发 `workflow_dispatch`。
+- **触发方式**：推送形如 `v*` 的版本 Tag（如 `v1.5.5`），或在 GitHub Actions 页面手动触发 `workflow_dispatch`。
 - **自动产出**：在 `ubuntu-latest` 上安装 HarmonyOS CLI 工具链，执行 `ohpm install --all` 与 `hvigorw assembleHap ... -p buildMode=release --no-daemon`，生成 **Release 未签名包**（`Molly-v<version>-b<build>-release-unsigned.hap`）与 `SHA256SUMS.txt`，自动创建/更新对应的 GitHub Release 并附带对应版本变更日志。
 
 ---

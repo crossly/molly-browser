@@ -2,7 +2,7 @@ import { deviceInfo } from '@kit.BasicServicesKit';
 import { SIDE_DOCK_RATIO_MAX, SIDE_DOCK_RATIO_MIN, ToolbarPosition } from '../model/BrowserTypes';
 import {
   ChromeViewportMetrics, createDefaultLayoutMetrics, createDefaultWindowSafeInsets,
-  LayoutMetrics, resolveChromeViewportMetrics
+  LayoutMetrics, resolveChromeViewportMetrics, WindowSafeInsets
 } from '../model/LayoutMetrics';
 import {
   BrowserPalette, fastMotion, fireHaptic, HAPTIC_LONG_PRESS, HAPTIC_THRESHOLD, HAPTIC_TICK,
@@ -27,6 +27,7 @@ const TOUCH_SHEEN_DARK: Array<[ResourceColor, number]> = [['#24FFFFFF', 0.0], ['
 
 @Component
 export struct ChromeToolbar {
+  @StorageProp('windowSafeInsets') windowSafeInsets: WindowSafeInsets = createDefaultWindowSafeInsets();
   @Prop palette: BrowserPalette;
   @Prop @Watch('clearTouchSheen') toolbarPosition: ToolbarPosition = ToolbarPosition.BOTTOM;
   @Prop @Watch('clearTouchSheen') isVisible: boolean = true;
@@ -53,6 +54,7 @@ export struct ChromeToolbar {
   @Prop layout: LayoutMetrics = createDefaultLayoutMetrics();
   @Prop @Watch('clearTouchSheen') sideExpanded: boolean = false;
   @Prop sideDockRatioY: number = 0.72;
+  @Prop collapsed: boolean = false;
 
   @State omniboxDragX: number = 0;
   @State toolbarDragY: number = 0;
@@ -86,6 +88,7 @@ export struct ChromeToolbar {
   onMenuTap: () => void = () => {};
   onToggleSideExpanded: (expanded: boolean) => void = () => {};
   onSideDockRatioYChange: (ratioY: number) => void = () => {};
+  onCollapsedTap: () => void = () => {};
 
   aboutToDisappear(): void {
     if (this.tabPulseTimerId !== -1) { clearTimeout(this.tabPulseTimerId); this.tabPulseTimerId = -1; }
@@ -95,6 +98,11 @@ export struct ChromeToolbar {
     this.tabCounterPulsing = true;
     if (this.tabPulseTimerId !== -1) { clearTimeout(this.tabPulseTimerId); }
     this.tabPulseTimerId = setTimeout(() => { this.tabPulseTimerId = -1; this.tabCounterPulsing = false; }, this.reducedMotion ? 140 : 400);
+  }
+  private collapsedCapsuleShiftY(): number {
+    const finalGap = 12;
+    const currentGap = this.windowSafeInsets.safeBottom + this.viewport.floatingBottomPad;
+    return Math.max(0, currentGap - finalGap);
   }
   private effectivePosition(): ToolbarPosition { return this.viewport.effectiveToolbarPosition; }
   private capsuleHeight(): number { return this.layout.toolbarHeight + 6; }
@@ -615,6 +623,24 @@ export struct ChromeToolbar {
       this.FallbackGlassCard(mode)
     }
   }
+  @Builder private CollapsedCapsule() {
+    Column() {
+      Stack({ alignContent: Alignment.Center }) {
+        SymbolGlyph($r('sys.symbol.line_3_horizontal')).fontSize(18).fontColor([this.palette.iconPrimary])
+      }
+      .width(56).height(36).borderRadius(18)
+      .attributeModifier(glassSurface(GlassSurface.FLOATING_BAR, this.palette))
+      .scale(this.fallbackScale('bottom'))
+      .animation(springSnappy(this.reducedMotion))
+      .accessibilityText('展开工具栏')
+      .onClick(() => { fireHaptic(HAPTIC_TICK); this.onCollapsedTap(); })
+    }
+    .width('100%').alignItems(this.floatingBarAlign())
+    .padding({ left: this.viewport.toolbarLeftPad, right: this.viewport.toolbarRightPad, bottom: this.viewport.floatingBottomPad })
+    .translate({ y: this.collapsedCapsuleShiftY() })
+    .hitTestBehavior(HitTestMode.None)
+    .transition(TransitionEffect.OPACITY.animation(fastMotion(MOTION_MICRO, this.reducedMotion)))
+  }
   @Builder private FixedBarContainer(isTop: boolean) {
     Stack({ alignContent: isTop ? Alignment.Bottom : Alignment.Top }) {
       Column() {
@@ -656,6 +682,8 @@ export struct ChromeToolbar {
       this.FixedBarContainer(true)
     } else if (this.effectivePosition() === ToolbarPosition.BOTTOM_FIXED) {
       this.FixedBarContainer(false)
+    } else if (this.collapsed) {
+      this.CollapsedCapsule()
     } else {
       Stack({ alignContent: Alignment.Top }) {
         this.FloatingGlassBar('bottom')

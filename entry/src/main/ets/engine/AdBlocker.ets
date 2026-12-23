@@ -21,7 +21,7 @@ export interface AdBlockBridgeEvent {
   selector: string;
 }
 
-export type NavBlockReason = '' | 'site_lock' | 'ad_popup' | 'untriggered_popup' | 'burst_popup';
+export type NavBlockReason = '' | 'site_lock' | 'ad_popup' | 'untriggered_popup' | 'burst_popup' | 'ad_document';
 
 export interface NavBlockDecision {
   blocked: boolean;
@@ -835,22 +835,34 @@ export class AdBlocker {
 
   /**
    * Non-invasive main-frame navigation guard for Web.onLoadIntercept:
-   * Enforces ONLY user-explicitly-enabled per-tab Site Lock.
-   * Never guesses or interrupts OAuth/SSO multi-hop redirects or async payment flows.
+   * Enforces user-explicitly-enabled per-tab Site Lock, plus explicit EasyList $document rules
+   * (e.g. click-hijack ads that set window.location.href to a known ad landing domain).
+   * Never guesses; only blocks what an explicit rule (or Site Lock) says to block.
    */
   public static evaluateMainFrameRedirect(
     tabId: string,
-    targetUrl: string
+    targetUrl: string,
+    sourcePageUrl: string = '',
+    isIncognito: boolean = false
   ): NavBlockDecision {
     const allow: NavBlockDecision = { blocked: false, reason: '' };
     const lockedSite = AdBlocker.tabLockedSites.get(tabId);
-    if (!lockedSite || lockedSite.length === 0) { return allow; }
-    if (!targetUrl || AdBlockRuleEngine.getHttpSchemeEnd(targetUrl) < 0) { return allow; }
-    const targetHost = AdBlockRuleEngine.extractHost(targetUrl);
-    if (targetHost.length === 0) { return allow; }
-    if (AdBlocker.isSiteTemporarilyAllowed(tabId, targetHost, Date.now())) { return allow; }
-    if (AdBlockRuleEngine.extractRegistrableDomain(targetHost) !== lockedSite) {
-      return { blocked: true, reason: 'site_lock' };
+    if (lockedSite && lockedSite.length > 0) {
+      if (!targetUrl || AdBlockRuleEngine.getHttpSchemeEnd(targetUrl) < 0) { return allow; }
+      const lockedHost = AdBlockRuleEngine.extractHost(targetUrl);
+      if (lockedHost.length > 0 && !AdBlocker.isSiteTemporarilyAllowed(tabId, lockedHost, Date.now()) &&
+        AdBlockRuleEngine.extractRegistrableDomain(lockedHost) !== lockedSite) {
+        return { blocked: true, reason: 'site_lock' };
+      }
+    }
+    if (AdBlocker.enabled && AdBlockRuleEngine.getHttpSchemeEnd(targetUrl) >= 0) {
+      if (sourcePageUrl.length > 0 && AdBlocker.isWhitelisted(sourcePageUrl, isIncognito)) { return allow; }
+      const targetHost = AdBlockRuleEngine.extractHost(targetUrl);
+      if (targetHost.length > 0 && AdBlocker.isSiteTemporarilyAllowed(tabId, targetHost, Date.now())) { return allow; }
+      const docSet = (isIncognito && AdBlocker.ephemeralCustomRules.length > 0) ? AdBlocker.ephemeralCompiled : AdBlocker.compiled;
+      if (AdBlockRuleEngine.shouldBlockDocumentNavigation(docSet, targetUrl)) {
+        return { blocked: true, reason: 'ad_document' };
+      }
     }
     return allow;
   }

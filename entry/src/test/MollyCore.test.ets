@@ -317,6 +317,7 @@ export default function mollyCoreTest(): void {
       expect(wideBottom.shouldExpandWebTop).assertFalse();
       expect(wideBottom.shouldExpandWebBottom).assertTrue();
       expect(wideBottom.showImmersiveTopScrim).assertFalse();
+      expect(wideBottom.webPadBottom).assertEqual(0);
       const fullVideo = resolveChromeViewportMetrics(wideLayout, gestureInsets, ToolbarPosition.BOTTOM, true, true, false, true, false);
       expect(fullVideo.shouldExpandWebTop).assertTrue();
     });
@@ -766,12 +767,24 @@ export default function mollyCoreTest(): void {
       }), 'https://video.example.com/watch', '测试直播')).assertTrue();
 
       const ranked = MediaSniffer.getItemsForTab('t_hls');
-      expect(ranked.length).assertEqual(3);
+      // Master playlist present -> its variant/audio sub-playlists are collapsed into the master row
+      expect(ranked.length).assertEqual(1);
       expect(ranked[0].url).assertEqual('https://cdn.example.com/hls/master.m3u8');
       expect(ranked[0].isMaster).assertTrue();
       expect(ranked[0].durationSec).assertEqual(365);
       expect(ranked[0].posterUrl).assertEqual('https://cdn.example.com/poster.jpg');
-      expect(ranked[ranked.length - 1].audioOnly).assertTrue();
+      expect(MediaSniffer.getCountForTab('t_hls')).assertEqual(1);
+      expect(ranked.some((i) => i.audioOnly)).assertFalse();
+
+      // Without a master playlist, variant sub-playlists still show up on their own
+      expect(MediaSniffer.ingestBridgePayload('t_hls_only', JSON.stringify({
+        url: 'https://cdn.example.com/hls/720p.m3u8',
+        kind: 'hls',
+        via: 'fetch',
+        pageUrl: 'https://video.example.com/watch',
+        title: '测试直播'
+      }), 'https://video.example.com/watch', '测试直播')).assertTrue();
+      expect(MediaSniffer.getItemsForTab('t_hls_only').length).assertEqual(1);
 
       // Expiry timestamp detection (10-digit sec & hex wsTime)
       const expiredSecItem = ranked[0];
@@ -790,6 +803,48 @@ export default function mollyCoreTest(): void {
       expect(MediaSniffer.hasProbedSize('tab_a', 'https://cdn.example.com/v/demo.mp4')).assertFalse();
       MediaSniffer.clearProbedSizesForTab('tab_a');
       expect(MediaSniffer.hasProbedSize('tab_a', 'https://cdn.example.com/v/demo.mp4')).assertFalse();
+    });
+
+    it('dedupesPercentEncodingVariantsOfSameMediaUrl', 0, () => {
+      MediaSniffer.setEnabled(true);
+      const enc = 'https://cdn.example.com/v/demo.mp4?e=abc%3D&uparams=e%2Cog&orderid=0%2C1&deadline=1';
+      const dec = 'https://cdn.example.com/v/demo.mp4?e=abc=&uparams=e,og&orderid=0,1&deadline=1';
+      expect(MediaSniffer.normalizeMediaUrl(enc)).assertEqual(MediaSniffer.normalizeMediaUrl(dec));
+      expect(MediaSniffer.ingestBridgePayload('t_enc', JSON.stringify({
+        url: enc, kind: 'video', via: 'player', pageUrl: 'https://video.example.com/watch', title: '测试'
+      }), 'https://video.example.com/watch', '测试')).assertTrue();
+      expect(MediaSniffer.captureNativeRequest('t_enc', dec, 'https://video.example.com/watch', '测试')).assertTrue();
+      expect(MediaSniffer.getCountForTab('t_enc')).assertEqual(1);
+      expect(MediaSniffer.getItemsForTab('t_enc').length).assertEqual(1);
+    });
+
+    it('parsesInPageAnchorProbeResults', 0, () => {
+      const raw = '{"ok":true,"x":10,"y":20,"w":640,"h":360,"vw":390,"vh":844}';
+      const probe = MediaSniffer.parseAnchorResult(raw);
+      expect(probe !== null).assertTrue();
+      expect(probe?.x).assertEqual(10);
+      expect(probe?.w).assertEqual(640);
+      expect(probe?.vw).assertEqual(390);
+
+      // ArkWeb runJavaScript wraps string returns in a JSON string literal
+      const quoted = JSON.stringify(raw);
+      const probe2 = MediaSniffer.parseAnchorResult(quoted);
+      expect(probe2 !== null).assertTrue();
+      expect(probe2?.h).assertEqual(360);
+
+      expect(MediaSniffer.parseAnchorResult('{"ok":false}') === null).assertTrue();
+      expect(MediaSniffer.parseAnchorResult('{"ok":true,"x":0,"y":0,"w":0,"h":0}') === null).assertTrue();
+      expect(MediaSniffer.parseAnchorResult('not json') === null).assertTrue();
+      expect(MediaSniffer.parseAnchorResult('') === null).assertTrue();
+
+      const script = MediaSniffer.getAnchorVideoScript('https://cdn.example.com/v/demo.mp4?token=1');
+      expect(script).assertContain('__mollyAnchorVideo');
+      expect(script).assertContain('__mollyPickIframe');
+      expect(script).assertContain('https://cdn.example.com/v/demo.mp4?token=1');
+      const frameScript = MediaSniffer.getAnchorVideoScript('https://cdn.example.com/v/demo.mp4', 'https://player.example.com/embed', 'https://player.example.com/');
+      expect(frameScript).assertContain('https://player.example.com/embed');
+      expect(MediaSniffer.getAnchorRectScript()).assertContain('__mollyAnchorRect');
+      expect(MediaSniffer.getReleaseAnchorScript()).assertContain('__mollyReleaseAnchor');
     });
   });
 
@@ -862,6 +917,27 @@ export default function mollyCoreTest(): void {
       expect(AdBlockRuleEngine.shouldBlockNetworkRequest(emptySet, 'http://203.0.113.10/sdk.js', 'https://app.example.com/')).assertFalse();
     });
 
+    it('supportsExplicitDocumentRulesForMainFrameAdRedirects', 0, () => {
+      const set = AdBlockRuleEngine.createEmptyRuleSet();
+      const nativeLines: string[] = [];
+      const rules = [
+        '||adlanding.example^$document',
+        '||pop.example^$popup',
+        '||block.example^'
+      ].join('\n');
+      AdBlockRuleEngine.parseRulesInto(rules, set, nativeLines);
+
+      expect(AdBlockRuleEngine.shouldBlockDocumentNavigation(set, 'https://adlanding.example/x')).assertTrue();
+      expect(AdBlockRuleEngine.shouldBlockDocumentNavigation(set, 'https://sub.adlanding.example/y')).assertTrue();
+      expect(AdBlockRuleEngine.shouldBlockDocumentNavigation(set, 'https://other.example/')).assertFalse();
+      // $document rules must NOT blanket-block subresources or be treated as popup rules
+      expect(AdBlockRuleEngine.shouldBlockNetworkRequest(set, 'https://adlanding.example/x', 'https://site.example/')).assertFalse();
+      expect(AdBlockRuleEngine.shouldBlockPopupByRules(set, 'https://adlanding.example/x', 'https://site.example/')).assertFalse();
+      // Normal domain rules still work as before
+      expect(AdBlockRuleEngine.shouldBlockNetworkRequest(set, 'https://block.example/a.js', 'https://site.example/')).assertTrue();
+      expect(AdBlockRuleEngine.shouldBlockPopupByRules(set, 'https://pop.example/p', 'https://site.example/')).assertTrue();
+    });
+
     it('supportsStandardEasyListPopupRulesWildcardsExceptionsAndDomainScopes', 0, () => {
       const set = AdBlockRuleEngine.createEmptyRuleSet();
       const nativeLines: string[] = [];
@@ -883,7 +959,7 @@ export default function mollyCoreTest(): void {
         '/\\/pop[0-9]+\\.js$/'
       ].join('\n');
       const stats = AdBlockRuleEngine.parseRulesInto(rules, set, nativeLines);
-      expect(stats.networkCount).assertEqual(11);
+      expect(stats.networkCount).assertEqual(12);
 
       // $popup rules MUST NOT enter blockedDomains or nativeLines (no whole-site/subresource breakage)
       expect(set.popupBlockedDomains.has('pop-only.example.org')).assertTrue();

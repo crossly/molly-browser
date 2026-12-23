@@ -267,7 +267,7 @@ function computePayload(){
     return `(function(){
 if(window!==window.top||window.__mollyThemeColorInit)return;
 window.__mollyThemeColorInit=1;
-var lastPayload='',mutTimer=0,scrollTimer=0;
+var lastPayload='',mutTimer=0,scrollTimer=0,lastScrollY=0;
 ${StatusBarColorEngine.CORE_SAMPLER_JS}
 window.__mollySampleThemeColor=computePayload;
 function reportNow(){
@@ -279,7 +279,8 @@ function reportNow(){
   }catch(_){}
 }
 function scheduleMut(){if(!mutTimer)mutTimer=setTimeout(function(){mutTimer=0;reportNow();},150);}
-function scheduleScroll(){if(!scrollTimer)scrollTimer=setTimeout(function(){scrollTimer=0;reportNow();},240);}
+function reportScrollNow(){try{var b=window.${MOLLY_THEME_COLOR_BRIDGE};if(b&&typeof b.report==='function')b.report('S|'+Math.round(lastScrollY||0));}catch(_){}}
+function scheduleScroll(){if(!scrollTimer)scrollTimer=setTimeout(function(){scrollTimer=0;reportNow();reportScrollNow();},240);}
 function startObservers(){
   reportNow();
   setTimeout(reportNow,350);
@@ -310,7 +311,7 @@ function startObservers(){
       for(var k=0;k<kids.length&&k<4;k++)observeNode(mo,kids[k]);
     }
   }catch(_){}
-  window.addEventListener('scroll',scheduleScroll,{capture:true,passive:true});
+  window.addEventListener('scroll',function(e){try{var t=e&&e.target;if(t&&t.nodeType===1&&t!==document.documentElement&&t!==document.body){lastScrollY=t.scrollTop||0;}else{lastScrollY=window.scrollY||document.documentElement.scrollTop||0;}}catch(_){}scheduleScroll();},{capture:true,passive:true});
   window.addEventListener('resize',scheduleMut,{passive:true});
   document.addEventListener('transitionend',scheduleMut,{capture:true,passive:true});
   if(window.matchMedia){

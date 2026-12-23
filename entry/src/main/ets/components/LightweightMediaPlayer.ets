@@ -1,7 +1,7 @@
 import { media } from '@kit.MediaKit';
 import { audio } from '@kit.AudioKit';
 import { BusinessError } from '@kit.BasicServicesKit';
-import { MediaSniffer, SniffedMediaItem } from '../engine/MediaSniffer';
+import { MediaSniffer, MediaPlayerAnchor, SniffedMediaItem } from '../engine/MediaSniffer';
 import { createDefaultLayoutMetrics, createDefaultWindowSafeInsets, LayoutMetrics, WindowSafeInsets } from '../model/LayoutMetrics';
 import { BrowserPalette, fireHaptic, HAPTIC_TICK, MOTION_MICRO, MOTION_SHEET, MOTION_STANDARD, resolveMotionDuration } from '../theme/BrowserTheme';
 
@@ -32,6 +32,7 @@ export struct LightweightMediaPlayer {
   @Prop @Watch('onMediaSourceChanged') mediaItem: SniffedMediaItem;
   @Prop @Watch('onLayoutChanged') layout: LayoutMetrics = createDefaultLayoutMetrics();
   @Prop reducedMotion: boolean = false;
+  @Prop anchorRect: MediaPlayerAnchor | null = null;
 
   onClose: () => void = () => {};
   onCopyUrl: (url: string) => void = () => {};
@@ -170,6 +171,12 @@ export struct LightweightMediaPlayer {
     if (!Number.isFinite(raw) || raw <= 0) { return 16 / 9; }
     return Math.max(0.56, Math.min(2.39, raw));
   }
+
+  private anchoredBox(): boolean { return this.anchorRect !== null && !this.isMiniMode && !this.isFullscreen; }
+  private hudTopPad(): number { return this.anchoredBox() ? 8 : Math.max(14, this.windowSafeInsets.safeTop + 8); }
+  private hudBottomPad(): number { return this.anchoredBox() ? 8 : Math.max(14, this.isFullscreen ? 14 : this.windowSafeInsets.safeBottom + 12); }
+  private hudLeftPad(): number { return this.anchoredBox() ? 10 : Math.max(14, this.windowSafeInsets.safeLeft + 10); }
+  private hudRightPad(): number { return this.anchoredBox() ? 10 : Math.max(14, this.windowSafeInsets.safeRight + 10); }
 
   private miniHeight(): number {
     if (!this.hasVideoTrack) { return 76; }
@@ -641,7 +648,9 @@ export struct LightweightMediaPlayer {
             Text(this.mediaItem.title).fontSize(14).fontWeight(FontWeight.Medium).fontColor('#FFFFFF').maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
             Text(MediaSniffer.formatMetaLine(this.mediaItem)).fontSize(11).fontColor('#CCFFFFFF').maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
           }.alignItems(HorizontalAlign.Start).layoutWeight(1)
-          this.HudIconBtn($r('app.media.ic_pip'), () => this.setMiniMode(true))
+          if (!this.anchoredBox()) {
+            this.HudIconBtn($r('app.media.ic_pip'), () => this.setMiniMode(true))
+          }
           if (MediaSniffer.isDirectDownloadable(this.mediaItem)) {
             this.HudIconBtn($r('app.media.ic_download'), () => this.onDownload(this.mediaItem))
           }
@@ -649,9 +658,9 @@ export struct LightweightMediaPlayer {
         }
         .width('100%')
         .padding({
-          top: Math.max(14, this.windowSafeInsets.safeTop + 8),
-          left: Math.max(14, this.windowSafeInsets.safeLeft + 10),
-          right: Math.max(14, this.windowSafeInsets.safeRight + 10),
+          top: this.hudTopPad(),
+          left: this.hudLeftPad(),
+          right: this.hudRightPad(),
           bottom: 18
         })
         .linearGradient({ direction: GradientDirection.Bottom, colors: [['#B3000000', 0.0], ['#00000000', 1.0]] })
@@ -713,9 +722,9 @@ export struct LightweightMediaPlayer {
         .width('100%')
         .padding({
           top: 20,
-          left: Math.max(14, this.windowSafeInsets.safeLeft + 10),
-          right: Math.max(14, this.windowSafeInsets.safeRight + 10),
-          bottom: Math.max(14, this.isFullscreen ? 14 : this.windowSafeInsets.safeBottom + 12)
+          left: this.hudLeftPad(),
+          right: this.hudRightPad(),
+          bottom: this.hudBottomPad()
         })
         .linearGradient({ direction: GradientDirection.Top, colors: [['#CC000000', 0.0], ['#00000000', 1.0]] })
         .onClick(() => {})
@@ -761,7 +770,7 @@ export struct LightweightMediaPlayer {
   }
 
   build() {
-    Stack({ alignContent: this.isMiniMode ? Alignment.TopStart : Alignment.Center }) {
+    Stack({ alignContent: (this.isMiniMode || this.anchoredBox()) ? Alignment.TopStart : Alignment.Center }) {
       // Single persistent surface container across Immersive <-> Floating Mini-Window
       Stack({ alignContent: Alignment.Center }) {
         // Persistent XComponent (never destroyed across mode toggle; HitTestMode.None so video never eats taps)
@@ -829,16 +838,16 @@ export struct LightweightMediaPlayer {
           this.ImmersiveHud()
         }
       }
-      .width(this.isMiniMode ? MINI_WIDTH_VP : '100%')
-      .height(this.isMiniMode ? this.miniHeight() : '100%')
+      .width(this.isMiniMode ? MINI_WIDTH_VP : (this.anchoredBox() && this.anchorRect !== null ? this.anchorRect.width : '100%'))
+      .height(this.isMiniMode ? this.miniHeight() : (this.anchoredBox() && this.anchorRect !== null ? this.anchorRect.height : '100%'))
       .backgroundColor('#000000')
       .borderRadius(this.isMiniMode ? 14 : 0)
       .clip(true)
       .border({ width: this.isMiniMode ? 1 : 0, color: '#4DFFFFFF' })
       .shadow(this.isMiniMode ? { radius: 22, color: '#66000000', offsetX: 0, offsetY: 6 } : { radius: 0, color: Color.Transparent })
-      .translate(this.isMiniMode ? { x: this.miniX, y: this.miniY } : { x: 0, y: 0 })
+      .translate(this.isMiniMode ? { x: this.miniX, y: this.miniY } : (this.anchoredBox() && this.anchorRect !== null ? { x: this.anchorRect.x, y: this.anchorRect.y } : { x: 0, y: 0 }))
       .hitTestBehavior(HitTestMode.Default)
-      .expandSafeArea([SafeAreaType.SYSTEM], this.isMiniMode ? [] : [SafeAreaEdge.TOP, SafeAreaEdge.BOTTOM])
+      .expandSafeArea([SafeAreaType.SYSTEM], (this.isMiniMode || this.anchoredBox()) ? [] : [SafeAreaEdge.TOP, SafeAreaEdge.BOTTOM])
       .parallelGesture(
         PanGesture({ direction: PanDirection.All, distance: 10 })
           .onActionStart(() => {
@@ -867,8 +876,8 @@ export struct LightweightMediaPlayer {
       )
     }
     .width('100%').height('100%')
-    .hitTestBehavior(this.isMiniMode ? HitTestMode.None : HitTestMode.Default)
-    .expandSafeArea([SafeAreaType.SYSTEM], [SafeAreaEdge.TOP, SafeAreaEdge.BOTTOM])
+    .hitTestBehavior((this.isMiniMode || this.anchoredBox()) ? HitTestMode.None : HitTestMode.Default)
+    .expandSafeArea([SafeAreaType.SYSTEM], (this.isMiniMode || this.anchoredBox()) ? [] : [SafeAreaEdge.TOP, SafeAreaEdge.BOTTOM])
     .transition(TransitionEffect.OPACITY.animation({ duration: resolveMotionDuration(MOTION_STANDARD, this.reducedMotion), curve: Curve.FastOutSlowIn }))
   }
 }

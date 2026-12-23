@@ -237,6 +237,7 @@ export class SitePermissionManager {
     if (reason === 'ad_popup') { return '广告弹窗规则拦截'; }
     if (reason === 'burst_popup') { return '连续爆发弹窗拦截'; }
     if (reason === 'untriggered_popup') { return '无用户手势脚本强弹'; }
+    if (reason === 'ad_document') { return '广告跳转规则拦截'; }
     return '已拦截弹窗';
   }
 

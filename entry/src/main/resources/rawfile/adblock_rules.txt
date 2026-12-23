@@ -279,3 +279,14 @@
 ##.advert-banner
 ##.advert-box
 ##.advert-container
+
+! === Click-Hijack / Pop-Under Ad SDK (gougou-style: random subdomain + :8005 script, bottom 4x10 invisible tiles) ===
+||82gd88v.com^
+||k220g6d.com^
+||qiq15od.com^
+||lzwkwl.cn^
+||hm9428t.vip^
+||hm9428t.vip^$document
+/sc/8063
+/d/8063
+##body > div[style*="position:fixed"][style*="z-index:100"][style*="9.6vw"]

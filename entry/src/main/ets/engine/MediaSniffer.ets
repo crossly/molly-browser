@@ -30,6 +30,23 @@ export interface SniffedMediaItem {
   lastSeenAt: number;
 }
 
+export interface MediaAnchorProbe {
+  ok: boolean;
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  vw: number;
+  vh: number;
+}
+
+export interface MediaPlayerAnchor {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
 interface RawMediaReport {
   url?: string;
   kind?: string;
@@ -487,6 +504,73 @@ const DOCUMENT_START_SNIFF_SCRIPT: string = [
   'document.addEventListener("loadedmetadata",function(e){if(e&&e.target)inspectEl(e.target,"player");},true);',
   'window.addEventListener("pageshow",function(e){if(e&&e.persisted){sent.clear();reportTopMeta();scanDom();}});',
   'if(document.readyState==="loading"){document.addEventListener("DOMContentLoaded",function(){reportTopMeta();scanDom();setTimeout(scanDom,1500);});}else{reportTopMeta();scanDom();setTimeout(scanDom,1200);}',
+  // In-page player anchor: locate the page video element, report its viewport rect and hide it while the native overlay takes over.
+  'function __mollyRawRect(el){try{var r=el.getBoundingClientRect();return {x:Math.round(r.left),y:Math.round(r.top),w:Math.round(r.width),h:Math.round(r.height),vw:window.innerWidth||0,vh:window.innerHeight||0};}catch(e){return null;}}',
+  'function __mollyPickVideo(url){',
+  '  var nodes=[];collectMediaInRoot(document,"video",nodes,0);',
+  '  var vis=[];',
+  '  for(var i=0;i<nodes.length;i++){',
+  '    var el=nodes[i];',
+  '    try{',
+  '      if(!el.getClientRects||el.getClientRects().length===0)continue;',
+  '      var cs=window.getComputedStyle(el);',
+  '      if(cs&&(cs.display==="none"||cs.visibility==="hidden"))continue;',
+  '      vis.push(el);',
+  '    }catch(e){}',
+  '  }',
+  '  if(vis.length===0)return null;',
+  '  if(url){',
+  '    var t=norm(url);',
+  '    for(var a=0;a<vis.length;a++){',
+  '      var e1=vis[a];var s="";',
+  '      try{s=e1.currentSrc||e1.src||"";}catch(x){}',
+  '      if(s&&norm(s)===t)return e1;',
+  '      try{var ss=e1.querySelectorAll?e1.querySelectorAll("source"):[];for(var b=0;b<ss.length;b++){var su=ss[b].getAttribute("src")||"";if(su&&norm(su)===t)return e1;}}catch(x){}',
+  '    }',
+  '  }',
+  '  var best=null;var bestScore=-1;',
+  '  for(var k=0;k<vis.length;k++){',
+  '    var el2=vis[k];var rc=el2.getBoundingClientRect();',
+  '    var sc=Math.max(0,rc.width)*Math.max(0,rc.height)+(el2.paused?0:1000000000000);',
+  '    if(sc>bestScore){bestScore=sc;best=el2;}',
+  '  }',
+  '  return best;',
+  '}',
+  'function __mollyIframeHost(u){try{return (new URL(u)).hostname||"";}catch(e){return "";}}',
+  'function __mollyPickIframe(frameUrl,referer){',
+  '  var fs=[];collectMediaInRoot(document,"iframe",fs,0);',
+  '  var best=null;var bestScore=-1;',
+  '  var refHost=referer?__mollyIframeHost(referer):"";',
+  '  for(var i=0;i<fs.length;i++){',
+  '    var f=fs[i];',
+  '    try{',
+  '      if(!f.getClientRects||f.getClientRects().length===0)continue;',
+  '      var r=f.getBoundingClientRect();',
+  '      if(r.width<80||r.height<60)continue;',
+  '      var sc=r.width*r.height;',
+  '      if(frameUrl&&f.src&&norm(f.src)===norm(frameUrl))sc+=1000000000000;',
+  '      else if(refHost&&f.src&&__mollyIframeHost(f.src)===refHost)sc+=100000000000;',
+  '      if(sc>bestScore){bestScore=sc;best=f;}',
+  '    }catch(e){}',
+  '  }',
+  '  return best;',
+  '}',
+  'window.__mollyAnchorVideo=function(url,frameUrl,referer){',
+  '  try{',
+  '    if(window.__mollyAnchoredEl){try{window.__mollyAnchoredEl.style.visibility=window.__mollyAnchoredVis||"";}catch(e){}window.__mollyAnchoredEl=null;}',
+  '    var el=__mollyPickVideo(url);if(!el)el=__mollyPickIframe(frameUrl,referer);if(!el)return JSON.stringify({ok:false});',
+  '    var rc=__mollyRawRect(el);if(!rc)return JSON.stringify({ok:false});',
+  '    var vw=window.innerWidth||0,vh=window.innerHeight||0;',
+  '    if(rc.x+rc.w<0||rc.y+rc.h<0||rc.x>vw||rc.y>vh){try{el.scrollIntoView({block:"center"});rc=__mollyRawRect(el)||rc;}catch(e){}}',
+  '    window.__mollyAnchoredEl=el;window.__mollyAnchoredVis=el.style.visibility||"";',
+  '    el.style.visibility="hidden";',
+  '    return JSON.stringify({ok:true,x:rc.x,y:rc.y,w:rc.w,h:rc.h,vw:rc.vw,vh:rc.vh});',
+  '  }catch(e){return JSON.stringify({ok:false});}',
+  '};',
+  'window.__mollyAnchorRect=function(){',
+  '  try{var el=window.__mollyAnchoredEl;if(!el||!el.isConnected)return JSON.stringify({ok:false});try{el.style.visibility="hidden";}catch(e){}var rc=__mollyRawRect(el);if(!rc)return JSON.stringify({ok:false});return JSON.stringify({ok:true,x:rc.x,y:rc.y,w:rc.w,h:rc.h,vw:rc.vw,vh:rc.vh});}catch(e){return JSON.stringify({ok:false});}',
+  '};',
+  'window.__mollyReleaseAnchor=function(){try{if(window.__mollyAnchoredEl){window.__mollyAnchoredEl.style.visibility=window.__mollyAnchoredVis||"";}}catch(e){}window.__mollyAnchoredEl=null;};',
   '})();'
 ].join('\n');
 
@@ -555,6 +639,40 @@ export class MediaSniffer {
 
   public static getImmediatePullScript(): string {
     return IMMEDIATE_PULL_SCRIPT;
+  }
+
+  public static getAnchorVideoScript(url: string, frameUrl: string = '', referer: string = ''): string {
+    const literal = JSON.stringify(url);
+    const frameLiteral = JSON.stringify(frameUrl);
+    const refererLiteral = JSON.stringify(referer);
+    return '(function(){if(typeof window.__mollyAnchorVideo!=="function"){' + DOCUMENT_START_SNIFF_SCRIPT +
+      '}try{return window.__mollyAnchorVideo(' + literal + ',' + frameLiteral + ',' + refererLiteral + ');}catch(e){return JSON.stringify({ok:false});}})();';
+  }
+
+  public static getAnchorRectScript(): string {
+    return '(function(){try{if(typeof window.__mollyAnchorRect==="function")return window.__mollyAnchorRect();}catch(e){}return JSON.stringify({ok:false});})();';
+  }
+
+  public static getReleaseAnchorScript(): string {
+    return '(function(){try{if(typeof window.__mollyReleaseAnchor==="function")window.__mollyReleaseAnchor();}catch(e){}})();';
+  }
+
+  public static parseAnchorResult(rawJsResult: string): MediaAnchorProbe | null {
+    if (!rawJsResult) { return null; }
+    let text = rawJsResult.trim();
+    if (text.startsWith('"') && text.endsWith('"')) {
+      try { text = JSON.parse(text) as string; } catch (_e) {}
+    }
+    try {
+      const parsed = JSON.parse(text) as MediaAnchorProbe;
+      if (parsed === null || parsed === undefined || !parsed.ok) { return null; }
+      const x = Number(parsed.x); const y = Number(parsed.y);
+      const w = Number(parsed.w); const h = Number(parsed.h);
+      if (!(w > 0) || !(h > 0)) { return null; }
+      return { ok: true, x: x, y: y, w: w, h: h, vw: Number(parsed.vw) || 0, vh: Number(parsed.vh) || 0 };
+    } catch (_e) {
+      return null;
+    }
   }
 
   public static ingestImmediatePullResult(tabId: string, rawJsResult: string, fallbackPageUrl: string, fallbackTitle: string): boolean {
@@ -634,13 +752,35 @@ export class MediaSniffer {
     return MediaSniffer.filterQueryString(mainPart, MediaSniffer.isVolatileNavParam) + routeHash;
   }
 
+  private static canonicalizeQueryForDedupe(query: string): string {
+    if (query.length === 0) { return query; }
+    const parts = query.split('&');
+    const pairs: string[] = [];
+    for (let i = 0; i < parts.length; i++) {
+      const seg = parts[i];
+      if (seg.length === 0) { continue; }
+      const eq = seg.indexOf('=');
+      const rawK = eq >= 0 ? seg.substring(0, eq) : seg;
+      const rawV = eq >= 0 ? seg.substring(eq + 1) : '';
+      let k = rawK; let v = rawV;
+      try { k = decodeURIComponent(rawK); } catch (_e) {}
+      try { v = decodeURIComponent(rawV); } catch (_e) {}
+      pairs.push(encodeURIComponent(k) + '=' + encodeURIComponent(v));
+    }
+    pairs.sort();
+    return pairs.join('&');
+  }
+
   public static normalizeMediaUrl(raw: string): string {
     if (!raw || raw.length < 10) { return ''; }
     const trimmed = raw.trim();
     if (!UrlHelper.isHttpUrl(trimmed)) { return ''; }
     const hashIdx = trimmed.indexOf('#');
     const noHash = hashIdx >= 0 ? trimmed.substring(0, hashIdx) : trimmed;
-    return MediaSniffer.filterQueryString(noHash, MediaSniffer.isRangeParam);
+    const filtered = MediaSniffer.filterQueryString(noHash, MediaSniffer.isRangeParam);
+    const qIdx = filtered.indexOf('?');
+    if (qIdx < 0) { return filtered; }
+    return filtered.substring(0, qIdx) + '?' + MediaSniffer.canonicalizeQueryForDedupe(filtered.substring(qIdx + 1));
   }
 
   private static hasRangeQueryParams(url: string): boolean {
@@ -992,10 +1132,27 @@ export class MediaSniffer {
     MediaSniffer.resetTab(tabId);
   }
 
+  private static isCollapsedVariant(item: SniffedMediaItem, variantSet: Set<string> | undefined, audioSet: Set<string> | undefined): boolean {
+    if (item.isMaster) { return false; }
+    if (variantSet !== undefined && variantSet.has(item.normalizedKey)) { return true; }
+    if (audioSet !== undefined && audioSet.has(item.normalizedKey)) { return true; }
+    return false;
+  }
+
   public static getCountForTab(tabId: string): number {
     if (!MediaSniffer.enabled || tabId.length === 0) { return 0; }
     const bucket = MediaSniffer.tabMedia.get(tabId);
-    return bucket ? bucket.size : 0;
+    if (!bucket || bucket.size === 0) { return 0; }
+    const variants = MediaSniffer.tabVariantUrls.get(tabId);
+    const audioVariants = MediaSniffer.tabAudioVariantUrls.get(tabId);
+    let hasMaster = false;
+    bucket.forEach((item: SniffedMediaItem) => { if (item.isMaster) { hasMaster = true; } });
+    let count = 0;
+    bucket.forEach((item: SniffedMediaItem) => {
+      if (hasMaster && MediaSniffer.isCollapsedVariant(item, variants, audioVariants)) { return; }
+      count++;
+    });
+    return count;
   }
 
   public static getItemsForTab(tabId: string): SniffedMediaItem[] {
@@ -1003,8 +1160,14 @@ export class MediaSniffer {
     const bucket = MediaSniffer.tabMedia.get(tabId);
     if (!bucket || bucket.size === 0) { return []; }
     const variants = MediaSniffer.tabVariantUrls.get(tabId);
+    const audioVariants = MediaSniffer.tabAudioVariantUrls.get(tabId);
+    let hasMaster = false;
+    bucket.forEach((item: SniffedMediaItem) => { if (item.isMaster) { hasMaster = true; } });
     const out: SniffedMediaItem[] = [];
-    bucket.forEach((item: SniffedMediaItem) => { out.push(item); });
+    bucket.forEach((item: SniffedMediaItem) => {
+      if (hasMaster && MediaSniffer.isCollapsedVariant(item, variants, audioVariants)) { return; }
+      out.push(item);
+    });
     out.sort((a: SniffedMediaItem, b: SniffedMediaItem) => {
       const diff = MediaSniffer.itemPriority(b, variants) - MediaSniffer.itemPriority(a, variants);
       return diff !== 0 ? diff : (b.lastSeenAt - a.lastSeenAt);

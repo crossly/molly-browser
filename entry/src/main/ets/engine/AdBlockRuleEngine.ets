@@ -23,6 +23,7 @@ export interface CompiledRuleSet {
   popupBlockedDomains: Set<string>;
   popupRules: PopupRule[];
   popupExceptions: PopupRule[];
+  documentBlockedDomains: Set<string>;
   exceptionDomains: Set<string>;
   hostPathBlocks: Map<string, string[]>;
   hostPathExceptions: Map<string, string[]>;
@@ -101,6 +102,7 @@ export class AdBlockRuleEngine {
       popupBlockedDomains: new Set<string>(),
       popupRules: [],
       popupExceptions: [],
+      documentBlockedDomains: new Set<string>(),
       exceptionDomains: new Set<string>(),
       hostPathBlocks: new Map<string, string[]>(),
       hostPathExceptions: new Map<string, string[]>(),
@@ -714,13 +716,24 @@ export class AdBlockRuleEngine {
         }
       }
 
-      if (hasUnsupported || (hasDocument && !hasPopup)) {
+      if (hasUnsupported) {
         return false;
       }
 
       const preBody = body.substring(0, dollarIdx).trim().toLowerCase();
       if (preBody.length < 4 || AdBlockRuleEngine.isRegexFilterBody(preBody)) {
         return false;
+      }
+
+      // $document rules: block top-level navigation to matching ad landing domains (main-frame only)
+      if (hasDocument && !hasPopup) {
+        if (hasDomain || hasTypeOpt || thirdParty !== 0) { return false; }
+        const docDomain = AdBlockRuleEngine.extractPureAnchorDomain(preBody);
+        if (docDomain.length === 0) { return false; }
+        if (!isException && target.documentBlockedDomains.size < MAX_ARKTS_BLOCKED_DOMAINS) {
+          target.documentBlockedDomains.add(docDomain);
+        }
+        return true;
       }
 
       // $popup rules: NEVER insert into blockedDomains or nativeLines (prevents whole-site breakage);
@@ -914,6 +927,20 @@ export class AdBlockRuleEngine {
     }
 
     return false;
+  }
+
+  /**
+   * Pure $document rule matcher for top-level navigations (onLoadIntercept main frame).
+   * Tackles click-hijack ads that set window.location.href = adUrl (no window.open, so $popup can't see it).
+   */
+  public static shouldBlockDocumentNavigation(ruleSet: CompiledRuleSet, targetUrl: string): boolean {
+    if (ruleSet.documentBlockedDomains.size === 0) { return false; }
+    const host = AdBlockRuleEngine.extractHost(targetUrl);
+    if (host.length === 0) { return false; }
+    if (ruleSet.exceptionDomains.size > 0 && AdBlockRuleEngine.findSuffixInSet(host, ruleSet.exceptionDomains).length > 0) {
+      return false;
+    }
+    return AdBlockRuleEngine.findSuffixInSet(host, ruleSet.documentBlockedDomains).length > 0;
   }
 
   private static matchesPopupRule(
