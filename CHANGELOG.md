@@ -3,6 +3,12 @@
 版本编码规范：`versionCode = MAJOR * 1_000_000 + MINOR * 10_000 + PATCH * 100 + BUILD`  
 后续迭代可通过 `node scripts/bump-version.mjs [build|patch|minor|major]` 自动同步更新 `AppScope/app.json5` 与 `AppVersion.ets`。
 
+## v1.5.6 · Build 1 (`versionCode: 1050601`)
+### 版本更新与发布优化
+- **递增版本号至 `v1.5.6`（`1050601`）**：基于 `v1.5.5` 重新发布新版本，便于应用商城正常检测到更新。
+- **发布流水线优化**：移除 GitHub Actions 发布流程中 `ErBWs/setup-ohos@v2` 对 `actions/cache@v4` 的调用，改为直接下载并校验 SDK，消除 Node.js 20 弃用告警并跳过跨 Tag 无法命中的冗余 SDK 缓存上传。
+- **功能说明**：包含 `v1.5.5` 全部功能与优化（原页面内「页内播放」、底部悬浮工具栏折叠胶囊、媒体嗅探 HLS / query 去重，以及 `$document` 主框架广告跳转拦截与内置规则增强）。
+
 ## v1.5.5 · Build 1 (`versionCode: 1050501`)
 ### 新增功能
 - **网页媒体嗅探：原页面内「页内播放」**：
