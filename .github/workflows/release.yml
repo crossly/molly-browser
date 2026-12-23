@@ -51,10 +51,23 @@ jobs:
           node-version: '22'
 
       - name: Setup HarmonyOS CLI tools
-        uses: ErBWs/setup-ohos@v2
-        with:
-          version: '26.0.1.450'
-          cache: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+          OHOS_CLI_VERSION: '26.0.1.450'
+        run: |
+          WORK_DIR="$HOME/ohos-sdk"
+          ARCHIVE="ohos-sdk-linux-amd64.tar.gz"
+          mkdir -p "$WORK_DIR"
+          cd "$WORK_DIR"
+          gh release download "$OHOS_CLI_VERSION" -p "${ARCHIVE}.*" -R ErBWs/ohos-sdk
+          cat "${ARCHIVE}".[a-z][a-z] > "$ARCHIVE"
+          sha256sum -c "${ARCHIVE}.sha256"
+          tar -xzf "$ARCHIVE"
+          rm -f "$ARCHIVE" "${ARCHIVE}".*
+          echo "$WORK_DIR/command-line-tools/bin" >> "$GITHUB_PATH"
+          echo "$WORK_DIR/command-line-tools/tool/node/bin" >> "$GITHUB_PATH"
+          echo "HOS_SDK_HOME=$WORK_DIR/command-line-tools/sdk" >> "$GITHUB_ENV"
+          echo "OHOS_NDK_HOME=$WORK_DIR/command-line-tools/sdk/default/openharmony" >> "$GITHUB_ENV"
 
       - name: Install OHPM dependencies
         run: ohpm install --all
