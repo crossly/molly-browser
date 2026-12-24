@@ -1,7 +1,7 @@
 import { webview } from '@kit.ArkWeb';
 import { pasteboard } from '@kit.BasicServicesKit';
 import { KeyboardAvoidMode, window } from '@kit.ArkUI';
-import { common, Want } from '@kit.AbilityKit';
+import { common, OpenLinkOptions, Want } from '@kit.AbilityKit';
 import { picker } from '@kit.CoreFileKit';
 import {
   AdBlockSubscription, BookmarkItem, BrowserSettings, BrowserTab, canCloseTab, cloneSettings, createDefaultSettings,
@@ -1435,14 +1435,60 @@ struct Index {
       this.toast('已拦截外部应用唤起');
       return true;
     }
-    this.launchExternalApp(url);
+    this.requestExternalApp(tab, url);
     return true;
+  }
+  private requestExternalApp(tab: BrowserTab, url: string): void {
+    this.showUndo('此网站请求打开 App', () => this.launchExternalApp(url), '打开', 8000, false);
+    if (!tab.isControllerAttached || !tab.hasController()) { return; }
+    try {
+      tab.controller.runJavaScript(
+        '(function(){try{var m=document.querySelector(\'meta[property="al:android:app_name"]\')||document.querySelector(\'meta[property="al:ios:app_name"]\')||document.querySelector(\'meta[name="twitter:app:name:iphone"]\');return m?(m.getAttribute("content")||""):"";}catch(e){return "";}})()'
+      ).then((raw: string) => {
+        let name = (raw || '').trim();
+        if (name.startsWith('"') && name.endsWith('"')) { try { name = JSON.parse(name) as string; } catch (_e) {} }
+        name = name.trim();
+        if (name.length === 0) { return; }
+        this.showUndo(`此网站请求打开 App：${name}`, () => this.launchExternalApp(url), '打开', 8000, false);
+      }).catch(() => {});
+    } catch (_e) {}
   }
   private launchExternalApp(url: string): void {
     const ctx = this.hostContext();
     if (!ctx) { this.toast('未找到可打开该链接的应用'); return; }
+    this.launchExternalAppByWant(ctx, url);
+  }
+  private launchExternalAppByWant(ctx: common.UIAbilityContext, url: string): void {
     try {
-      const want: Want = { action: 'ohos.want.action.viewData', uri: url };
+      const params: Record<string, Object> = { 'requestThawing': 1 };
+      const want: Want = { action: 'ohos.want.action.viewData', uri: url, parameters: params };
+      ctx.startAbility(want).then(() => {
+        this.toast('正在打开外部应用');
+      }).catch(() => {
+        this.launchExternalAppByOpenLink(ctx, url);
+      });
+    } catch (_e) {
+      this.launchExternalAppByOpenLink(ctx, url);
+    }
+  }
+  private launchExternalAppByOpenLink(ctx: common.UIAbilityContext, url: string): void {
+    try {
+      const options: OpenLinkOptions = { appLinkingOnly: false, hideFailureTipDialog: true };
+      ctx.openLink(url, options).then(() => {
+        this.toast('正在打开外部应用');
+      }).catch(() => {
+        this.launchExternalAppWithPicker(ctx, url);
+      });
+    } catch (_e) {
+      this.launchExternalAppWithPicker(ctx, url);
+    }
+  }
+  private launchExternalAppWithPicker(ctx: common.UIAbilityContext, url: string): void {
+    try {
+      const want: Want = {
+        action: 'ohos.want.action.viewData', entities: ['entity.system.browsable'], uri: url,
+        parameters: { 'ohos.ability.params.showDefaultPicker': true, 'ability.params.showDefaultPicker': true }
+      };
       ctx.startAbility(want).then(() => {
         this.toast('正在打开外部应用');
       }).catch(() => {

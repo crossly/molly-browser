@@ -44,6 +44,15 @@
         "usedScene": { "abilities": ["EntryAbility"], "when": "inuse" }
       }
     ],
+    "querySchemes": [
+      "tg", "mailto", "tel", "sms",
+      "weixin", "wechat", "mqq", "qq", "wemeet",
+      "alipay", "taobao", "tmall", "tbopen", "openapp.jdmobile", "pinduoduo",
+      "bilibili", "weibo", "sinaweibo", "douyin", "snssdk1128", "xhsdiscover", "xhslink", "zhihu",
+      "baiduboxapp", "amapuri", "iosamap", "baidumap",
+      "ctrip", "youku", "iqiyi", "qqmusic", "cloudmusic", "kugou", "ximalaya",
+      "meituan", "dianping"
+    ],
     "abilities": [
       {
         "name": "EntryAbility",

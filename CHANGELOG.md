@@ -3,6 +3,13 @@
 版本编码规范：`versionCode = MAJOR * 1_000_000 + MINOR * 10_000 + PATCH * 100 + BUILD`  
 后续迭代可通过 `node scripts/bump-version.mjs [build|patch|minor|major]` 自动同步更新 `AppScope/app.json5` 与 `AppVersion.ets`。
 
+## v1.5.8 · Build 1 (`versionCode: 1050801`)
+### 问题修复
+- **完善网页唤起外部 App 链路（如 `tg://`、`molly-music://` 等私有协议）**：
+  - 拦截到外部 App 请求且设置允许唤起时，先弹出系统浏览器同款「此网站请求打开 App：<应用名>」底部确认条（应用名读取页面 `al:android:app_name` / `al:ios:app_name` meta），用户点「打开」后才继续；
+  - 拉起顺序改为 `startAbility`（`viewData` + `requestThawing`）→ `openLink(appLinkingOnly: false)` → `showDefaultPicker` 兜底；
+  - `module.json5` 声明 `querySchemes`（含 `tg` 等常用私有协议）。
+
 ## v1.5.7 · Build 1 (`versionCode: 1050701`)
 ### 新增功能
 - **默认搜索引擎新增 Google 香港**：新增内置 `Google 香港`（`https://www.google.com.hk/search?q=`）选项，`google.com` 不可用的网络环境下可直接使用。
