@@ -130,7 +130,7 @@
 
 ### 4. 网页权限中心、弹窗管理与日常浏览能力
 - **网页权限中心与弹出式窗口管理**：提供「网站设置」全量权限管理，支持地理位置、摄像头、麦克风、屏幕共享、剪贴板、媒体自动播放与弹出式窗口的全局默认策略、单站独立覆盖与一键重置（支持撤销）；被拦截弹窗收纳至工具栏轻量计数徽章，支持随时查看、单次打开或信任当前站点；无痕模式下全部权限与记录走纯内存隔离。
-- **地址栏与多端书签互通**：点击搜索自动激活输入光标，空态优先展示近期通过地址栏搜索与直达的记录；内置百度、必应、搜狗、360、夸克、Google、DuckDuckGo、Yahoo 输入期一键快切；书签支持 **Chrome 通用 Netscape HTML / Chromium JSON 多级文件夹无损导入与导出**（自动去重并支持 4.5 秒撤销），主页快捷方式支持从收藏夹直接批量勾选。
+- **地址栏与多端书签互通**：点击搜索自动激活输入光标，空态优先展示近期通过地址栏搜索与直达的记录；内置百度、必应、搜狗、360、夸克、Google、Google 香港、DuckDuckGo、Yahoo 输入期一键快切，并支持自定义搜索引擎（搜索地址用 `%s` 代表搜索词）；书签支持 **Chrome 通用 Netscape HTML / Chromium JSON 多级文件夹无损导入与导出**（自动去重并支持 4.5 秒撤销），主页快捷方式支持从收藏夹直接批量勾选。
 - **全场景真实 Favicon 缓存**：三级图标引擎（ArkWeb 实时抓拍 → 本地磁盘持久化离线复用 → 源站智能回退），覆盖首页、历史、书签、离线页、地址栏、多标签卡片与站点面板。
 - **系统公共下载目录、直链自动关页 + 单通知进度提醒**：接入 `DocumentPickerMode.DOWNLOAD` 默认保存至系统「下载」目录，配合 `@kit.NotificationKit` 官方下载模板单条原位更新进度；打开直链下载并由下载管理接管后，自动关闭未渲染网页的临时空白标签并返回原页面；点击已下载文件直接唤起系统「选择打开方式」或 ShareKit 分享。
 - **阅读模式、可选深色适配与纯本地隐私**：内置极简阅读模式、网页文字缩放（85%～130%）、MHTML 离线网页归档、页内查找、无图模式、标签静音与无痕浏览；**「网页智能深色适配」默认关闭**作为可选项尊重网页原生配色；全应用零账号、零第三方统计/广告 SDK，首次隐私同意前零外网请求。
@@ -191,7 +191,7 @@ node scripts/bump-version.mjs [build|patch|minor|major]
 ## 自动发布（GitHub Actions）
 
 项目已配置 [`.github/workflows/release.yml`](.github/workflows/release.yml)：
-- **触发方式**：推送形如 `v*` 的版本 Tag（如 `v1.5.6`），或在 GitHub Actions 页面手动触发 `workflow_dispatch`。
+- **触发方式**：推送形如 `v*` 的版本 Tag（如 `v1.5.7`），或在 GitHub Actions 页面手动触发 `workflow_dispatch`。
 - **自动产出**：在 `ubuntu-latest` 上安装 HarmonyOS CLI 工具链，执行 `ohpm install --all` 与 `hvigorw assembleHap ... -p buildMode=release --no-daemon`，生成 **Release 未签名包**（`Molly-v<version>-b<build>-release-unsigned.hap`）与 `SHA256SUMS.txt`，自动创建/更新对应的 GitHub Release 并附带对应版本变更日志。
 
 ---

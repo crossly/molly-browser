@@ -1,6 +1,7 @@
 import {
-  BrowserSettings, cloneSettings, CN_SEARCH_ENGINES, createDefaultSettings, FabPositionMode, getSearchEngineOption,
-  GLOBAL_SEARCH_ENGINES, RenderModeSetting, SearchEngineId, SearchEngineOption, ThemeMode, ToolbarPosition, UserAgentPresetId
+  BrowserSettings, cloneSettings, CN_SEARCH_ENGINES, createDefaultSettings, FabPositionMode, GLOBAL_SEARCH_ENGINES,
+  isValidCustomSearchTemplate, RenderModeSetting, resolveSearchEngineOption, SearchEngineId, SearchEngineOption,
+  ThemeMode, ToolbarPosition, UserAgentPresetId
 } from '../model/BrowserTypes';
 import {
   BrowserPalette, fastMotion, inlineRevealTransition, MOTION_MICRO,
@@ -33,6 +34,9 @@ export struct SettingsPanel {
   @Prop sitePermissionOverrideCount: number = 0;
   @Prop topInset: number = 0;
   @State customUaDraft: string = '';
+  @State customSearchNameDraft: string = '';
+  @State customSearchTemplateDraft: string = '';
+  @State customSearchError: string = '';
   private settingsScroller: Scroller = new Scroller();
   private lastScrolled: boolean = false;
   onUpdateSettings: (next: BrowserSettings) => void = () => {};
@@ -44,7 +48,12 @@ export struct SettingsPanel {
   onRequestClearCache: () => void = () => {};
   onScrolledChange: (scrolled: boolean) => void = () => {};
 
-  aboutToAppear(): void { this.customUaDraft = this.settings.customUserAgent; this.lastScrolled = false; }
+  aboutToAppear(): void {
+    this.customUaDraft = this.settings.customUserAgent;
+    this.customSearchNameDraft = this.settings.customSearchEngineName;
+    this.customSearchTemplateDraft = this.settings.customSearchEngineTemplate;
+    this.lastScrolled = false;
+  }
 
   private handleScroll(): void {
     let y = 0;
@@ -63,6 +72,28 @@ export struct SettingsPanel {
   private patch(fn: (d: BrowserSettings) => void): void { const d = cloneSettings(this.settings); fn(d); this.onUpdateSettings(d); }
   private uaText(): string { return UserAgentManager.resolveUserAgent(this.settings.userAgentPreset, this.settings.customUserAgent, false); }
   private setEngine(id: SearchEngineId): void { if (this.settings.searchEngine !== id) { this.patch((d: BrowserSettings) => { d.searchEngine = id; }); } }
+  private searchEngineLabel(): string {
+    return resolveSearchEngineOption(this.settings.searchEngine, this.settings.customSearchEngineName, this.settings.customSearchEngineTemplate).name;
+  }
+  private customSearchPillLabel(): string {
+    const n = this.settings.customSearchEngineName.trim();
+    return n.length > 0 ? n : '自定义';
+  }
+  private applyCustomSearchEngine(): void {
+    const tpl = this.customSearchTemplateDraft.trim();
+    if (!isValidCustomSearchTemplate(tpl)) { this.customSearchError = '搜索地址需以 http(s):// 开头，并用 %s 代表搜索词'; return; }
+    this.customSearchError = '';
+    this.patch((d: BrowserSettings) => {
+      d.customSearchEngineName = this.customSearchNameDraft.trim();
+      d.customSearchEngineTemplate = tpl;
+      d.searchEngine = SearchEngineId.CUSTOM;
+    });
+  }
+  private selectCustomSearchEngine(): void {
+    if (!isValidCustomSearchTemplate(this.settings.customSearchEngineTemplate)) { this.customSearchError = '请先填写自定义搜索地址并点「保存并启用」'; return; }
+    this.customSearchError = '';
+    this.setEngine(SearchEngineId.CUSTOM);
+  }
 
   private isSegSelected(field: SegField, optionKey: string): boolean {
     if (field === 'fab') { return this.settings.fabPositionMode === optionKey; }
@@ -218,6 +249,33 @@ export struct SettingsPanel {
     }.width('100%')
   }
 
+  @Builder private CustomSearchEngineEditor() {
+    Column({ space: 8 }) {
+      Row({ space: 6 }) {
+        Text('自定义搜索地址').fontSize(11).fontColor(this.palette.textSecondary).layoutWeight(1)
+        Text('用 %s 代表搜索词').fontSize(10.5).fontColor(this.palette.textSecondary)
+      }.width('100%')
+      TextInput({ text: this.customSearchNameDraft, placeholder: '显示名称（可选），如 Google 香港' })
+        .fontSize(13).fontColor(this.palette.textPrimary).placeholderColor(this.palette.textSecondary)
+        .backgroundColor(this.palette.pageBg).borderRadius(RADIUS_INPUT).height(40).padding({ left: 12, right: 12 }).width('100%')
+        .onChange((v: string) => { this.customSearchNameDraft = v; this.customSearchError = ''; })
+      TextInput({ text: this.customSearchTemplateDraft, placeholder: 'https://www.google.com.hk/search?q=%s' })
+        .fontSize(13).fontColor(this.palette.textPrimary).placeholderColor(this.palette.textSecondary)
+        .backgroundColor(this.palette.pageBg).borderRadius(RADIUS_INPUT).height(40).padding({ left: 12, right: 12 }).width('100%')
+        .onChange((v: string) => { this.customSearchTemplateDraft = v; this.customSearchError = ''; })
+      Row({ space: 10 }) {
+        Button('保存并启用').height(34).fontSize(12).fontWeight(FontWeight.Medium).fontColor(this.palette.onAccent).backgroundColor(this.palette.accent).borderRadius(17).padding({ left: 14, right: 14 })
+          .onClick(() => this.applyCustomSearchEngine())
+        if (this.settings.searchEngine === SearchEngineId.CUSTOM) {
+          Text('当前使用中').fontSize(11).fontColor(this.palette.accent)
+        }
+      }.width('100%').alignItems(VerticalAlign.Center)
+      if (this.customSearchError.length > 0) {
+        Text(this.customSearchError).fontSize(11).fontColor(this.palette.danger).width('100%')
+      }
+    }.width('100%')
+  }
+
   build() {
     Scroll(this.settingsScroller) {
       Column() {
@@ -297,10 +355,17 @@ export struct SettingsPanel {
             Row({ space: 12 }) {
               Stack({ alignContent: Alignment.Center }) { SymbolGlyph($r('sys.symbol.magnifyingglass')).fontSize(18).fontColor([this.palette.accent]) }.width(34).height(34).borderRadius(RADIUS_ICON_BOX).backgroundColor(this.palette.accentSoftBg)
               Text('默认搜索引擎').fontSize(15).fontWeight(FontWeight.Medium).fontColor(this.palette.textPrimary).layoutWeight(1)
-              Text(getSearchEngineOption(this.settings.searchEngine).name).fontSize(11).fontWeight(FontWeight.Medium).fontColor(this.palette.accent).padding({ left: 8, right: 8, top: 3, bottom: 3 }).borderRadius(RADIUS_ICON_BOX).backgroundColor(this.palette.accentSoftBg)
+              Text(this.searchEngineLabel()).fontSize(11).fontWeight(FontWeight.Medium).fontColor(this.palette.accent).padding({ left: 8, right: 8, top: 3, bottom: 3 }).borderRadius(RADIUS_ICON_BOX).backgroundColor(this.palette.accentSoftBg)
             }.width('100%').alignItems(VerticalAlign.Center)
             this.SearchEngineTrack('国内常用', CN_SEARCH_ENGINES, 4, 0)
             this.SearchEngineTrack('境外常用', GLOBAL_SEARCH_ENGINES, 6, 2)
+            Column({ space: 6 }) {
+              Text('自定义').fontSize(11).fontColor(this.palette.textSecondary).width('100%').padding({ left: 2, top: 2 })
+              Row({ space: 4 }) {
+                Column() { this.SegPill('engine', SearchEngineId.CUSTOM, this.customSearchPillLabel(), () => this.selectCustomSearchEngine()) }.layoutWeight(1)
+              }.width('100%').padding(3).borderRadius(20).backgroundColor(this.palette.pageBg)
+            }.width('100%')
+            this.CustomSearchEngineEditor()
           }.width('100%').padding({ left: 14, right: 14, top: 12, bottom: 13 })
           this.CardDivider()
           this.SegmentRow($r('sys.symbol.wand_and_stars'), '主题外观', '', 'theme', THEME_OPTIONS, (k: string) => this.patch((d: BrowserSettings) => { d.themeMode = k as ThemeMode; }))

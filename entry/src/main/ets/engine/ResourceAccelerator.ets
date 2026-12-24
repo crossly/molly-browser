@@ -41,4 +41,27 @@ export class ResourceAccelerator {
       lower.startsWith('about:') || lower.startsWith('data:') ||
       lower.startsWith('blob:') || lower.startsWith('file://');
   }
+
+  /**
+   * True for custom app deep-link schemes such as tg://, weixin://, mailto: or tel:.
+   * ArkWeb cannot render these URLs itself — when allowed they must be handed to the system
+   * (startAbility viewData) instead of being loaded in the webview (which would show an error page).
+   */
+  public static isExternalAppScheme(url: string): boolean {
+    if (!url || url.length === 0) { return false; }
+    const t = url.trim();
+    if (t.length === 0 || ResourceAccelerator.isSafeNavigationScheme(t)) { return false; }
+    const low = t.toLowerCase();
+    if (low.startsWith('javascript:')) { return false; }
+    const colon = low.indexOf(':');
+    if (colon <= 0) { return false; }
+    const first = low.charAt(0);
+    if (!(first >= 'a' && first <= 'z')) { return false; }
+    for (let i = 1; i < colon; i++) {
+      const c = low.charAt(i);
+      const ok = (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c === '+' || c === '-' || c === '.';
+      if (!ok) { return false; }
+    }
+    return true;
+  }
 }

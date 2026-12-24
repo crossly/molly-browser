@@ -1,13 +1,14 @@
 import { webview } from '@kit.ArkWeb';
 import { pasteboard } from '@kit.BasicServicesKit';
 import { KeyboardAvoidMode, window } from '@kit.ArkUI';
-import { common } from '@kit.AbilityKit';
+import { common, Want } from '@kit.AbilityKit';
 import { picker } from '@kit.CoreFileKit';
 import {
   AdBlockSubscription, BookmarkItem, BrowserSettings, BrowserTab, canCloseTab, cloneSettings, createDefaultSettings,
-  DEFAULT_SHORTCUTS, evaluateRenderExitAction, FabPositionMode, getSearchEngineOption, HistoryItem, OfflinePageItem,
+  DEFAULT_SHORTCUTS, evaluateRenderExitAction, FabPositionMode, HistoryItem, OfflinePageItem,
   OmniboxRecentEntry, partitionTabsForGroupClear, PersistedTabSnapshot, QuickShortcut, RecentlyClosedTab,
-  RENDER_EXIT_LOOP_WINDOW_MS, shouldAutoCloseDownloadTab, tabMountKey, tabNeedsWebRecovery, ToolbarPosition
+  RENDER_EXIT_LOOP_WINDOW_MS, resolveSearchEngineOption, SearchEngineOption, shouldAutoCloseDownloadTab, tabMountKey,
+  tabNeedsWebRecovery, ToolbarPosition
 } from '../model/BrowserTypes';
 import {
   ChromeViewportMetrics, classifyFormFactor, createDefaultLayoutMetrics, createDefaultWindowSafeInsets,
@@ -975,7 +976,7 @@ struct Index {
     if (KernelOptimizer.isInitialized()) { return; }
     KernelOptimizer.bootKernel(this.settings.renderMode, this.privacyAccepted);
     if (this.privacyAccepted) {
-      KernelOptimizer.preconnectUrl(getSearchEngineOption(this.settings.searchEngine).origin);
+      KernelOptimizer.preconnectUrl(this.searchEngineOption(this.settings).origin);
     }
   }
   private ensureAdBlockerReady(): void {
@@ -1027,7 +1028,7 @@ struct Index {
     this.webMountReady = true;
     this.ensureWebKernelReady();
     this.ensureAdBlockerReady();
-    KernelOptimizer.preconnectDefaultOrigins(); KernelOptimizer.preconnectUrl(getSearchEngineOption(this.settings.searchEngine).origin);
+    KernelOptimizer.preconnectDefaultOrigins(); KernelOptimizer.preconnectUrl(this.searchEngineOption(this.settings).origin);
     this.syncState();
     this.syncGripRunning();
   }
@@ -1425,8 +1426,8 @@ struct Index {
     const hostCss = AdBlocker.getHostCosmeticInjectScript(tab.url, tab.isIncognito);
     if (hostCss.length > 0) { try { tab.controller.runJavaScript(hostCss).catch(() => {}); } catch (_err) {} }
   }
-  private shouldBlockExternalScheme(tab: BrowserTab, url: string): boolean {
-    if (ResourceAccelerator.isSafeNavigationScheme(url)) { return false; }
+  private handleExternalScheme(tab: BrowserTab, url: string): boolean {
+    if (!ResourceAccelerator.isExternalAppScheme(url)) { return false; }
     const decision = SitePermissionManager.resolveDecision(tab.url, 'app_launch', tab.isIncognito);
     SitePermissionManager.markTabPermissionObserved(tab.id, 'app_launch', decision);
     if (decision === 'block') {
@@ -1434,7 +1435,22 @@ struct Index {
       this.toast('已拦截外部应用唤起');
       return true;
     }
-    return false;
+    this.launchExternalApp(url);
+    return true;
+  }
+  private launchExternalApp(url: string): void {
+    const ctx = this.hostContext();
+    if (!ctx) { this.toast('未找到可打开该链接的应用'); return; }
+    try {
+      const want: Want = { action: 'ohos.want.action.viewData', uri: url };
+      ctx.startAbility(want).then(() => {
+        this.toast('正在打开外部应用');
+      }).catch(() => {
+        this.toast('未找到可打开该链接的应用');
+      });
+    } catch (_e) {
+      this.toast('未找到可打开该链接的应用');
+    }
   }
   private startTabRefresh(t: BrowserTab, c: webview.WebviewController): boolean {
     try {
@@ -1595,14 +1611,14 @@ struct Index {
   }
 
   private navigateFromOmnibox(raw: string, queryHint?: string): void {
-    const url = UrlHelper.resolveInput(raw, this.settings.searchEngine);
+    const url = UrlHelper.resolveInput(raw, this.settings.searchEngine, this.settings.customSearchEngineName, this.settings.customSearchEngineTemplate);
     if (url.length === 0) { return; }
     this.recordOmniboxRecent(raw, url, queryHint);
     this.navigate(raw);
   }
 
   private navigate(raw: string): void {
-    const url = UrlHelper.resolveInput(raw, this.settings.searchEngine); if (url.length === 0) { return; }
+    const url = UrlHelper.resolveInput(raw, this.settings.searchEngine, this.settings.customSearchEngineName, this.settings.customSearchEngineTemplate); if (url.length === 0) { return; }
     const active = this.activeTab(); if (active === null) { this.createTab(url, false, true); return; }
     this.showOmnibox = false; this.restoreActiveWebIfNeeded(); this.isToolbarVisible = true; this.isToolbarCollapsed = false; this.showScrollTopFab = false; this.lastScrollY = 0; this.scrollAccum = 0;
     const prevHost = active.committedHost.length > 0 ? active.committedHost : UrlHelper.formatDisplayHost(active.url);
@@ -1864,6 +1880,10 @@ struct Index {
     }
     StorageService.saveHistory(this.history);
   }
+  private searchEngineOption(settings: BrowserSettings): SearchEngineOption {
+    return resolveSearchEngineOption(settings.searchEngine, settings.customSearchEngineName, settings.customSearchEngineTemplate);
+  }
+
   private copyText(text: string): void {
     if (!text) { return; }
     try { pasteboard.getSystemPasteboard().setDataSync(pasteboard.createData(pasteboard.MIMETYPE_TEXT_PLAIN, text)); this.toast('已复制到剪贴板'); }
@@ -1871,7 +1891,9 @@ struct Index {
   }
   private updateSettings(next: BrowserSettings): void {
     const uaChanged = next.userAgentPreset !== this.settings.userAgentPreset || next.customUserAgent !== this.settings.customUserAgent;
-    const engineChanged = next.searchEngine !== this.settings.searchEngine;
+    const engineChanged = next.searchEngine !== this.settings.searchEngine ||
+      next.customSearchEngineName !== this.settings.customSearchEngineName ||
+      next.customSearchEngineTemplate !== this.settings.customSearchEngineTemplate;
     const renderChanged = next.renderMode !== this.settings.renderMode;
     const snifferChanged = next.mediaSnifferEnabled !== this.settings.mediaSnifferEnabled;
     const ptrChanged = next.pullToRefreshEnabled !== this.settings.pullToRefreshEnabled;
@@ -1901,8 +1923,8 @@ struct Index {
       this.applyPullToRefreshSetting(next.pullToRefreshEnabled);
     }
     if (engineChanged && this.privacyAccepted) {
-      KernelOptimizer.preconnectUrl(getSearchEngineOption(next.searchEngine).origin);
-      this.toast(`默认搜索引擎已切换为 ${getSearchEngineOption(next.searchEngine).name}`);
+      KernelOptimizer.preconnectUrl(this.searchEngineOption(next).origin);
+      this.toast(`默认搜索引擎已切换为 ${this.searchEngineOption(next).name}`);
     }
     if (renderChanged) { this.toast('渲染进程模式已保存，重启 Molly 后生效'); }
     if (uaChanged) {
@@ -2730,7 +2752,7 @@ struct Index {
         const req = e?.data;
         const u = req ? req.getRequestUrl() : '';
         if (!u || u.length === 0) { return false; }
-        if (this.shouldBlockExternalScheme(tab, u)) { return true; }
+        if (this.handleExternalScheme(tab, u)) { return true; }
         if (req && req.isMainFrame()) {
           const decision = AdBlocker.evaluateMainFrameRedirect(tab.id, u, tab.url, tab.isIncognito);
           if (decision.blocked) {
@@ -2910,7 +2932,7 @@ struct Index {
         if (rawTarget.length === 0 || lowTarget === 'about:blank' || lowTarget.startsWith('javascript:')) {
           return;
         }
-        if (this.shouldBlockExternalScheme(tab, rawTarget)) { return; }
+        if (this.handleExternalScheme(tab, rawTarget)) { return; }
 
         // Layered popup evaluation: Site Lock -> Per-site popup override -> Global popups + EasyList $popup
         const sitePopupOverride = SitePermissionManager.getSiteOverride(tab.url, 'popups', tab.isIncognito);
@@ -3041,6 +3063,7 @@ struct Index {
           Column() {
             NewTabPage({
               palette: this.palette, isIncognito: this.activeIsIncognito, searchEngine: this.settings.searchEngine,
+              customSearchEngineName: this.settings.customSearchEngineName, customSearchEngineTemplate: this.settings.customSearchEngineTemplate,
               toolbarPosition: this.viewport.effectiveToolbarPosition, autoHideToolbar: this.settings.autoHideToolbar,
               shortcuts: this.shortcuts, totalBlockedRequests: this.totalBlockedRequests,
               estimatedMemorySavedMb: PerformanceMonitor.estimateMemorySavedMb(this.sleepingTabCount, this.totalBlockedRequests),
@@ -3265,6 +3288,7 @@ struct Index {
           palette: this.palette, toolbarPosition: this.viewport.effectiveToolbarPosition, layout: this.layout,
           initialUrl: this.activeIsNewTab ? '' : this.activeUrl, currentTitle: this.activeIsNewTab ? '' : this.activeTitle,
           isIncognito: this.activeIsIncognito, searchEngine: this.settings.searchEngine,
+          customSearchEngineName: this.settings.customSearchEngineName, customSearchEngineTemplate: this.settings.customSearchEngineTemplate,
           omniboxRecent: this.omniboxRecent, history: this.history,
           onSubmit: (raw: string, queryHint?: string) => this.navigateFromOmnibox(raw, queryHint),
           onCopyUrl: (u: string) => this.copyText(u),
@@ -3328,7 +3352,7 @@ struct Index {
           onDismiss: () => { this.activePanel = ActivePanelType.NONE; }, onOpenUrl: (u: string) => this.navigate(u),
           onOpenUrlInNewTab: (u: string) => this.createTab(u, false, true), onCopyUrl: (u: string) => this.copyText(u),
           onEditBookmark: (id: string, title: string, url: string) => {
-            const resolved = UrlHelper.resolveInput(url, this.settings.searchEngine);
+            const resolved = UrlHelper.resolveInput(url, this.settings.searchEngine, this.settings.customSearchEngineName, this.settings.customSearchEngineTemplate);
             this.bookmarks = this.bookmarks.map((b: BookmarkItem): BookmarkItem => b.id === id ? { id: b.id, title, url: resolved.length > 0 ? resolved : url, createdAt: b.createdAt, folder: b.folder } : b);
             StorageService.saveBookmarks(this.bookmarks); this.toast('书签已更新');
           },
@@ -3419,7 +3443,7 @@ struct Index {
           onPreconnectTopSites: () => {
             const lim = Math.min(4, this.shortcuts.length);
             for (let i = 0; i < lim; i++) { KernelOptimizer.preconnectUrl(this.shortcuts[i].url); }
-            KernelOptimizer.preconnectUrl(getSearchEngineOption(this.settings.searchEngine).origin);
+            KernelOptimizer.preconnectUrl(this.searchEngineOption(this.settings).origin);
             this.toast(`已预热 ${lim + 1} 个常用站点连接`);
           }
         })

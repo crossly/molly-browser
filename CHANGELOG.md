@@ -3,6 +3,14 @@
 版本编码规范：`versionCode = MAJOR * 1_000_000 + MINOR * 10_000 + PATCH * 100 + BUILD`  
 后续迭代可通过 `node scripts/bump-version.mjs [build|patch|minor|major]` 自动同步更新 `AppScope/app.json5` 与 `AppVersion.ets`。
 
+## v1.5.7 · Build 1 (`versionCode: 1050701`)
+### 新增功能
+- **默认搜索引擎新增 Google 香港**：新增内置 `Google 香港`（`https://www.google.com.hk/search?q=`）选项，`google.com` 不可用的网络环境下可直接使用。
+- **自定义搜索引擎**：设置 → 搜索与外观 → 默认搜索引擎新增「自定义」入口，可填写显示名称 + 搜索地址模板（用 `%s` 代表搜索词，如 `https://www.google.com.hk/search?q=%s`），保存时校验 `http(s)://` 与 `%s`；支持设为默认、地址栏引擎快捷芯片、新标签页文案、搜索建议与预连接，配置随设置持久化（兼容旧数据）。
+
+### 问题修复
+- **修复关闭「阻止网页强制唤起第三方 App」后页面报错**：用户允许唤起时改为通过系统 `startAbility`（`ohos.want.action.viewData`）按私有协议 schema 拉起已安装 App（如 `tg://`、`molly-music://`）并消费该次导航，不再把未知协议交给 ArkWeb 加载而进入「无法访问此网页」；拦截时仍提示「已拦截外部应用唤起」。`onLoadIntercept` 与 `onWindowNew` 入口均已覆盖，并新增 `isExternalAppScheme` 单测。
+
 ## v1.5.6 · Build 1 (`versionCode: 1050601`)
 ### 版本更新与发布优化
 - **递增版本号至 `v1.5.6`（`1050601`）**：基于 `v1.5.5` 重新发布新版本，便于应用商城正常检测到更新。

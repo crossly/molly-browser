@@ -1,12 +1,14 @@
 import { describe, beforeEach, afterEach, it, expect } from '@ohos/hypium';
 import {
-  BookmarkItem, BrowserTab, canCloseTab, countLockedTabsInGroup, evaluateRenderExitAction, partitionTabsForGroupClear,
-  RENDER_EXIT_LOOP_WINDOW_MS, RenderModeSetting, SearchEngineId, shouldAutoCloseDownloadTab, SIDE_DOCK_RATIO_MAX,
+  BookmarkItem, BrowserTab, buildSearchUrl, canCloseTab, countLockedTabsInGroup, evaluateRenderExitAction,
+  getSearchEngineOption, isValidCustomSearchTemplate, partitionTabsForGroupClear, RENDER_EXIT_LOOP_WINDOW_MS,
+  RenderModeSetting, resolveSearchEngineOption, SearchEngineId, shouldAutoCloseDownloadTab, SIDE_DOCK_RATIO_MAX,
   SIDE_DOCK_RATIO_MIN, tabMountKey, tabNeedsWebRecovery, ThemeMode, ToolbarPosition, UserAgentPresetId
 } from '../main/ets/model/BrowserTypes';
 import { resolvePalette } from '../main/ets/theme/BrowserTheme';
 import { GestureController } from '../main/ets/engine/GestureController';
 import { UrlHelper } from '../main/ets/engine/UrlHelper';
+import { ResourceAccelerator } from '../main/ets/engine/ResourceAccelerator';
 import { UserAgentManager } from '../main/ets/engine/UserAgentManager';
 import { AppVersion } from '../main/ets/model/AppVersion';
 import {
@@ -61,11 +63,51 @@ export default function mollyCoreTest(): void {
       const googleUrl = UrlHelper.resolveInput('harmonyos next', SearchEngineId.GOOGLE);
       expect(googleUrl).assertContain('https://www.google.com/search?q=');
 
+      const googleHkUrl = UrlHelper.resolveInput('harmonyos next', SearchEngineId.GOOGLE_HK);
+      expect(googleHkUrl).assertContain('https://www.google.com.hk/search?q=');
+
       const ddgUrl = UrlHelper.resolveInput('molly browser', SearchEngineId.DUCKDUCKGO);
       expect(ddgUrl).assertContain('https://duckduckgo.com/?q=');
 
       const yahooUrl = UrlHelper.resolveInput('arkui', SearchEngineId.YAHOO);
       expect(yahooUrl).assertContain('https://search.yahoo.com/search?p=');
+    });
+
+    it('supportsCustomSearchEngineTemplate', 0, () => {
+      expect(getSearchEngineOption(SearchEngineId.GOOGLE_HK).origin).assertEqual('https://www.google.com.hk');
+      expect(isValidCustomSearchTemplate('https://www.google.com.hk/search?q=%s')).assertTrue();
+      expect(isValidCustomSearchTemplate('http://search.example.com/?q=%s&lang=zh')).assertTrue();
+      expect(isValidCustomSearchTemplate('https://www.google.com/search?q=')).assertFalse();
+      expect(isValidCustomSearchTemplate('javascript:alert(%s)')).assertFalse();
+      expect(isValidCustomSearchTemplate('')).assertFalse();
+
+      const option = resolveSearchEngineOption(SearchEngineId.CUSTOM, 'Google 香港', 'https://www.google.com.hk/search?q=%s');
+      expect(option.name).assertEqual('Google 香港');
+      expect(option.origin).assertEqual('https://www.google.com.hk');
+      expect(buildSearchUrl(option, 'harmony os')).assertEqual('https://www.google.com.hk/search?q=harmony%20os');
+
+      const withSuffix = resolveSearchEngineOption(SearchEngineId.CUSTOM, '', 'https://search.example.com/find?q=%s&hl=zh-CN');
+      expect(withSuffix.name).assertEqual('自定义');
+      expect(buildSearchUrl(withSuffix, 'a b')).assertEqual('https://search.example.com/find?q=a%20b&hl=zh-CN');
+
+      expect(UrlHelper.resolveInput('harmony os', SearchEngineId.CUSTOM, 'Google 香港', 'https://www.google.com.hk/search?q=%s'))
+        .assertEqual('https://www.google.com.hk/search?q=harmony%20os');
+      expect(UrlHelper.resolveInput('https://example.com', SearchEngineId.CUSTOM, '', 'https://www.google.com.hk/search?q=%s'))
+        .assertEqual('https://example.com');
+
+      expect(resolveSearchEngineOption(SearchEngineId.CUSTOM, 'X', 'not-a-template').id).assertEqual(SearchEngineId.BAIDU);
+    });
+
+    it('detectsExternalAppSchemes', 0, () => {
+      expect(ResourceAccelerator.isExternalAppScheme('tg://resolve?domain=mollybroswer')).assertTrue();
+      expect(ResourceAccelerator.isExternalAppScheme('weixin://dl/chat')).assertTrue();
+      expect(ResourceAccelerator.isExternalAppScheme('mailto:hi@example.com')).assertTrue();
+      expect(ResourceAccelerator.isExternalAppScheme('tel:10086')).assertTrue();
+      expect(ResourceAccelerator.isExternalAppScheme('https://t.me/mollybroswer')).assertFalse();
+      expect(ResourceAccelerator.isExternalAppScheme('about:blank')).assertFalse();
+      expect(ResourceAccelerator.isExternalAppScheme('javascript:void(0)')).assertFalse();
+      expect(ResourceAccelerator.isExternalAppScheme('not a url')).assertFalse();
+      expect(ResourceAccelerator.isExternalAppScheme('')).assertFalse();
     });
 
     it('detectsUrlLikeStringsAndFormatsHosts', 0, () => {

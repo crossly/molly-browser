@@ -1,6 +1,6 @@
 import {
-  getSearchEngineOption, HistoryItem, OmniboxRecentEntry, OmniboxSuggestion, SEARCH_ENGINES, SearchEngineId,
-  SearchEngineOption, ToolbarPosition
+  buildSearchUrl, HistoryItem, isValidCustomSearchTemplate, OmniboxRecentEntry, OmniboxSuggestion,
+  resolveSearchEngineOption, SEARCH_ENGINES, SearchEngineId, SearchEngineOption, ToolbarPosition
 } from '../model/BrowserTypes';
 import { createDefaultLayoutMetrics, createDefaultWindowSafeInsets, LayoutMetrics, WindowSafeInsets } from '../model/LayoutMetrics';
 import { BrowserPalette, fastMotion, fireHaptic, fullPageTransition, HAPTIC_TICK, MOTION_MICRO } from '../theme/BrowserTheme';
@@ -13,6 +13,8 @@ export struct OmniboxOverlay {
   @Prop palette: BrowserPalette; @Prop toolbarPosition: ToolbarPosition = ToolbarPosition.BOTTOM;
   @Prop layout: LayoutMetrics = createDefaultLayoutMetrics(); @Prop initialUrl: string = ''; @Prop currentTitle: string = '';
   @Prop isIncognito: boolean = false; @Prop @Watch('onEngineChange') searchEngine: SearchEngineId = SearchEngineId.BAIDU;
+  @Prop @Watch('onEngineChange') customSearchEngineName: string = '';
+  @Prop @Watch('onEngineChange') customSearchEngineTemplate: string = '';
   @Link @Watch('rebuildSuggestions') omniboxRecent: OmniboxRecentEntry[];
   @Link @Watch('rebuildSuggestions') history: HistoryItem[];
   @State @Watch('onSearchQueryChange') inputText: string = '';
@@ -91,15 +93,15 @@ export struct OmniboxOverlay {
     this.inputLooksLikeUrl = isUrl;
 
     const list: OmniboxSuggestion[] = [];
-    const engine = getSearchEngineOption(this.searchEngine);
+    const engine = resolveSearchEngineOption(this.searchEngine, this.customSearchEngineName, this.customSearchEngineTemplate);
     if (isFiltering) {
       if (isUrl) {
-        const resolved = UrlHelper.resolveInput(query, this.searchEngine);
+        const resolved = UrlHelper.resolveInput(query, this.searchEngine, this.customSearchEngineName, this.customSearchEngineTemplate);
         list.push({ kind: 'url', title: query, subtitle: `直接访问 ${resolved}`, targetUrl: resolved, fillText: query });
       }
       list.push({
         kind: 'search', title: query, subtitle: `使用 ${engine.name} 搜索`,
-        targetUrl: `${engine.queryPrefix}${encodeURIComponent(query)}`, fillText: query
+        targetUrl: buildSearchUrl(engine, query), fillText: query
       });
     }
 
@@ -120,7 +122,7 @@ export struct OmniboxOverlay {
         if (rec.kind === 'search') {
           list.push({
             id: rec.id, kind: 'recent_search', title: rec.query, subtitle: `最近搜索 · ${engine.name}`,
-            targetUrl: `${engine.queryPrefix}${encodeURIComponent(rec.query)}`, fillText: rec.query
+            targetUrl: buildSearchUrl(engine, rec.query), fillText: rec.query
           });
         } else {
           list.push({
@@ -200,14 +202,23 @@ export struct OmniboxOverlay {
       .backgroundColor(this.searchEngine === eng.id ? this.palette.accentSoftBg : this.palette.chipBg)
       .border({ width: this.searchEngine === eng.id ? 0.8 : 0, color: this.palette.accent })
       .animation(fastMotion(MOTION_MICRO))
-      .onClick(() => { const q = this.inputText.trim(); if (q.length > 0) { this.onSubmit(`${eng.queryPrefix}${encodeURIComponent(q)}`, q); } })
+      .onClick(() => { const q = this.inputText.trim(); if (q.length > 0) { this.onSubmit(buildSearchUrl(eng, q), q); } })
+  }
+
+  private quickEngines(): SearchEngineOption[] {
+    const list: SearchEngineOption[] = [];
+    for (let i = 0; i < SEARCH_ENGINES.length; i++) { list.push(SEARCH_ENGINES[i]); }
+    if (isValidCustomSearchTemplate(this.customSearchEngineTemplate)) {
+      list.push(resolveSearchEngineOption(SearchEngineId.CUSTOM, this.customSearchEngineName, this.customSearchEngineTemplate));
+    }
+    return list;
   }
 
   @Builder private EngineQuickStrip() {
     if (this.inputText.trim().length > 0) {
       Scroll() {
         Row({ space: 6 }) {
-          ForEach(SEARCH_ENGINES, (eng: SearchEngineOption) => {
+          ForEach(this.quickEngines(), (eng: SearchEngineOption) => {
             this.EngineQuickChip(eng)
           }, (eng: SearchEngineOption) => eng.id)
         }.padding({ left: 14, right: 14, top: 7, bottom: 7 })

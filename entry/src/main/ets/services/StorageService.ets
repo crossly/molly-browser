@@ -2,8 +2,8 @@ import { preferences } from '@kit.ArkData';
 import { common } from '@kit.AbilityKit';
 import {
   AdBlockSubscription, BookmarkItem, BrowserSettings, cloneSettings, createDefaultSettings, FabPositionMode, HistoryItem,
-  OfflinePageItem, OmniboxRecentEntry, PersistedSession, RenderModeSetting, SEARCH_ENGINES, SearchEngineOption,
-  SIDE_DOCK_RATIO_MAX, SIDE_DOCK_RATIO_MIN, ThemeMode, ToolbarPosition
+  isValidCustomSearchTemplate, OfflinePageItem, OmniboxRecentEntry, PersistedSession, RenderModeSetting, SEARCH_ENGINES,
+  SearchEngineId, SearchEngineOption, SIDE_DOCK_RATIO_MAX, SIDE_DOCK_RATIO_MIN, ThemeMode, ToolbarPosition
 } from '../model/BrowserTypes';
 import { UserAgentManager, UserAgentPreset } from '../engine/UserAgentManager';
 
@@ -105,7 +105,11 @@ export class StorageService {
       autoHideToolbar: StorageService.pickBool(p.autoHideToolbar, d.autoHideToolbar),
       pullToRefreshEnabled: StorageService.pickBool(p.pullToRefreshEnabled, d.pullToRefreshEnabled),
       themeMode: p.themeMode === ThemeMode.LIGHT || p.themeMode === ThemeMode.DARK ? p.themeMode : ThemeMode.SYSTEM,
-      searchEngine: SEARCH_ENGINES.some((e: SearchEngineOption) => e.id === p.searchEngine) ? p.searchEngine : d.searchEngine,
+      searchEngine: (SEARCH_ENGINES.some((e: SearchEngineOption) => e.id === p.searchEngine) ||
+        (p.searchEngine === SearchEngineId.CUSTOM && isValidCustomSearchTemplate(typeof p.customSearchEngineTemplate === 'string' ? p.customSearchEngineTemplate : '')))
+        ? p.searchEngine : d.searchEngine,
+      customSearchEngineName: typeof p.customSearchEngineName === 'string' ? p.customSearchEngineName : '',
+      customSearchEngineTemplate: typeof p.customSearchEngineTemplate === 'string' ? p.customSearchEngineTemplate : '',
       renderMode: p.renderMode === RenderModeSetting.ISOLATED_MULTI ? RenderModeSetting.ISOLATED_MULTI : RenderModeSetting.BALANCED_SINGLE,
       memorySaverEnabled: StorageService.pickBool(p.memorySaverEnabled, d.memorySaverEnabled),
       maxLiveTabs: typeof p.maxLiveTabs === 'number' ? Math.max(2, Math.min(8, p.maxLiveTabs)) : d.maxLiveTabs,

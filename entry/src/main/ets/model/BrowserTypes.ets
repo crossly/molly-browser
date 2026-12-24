@@ -12,8 +12,10 @@ export enum SearchEngineId {
   SO360 = 'so360',
   QUARK = 'quark',
   GOOGLE = 'google',
+  GOOGLE_HK = 'google_hk',
   DUCKDUCKGO = 'duckduckgo',
-  YAHOO = 'yahoo'
+  YAHOO = 'yahoo',
+  CUSTOM = 'custom'
 }
 export enum RenderModeSetting { BALANCED_SINGLE = 'single', ISOLATED_MULTI = 'multi' }
 export enum FabPositionMode { AUTO_GRIP = 'auto', LEFT = 'left', RIGHT = 'right' }
@@ -36,6 +38,7 @@ export interface SearchEngineOption {
   queryPrefix: string;
   origin: string;
   region: 'cn' | 'global';
+  queryTemplate?: string;
 }
 
 export const SEARCH_ENGINES: SearchEngineOption[] = [
@@ -45,6 +48,7 @@ export const SEARCH_ENGINES: SearchEngineOption[] = [
   { id: SearchEngineId.SO360, name: '360', queryPrefix: 'https://m.so.com/s?q=', origin: 'https://m.so.com', region: 'cn' },
   { id: SearchEngineId.QUARK, name: '夸克', queryPrefix: 'https://quark.sm.cn/s?q=', origin: 'https://quark.sm.cn', region: 'cn' },
   { id: SearchEngineId.GOOGLE, name: 'Google', queryPrefix: 'https://www.google.com/search?q=', origin: 'https://www.google.com', region: 'global' },
+  { id: SearchEngineId.GOOGLE_HK, name: 'Google 香港', queryPrefix: 'https://www.google.com.hk/search?q=', origin: 'https://www.google.com.hk', region: 'global' },
   { id: SearchEngineId.DUCKDUCKGO, name: 'DuckDuckGo', queryPrefix: 'https://duckduckgo.com/?q=', origin: 'https://duckduckgo.com', region: 'global' },
   { id: SearchEngineId.YAHOO, name: 'Yahoo', queryPrefix: 'https://search.yahoo.com/search?p=', origin: 'https://search.yahoo.com', region: 'global' }
 ];
@@ -78,6 +82,8 @@ export interface BrowserSettings {
   pullToRefreshEnabled: boolean;
   themeMode: ThemeMode;
   searchEngine: SearchEngineId;
+  customSearchEngineName: string;
+  customSearchEngineTemplate: string;
   renderMode: RenderModeSetting;
   memorySaverEnabled: boolean;
   maxLiveTabs: number;
@@ -116,6 +122,8 @@ export function createDefaultSettings(): BrowserSettings {
     pullToRefreshEnabled: true,
     themeMode: ThemeMode.SYSTEM,
     searchEngine: SearchEngineId.BAIDU,
+    customSearchEngineName: '',
+    customSearchEngineTemplate: '',
     renderMode: RenderModeSetting.BALANCED_SINGLE,
     memorySaverEnabled: true,
     maxLiveTabs: 4,
@@ -146,6 +154,8 @@ export function cloneSettings(s: BrowserSettings): BrowserSettings {
     pullToRefreshEnabled: s.pullToRefreshEnabled,
     themeMode: s.themeMode,
     searchEngine: s.searchEngine,
+    customSearchEngineName: s.customSearchEngineName,
+    customSearchEngineTemplate: s.customSearchEngineTemplate,
     renderMode: s.renderMode,
     memorySaverEnabled: s.memorySaverEnabled,
     maxLiveTabs: s.maxLiveTabs,
@@ -248,6 +258,51 @@ export class BrowserTab {
 
 export function getSearchEngineOption(id: SearchEngineId): SearchEngineOption {
   return SEARCH_ENGINES.find((e: SearchEngineOption) => e.id === id) ?? SEARCH_ENGINES[0];
+}
+
+export const CUSTOM_SEARCH_TEMPLATE_TOKEN: string = '%s';
+
+export function isValidCustomSearchTemplate(template: string): boolean {
+  const t = template.trim();
+  if (t.indexOf(CUSTOM_SEARCH_TEMPLATE_TOKEN) < 0) { return false; }
+  const lower = t.toLowerCase();
+  return lower.startsWith('https://') || lower.startsWith('http://');
+}
+
+function customSearchOrigin(template: string): string {
+  const scheme = template.indexOf('://');
+  if (scheme < 0) { return ''; }
+  const slash = template.indexOf('/', scheme + 3);
+  return slash < 0 ? template : template.substring(0, slash);
+}
+
+export function getCustomSearchEngineOption(name: string, template: string): SearchEngineOption {
+  const t = template.trim();
+  const n = name.trim();
+  return {
+    id: SearchEngineId.CUSTOM,
+    name: n.length > 0 ? n : '自定义',
+    queryPrefix: t,
+    queryTemplate: t,
+    origin: customSearchOrigin(t),
+    region: 'global'
+  };
+}
+
+export function resolveSearchEngineOption(id: SearchEngineId, customName: string = '', customTemplate: string = ''): SearchEngineOption {
+  if (id === SearchEngineId.CUSTOM && isValidCustomSearchTemplate(customTemplate)) {
+    return getCustomSearchEngineOption(customName, customTemplate);
+  }
+  return getSearchEngineOption(id);
+}
+
+export function buildSearchUrl(option: SearchEngineOption, query: string): string {
+  const encoded = encodeURIComponent(query);
+  const tpl = option.queryTemplate;
+  if (tpl !== undefined && tpl.indexOf(CUSTOM_SEARCH_TEMPLATE_TOKEN) >= 0) {
+    return tpl.split(CUSTOM_SEARCH_TEMPLATE_TOKEN).join(encoded);
+  }
+  return option.queryPrefix + encoded;
 }
 
 export interface GroupClearPartition {

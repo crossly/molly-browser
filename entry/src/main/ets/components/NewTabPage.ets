@@ -1,4 +1,4 @@
-import { DEFAULT_SHORTCUTS, getSearchEngineOption, isBottomToolbar, QuickShortcut, SearchEngineId, ToolbarPosition } from '../model/BrowserTypes';
+import { DEFAULT_SHORTCUTS, isBottomToolbar, QuickShortcut, resolveSearchEngineOption, SearchEngineId, ToolbarPosition } from '../model/BrowserTypes';
 import { buildGridColumnsTemplate, createDefaultLayoutMetrics, LayoutMetrics } from '../model/LayoutMetrics';
 import { BrowserPalette, fastMotion, fireHaptic, HAPTIC_LONG_PRESS, MOTION_MICRO, springSnappy } from '../theme/BrowserTheme';
 import { SiteFavicon } from './OverlayPrimitives';
@@ -64,6 +64,8 @@ export struct NewTabPage {
   @Prop @Watch('syncProvides') palette: BrowserPalette;
   @Prop isIncognito: boolean = false;
   @Prop searchEngine: SearchEngineId = SearchEngineId.BAIDU;
+  @Prop customSearchEngineName: string = '';
+  @Prop customSearchEngineTemplate: string = '';
   @Prop toolbarPosition: ToolbarPosition = ToolbarPosition.BOTTOM;
   @Prop autoHideToolbar: boolean = true;
   @Prop shortcuts: QuickShortcut[] = DEFAULT_SHORTCUTS;
@@ -160,7 +162,7 @@ export struct NewTabPage {
             Text('Molly')
               .fontSize(this.layout.isCompactHeight ? 26 : 34).fontWeight(FontWeight.Bold)
               .fontColor(this.palette.brandTitle)
-            Text(`ArkWeb 内核 · ${getSearchEngineOption(this.searchEngine).name}搜索`)
+            Text(`ArkWeb 内核 · ${resolveSearchEngineOption(this.searchEngine, this.customSearchEngineName, this.customSearchEngineTemplate).name}搜索`)
               .fontSize(12).fontColor(this.palette.textSecondary)
           }.alignItems(HorizontalAlign.Start)
         }.alignItems(VerticalAlign.Center)

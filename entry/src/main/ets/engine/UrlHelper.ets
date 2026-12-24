@@ -1,4 +1,4 @@
-import { getSearchEngineOption, SearchEngineId } from '../model/BrowserTypes';
+import { buildSearchUrl, resolveSearchEngineOption, SearchEngineId } from '../model/BrowserTypes';
 
 export class UrlHelper {
   private static readonly SCHEME_REGEX: RegExp = /^[a-zA-Z][a-zA-Z0-9+.-]*:\/\//;
@@ -9,7 +9,7 @@ export class UrlHelper {
     '#1A73E8', '#0F9D58', '#EA4335', '#E37400', '#9334E6', '#008373', '#3949AB', '#D81B60'
   ];
 
-  public static resolveInput(rawInput: string, searchEngineId: SearchEngineId): string {
+  public static resolveInput(rawInput: string, searchEngineId: SearchEngineId, customName: string = '', customTemplate: string = ''): string {
     const trimmed = rawInput.trim();
     if (trimmed.length === 0) { return ''; }
     if (trimmed.startsWith('about:') || trimmed.startsWith('file://') || trimmed.startsWith('data:') ||
@@ -24,7 +24,7 @@ export class UrlHelper {
         return `https://${trimmed}`;
       }
     }
-    return `${getSearchEngineOption(searchEngineId).queryPrefix}${encodeURIComponent(trimmed)}`;
+    return buildSearchUrl(resolveSearchEngineOption(searchEngineId, customName, customTemplate), trimmed);
   }
 
   public static looksLikeUrl(rawInput: string): boolean {
