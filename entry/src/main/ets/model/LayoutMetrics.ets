@@ -49,7 +49,6 @@ export interface ChromeViewportMetrics {
   menuStartPad: number;
   menuEndPad: number;
   pullRefreshTopOffset: number;
-  scrollFabBottomMargin: number;
   snackbarBottomMargin: number;
   showImmersiveTopScrim: boolean;
   sheetExpandBottom: boolean;
@@ -290,7 +289,6 @@ export function resolveChromeViewportMetrics(
     menuStartPad: Math.max(10, insets.safeLeft + 6),
     menuEndPad: Math.max(10, insets.safeRight + 6),
     pullRefreshTopOffset: chromeTopBelowSafe + 10,
-    scrollFabBottomMargin: chromeBottomAboveSafe + 16,
     snackbarBottomMargin: chromeBottomAboveSafe + 14,
     showImmersiveTopScrim: shouldExpandWebTop && !isFullScreenVideo && !activeIsNewTab && insets.safeTop > 0,
     sheetExpandBottom,

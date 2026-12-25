@@ -1,19 +1,24 @@
 import { BrowserTab, ToolbarPosition } from '../model/BrowserTypes';
 
-type ToolbarGestureAction = 'none' | 'switch_prev_tab' | 'switch_next_tab' | 'open_tab_switcher';
+export type ToolbarGestureAction = 'none' | 'switch_prev_tab' | 'switch_next_tab' | 'open_tab_switcher' | 'collapse_toolbar';
+export type VerticalGestureIntent = 'none' | 'open_tab_switcher' | 'collapse_toolbar';
 type GestureAxisLock = 'none' | 'horizontal' | 'vertical';
 interface ToolbarGestureResult { action: ToolbarGestureAction; dragOffsetX: number; dragOffsetY: number; }
 
 const TOOLBAR_MAX_DRAG_OFFSET_VP: number = 72;
 const HORIZONTAL_TAB_SWITCH_THRESHOLD_VP: number = 56;
 const VERTICAL_SWITCHER_THRESHOLD_VP: number = 40;
+const VERTICAL_COLLAPSE_THRESHOLD_VP: number = 32;
 const GESTURE_AXIS_LOCK_THRESHOLD_VP: number = 8;
 const VERTICAL_FLICK_MIN_OFFSET_VP: number = 20;
+const VERTICAL_COLLAPSE_FLICK_MIN_OFFSET_VP: number = 14;
 const VERTICAL_FLICK_MIN_VELOCITY: number = 420;
+const VERTICAL_COLLAPSE_FLICK_MIN_VELOCITY: number = 360;
 
 const HORIZONTAL_LOCK_BIAS: number = 1.15;
 const RUBBER_BAND_LINEAR_KNEE_RATIO: number = 0.35;
 const OPPOSITE_VERTICAL_MAX_OFFSET_VP: number = 14;
+const COLLAPSE_VERTICAL_MAX_OFFSET_VP: number = 48;
 
 function applyRubberBand(rawOffset: number, maxOffset: number = TOOLBAR_MAX_DRAG_OFFSET_VP): number {
   if (!Number.isFinite(rawOffset) || !Number.isFinite(maxOffset) || maxOffset <= 0 || rawOffset === 0) { return 0; }
@@ -51,6 +56,12 @@ export class GestureController {
   }
 
   public getAxisLock(): GestureAxisLock { return this.axisLock; }
+  public getVerticalIntent(): VerticalGestureIntent {
+    if (!this.tracking || this.axisLock !== 'vertical') { return 'none'; }
+    if (this.isPullingTowardSwitcher(this.rawOffsetY)) { return 'open_tab_switcher'; }
+    if (this.isPullingTowardCollapse(this.rawOffsetY)) { return 'collapse_toolbar'; }
+    return 'none';
+  }
   public reset(): void { this.axisLock = 'none'; this.tracking = false; this.rawOffsetX = 0; this.rawOffsetY = 0; this.dragOffsetX = 0; this.dragOffsetY = 0; }
   public onPanCancel(): ToolbarGestureResult { this.reset(); return { action: 'none', dragOffsetX: 0, dragOffsetY: 0 }; }
   public onPanStart(toolbarPosition?: ToolbarPosition): ToolbarGestureResult {
@@ -65,12 +76,15 @@ export class GestureController {
     this.rawOffsetY = Number.isFinite(offsetY) ? offsetY : 0;
     if (this.axisLock === 'none') {
       const absX = Math.abs(this.rawOffsetX); const absY = Math.abs(this.rawOffsetY); const lock = GESTURE_AXIS_LOCK_THRESHOLD_VP;
-      if (absX >= lock && (!this.isPullingTowardSwitcher(this.rawOffsetY) || absX >= absY * HORIZONTAL_LOCK_BIAS)) { this.axisLock = 'horizontal'; }
+      const hasVerticalIntent = this.isPullingTowardSwitcher(this.rawOffsetY) || this.isPullingTowardCollapse(this.rawOffsetY);
+      if (absX >= lock && (!hasVerticalIntent || absX >= absY * HORIZONTAL_LOCK_BIAS)) { this.axisLock = 'horizontal'; }
       else if (absY >= lock) { this.axisLock = 'vertical'; } else if (absX >= lock) { this.axisLock = 'horizontal'; }
     }
     this.dragOffsetX = this.axisLock === 'horizontal' ? applyRubberBand(this.rawOffsetX, TOOLBAR_MAX_DRAG_OFFSET_VP) : 0;
-    this.dragOffsetY = this.axisLock === 'vertical'
-      ? applyRubberBand(this.rawOffsetY, this.isPullingTowardSwitcher(this.rawOffsetY) ? TOOLBAR_MAX_DRAG_OFFSET_VP : OPPOSITE_VERTICAL_MAX_OFFSET_VP) : 0;
+    const verticalMax = this.isPullingTowardSwitcher(this.rawOffsetY)
+      ? TOOLBAR_MAX_DRAG_OFFSET_VP
+      : (this.isPullingTowardCollapse(this.rawOffsetY) ? COLLAPSE_VERTICAL_MAX_OFFSET_VP : OPPOSITE_VERTICAL_MAX_OFFSET_VP);
+    this.dragOffsetY = this.axisLock === 'vertical' ? applyRubberBand(this.rawOffsetY, verticalMax) : 0;
     return { action: 'none', dragOffsetX: this.dragOffsetX, dragOffsetY: this.dragOffsetY };
   }
   public onPanEnd(offsetX?: number, offsetY?: number, toolbarPosition?: ToolbarPosition, velocityY?: number): ToolbarGestureResult {
@@ -78,12 +92,17 @@ export class GestureController {
     if (offsetX !== undefined && offsetY !== undefined) { this.onPanUpdate(offsetX, offsetY, this.toolbarPosition); }
     let action = this.evaluateAction();
     if (action === 'none' && this.axisLock === 'vertical' && velocityY !== undefined && Number.isFinite(velocityY)) {
-      const toward = this.isPullingTowardSwitcher(this.rawOffsetY);
-      const fastToward = this.toolbarPosition === ToolbarPosition.TOP
-        ? velocityY >= VERTICAL_FLICK_MIN_VELOCITY
-        : velocityY <= -VERTICAL_FLICK_MIN_VELOCITY;
-      if (toward && Math.abs(this.rawOffsetY) >= VERTICAL_FLICK_MIN_OFFSET_VP && fastToward) {
-        action = 'open_tab_switcher';
+      if (this.isPullingTowardSwitcher(this.rawOffsetY)) {
+        const fastToward = this.toolbarPosition === ToolbarPosition.TOP
+          ? velocityY >= VERTICAL_FLICK_MIN_VELOCITY
+          : velocityY <= -VERTICAL_FLICK_MIN_VELOCITY;
+        if (Math.abs(this.rawOffsetY) >= VERTICAL_FLICK_MIN_OFFSET_VP && fastToward) {
+          action = 'open_tab_switcher';
+        }
+      } else if (this.isPullingTowardCollapse(this.rawOffsetY)) {
+        if (this.rawOffsetY >= VERTICAL_COLLAPSE_FLICK_MIN_OFFSET_VP && velocityY >= VERTICAL_COLLAPSE_FLICK_MIN_VELOCITY) {
+          action = 'collapse_toolbar';
+        }
       }
     }
     this.reset();
@@ -92,15 +111,29 @@ export class GestureController {
   public getTriggerProgress(): number {
     if (!this.tracking || this.axisLock === 'none') { return 0; }
     if (this.axisLock === 'horizontal') { return Math.min(1, Math.abs(this.rawOffsetX) / HORIZONTAL_TAB_SWITCH_THRESHOLD_VP); }
-    return this.isPullingTowardSwitcher(this.rawOffsetY) ? Math.min(1, Math.abs(this.rawOffsetY) / VERTICAL_SWITCHER_THRESHOLD_VP) : 0;
+    if (this.isPullingTowardSwitcher(this.rawOffsetY)) {
+      return Math.min(1, Math.abs(this.rawOffsetY) / VERTICAL_SWITCHER_THRESHOLD_VP);
+    }
+    if (this.isPullingTowardCollapse(this.rawOffsetY)) {
+      return Math.min(1, Math.abs(this.rawOffsetY) / VERTICAL_COLLAPSE_THRESHOLD_VP);
+    }
+    return 0;
   }
   private isPullingTowardSwitcher(offsetY: number): boolean { return this.toolbarPosition === ToolbarPosition.TOP ? offsetY > 0 : offsetY < 0; }
+  private isPullingTowardCollapse(offsetY: number): boolean { return this.toolbarPosition === ToolbarPosition.BOTTOM && offsetY > 0; }
   private evaluateAction(): ToolbarGestureAction {
     if (this.axisLock === 'horizontal') {
       return this.rawOffsetX >= HORIZONTAL_TAB_SWITCH_THRESHOLD_VP ? 'switch_prev_tab'
         : (this.rawOffsetX <= -HORIZONTAL_TAB_SWITCH_THRESHOLD_VP ? 'switch_next_tab' : 'none');
     }
-    return this.axisLock === 'vertical' && this.isPullingTowardSwitcher(this.rawOffsetY) && Math.abs(this.rawOffsetY) >= VERTICAL_SWITCHER_THRESHOLD_VP
-      ? 'open_tab_switcher' : 'none';
+    if (this.axisLock === 'vertical') {
+      if (this.isPullingTowardSwitcher(this.rawOffsetY) && Math.abs(this.rawOffsetY) >= VERTICAL_SWITCHER_THRESHOLD_VP) {
+        return 'open_tab_switcher';
+      }
+      if (this.isPullingTowardCollapse(this.rawOffsetY) && this.rawOffsetY >= VERTICAL_COLLAPSE_THRESHOLD_VP) {
+        return 'collapse_toolbar';
+      }
+    }
+    return 'none';
   }
 }

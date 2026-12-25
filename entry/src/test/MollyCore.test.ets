@@ -426,22 +426,38 @@ export default function mollyCoreTest(): void {
       bottomCtrl.onPanUpdate(0, -24, ToolbarPosition.BOTTOM);
       expect(bottomCtrl.onPanEnd(0, -24, ToolbarPosition.BOTTOM, -520).action).assertEqual('open_tab_switcher');
 
-      // Pulling down in BOTTOM mode should NOT open tab switcher
+      // Pulling down in BOTTOM mode collapses the floating toolbar into a compact capsule
       bottomCtrl.onPanStart(ToolbarPosition.BOTTOM);
-      bottomCtrl.onPanUpdate(0, 50, ToolbarPosition.BOTTOM);
-      expect(bottomCtrl.onPanEnd(0, 50, ToolbarPosition.BOTTOM).action).assertEqual('none');
+      bottomCtrl.onPanUpdate(0, 18, ToolbarPosition.BOTTOM);
+      expect(bottomCtrl.getAxisLock()).assertEqual('vertical');
+      expect(bottomCtrl.getVerticalIntent()).assertEqual('collapse_toolbar');
+      expect(bottomCtrl.onPanEnd(0, 36, ToolbarPosition.BOTTOM).action).assertEqual('collapse_toolbar');
+
+      // Brisk downward flick in BOTTOM mode also collapses into a compact capsule
+      bottomCtrl.onPanStart(ToolbarPosition.BOTTOM);
+      bottomCtrl.onPanUpdate(0, 16, ToolbarPosition.BOTTOM);
+      expect(bottomCtrl.onPanEnd(0, 16, ToolbarPosition.BOTTOM, 420).action).assertEqual('collapse_toolbar');
+
+      // Small downward wiggle below threshold should NOT collapse
+      bottomCtrl.onPanStart(ToolbarPosition.BOTTOM);
+      bottomCtrl.onPanUpdate(0, 10, ToolbarPosition.BOTTOM);
+      expect(bottomCtrl.onPanEnd(0, 10, ToolbarPosition.BOTTOM, 50).action).assertEqual('none');
 
       // Horizontal swipe switches adjacent tabs
       bottomCtrl.onPanStart(ToolbarPosition.BOTTOM);
       bottomCtrl.onPanUpdate(62, 4, ToolbarPosition.BOTTOM);
       expect(bottomCtrl.onPanEnd(62, 4, ToolbarPosition.BOTTOM).action).assertEqual('switch_prev_tab');
 
-      // Pulling up in BOTTOM_FIXED mode opens tab switcher, horizontal swipe switches tabs
+      // Pulling up in BOTTOM_FIXED mode opens tab switcher, pulling down does NOT collapse, horizontal swipe switches tabs
       const bottomFixedCtrl = new GestureController(ToolbarPosition.BOTTOM_FIXED);
       bottomFixedCtrl.onPanStart(ToolbarPosition.BOTTOM_FIXED);
       bottomFixedCtrl.onPanUpdate(0, -20, ToolbarPosition.BOTTOM_FIXED);
       expect(bottomFixedCtrl.getAxisLock()).assertEqual('vertical');
       expect(bottomFixedCtrl.onPanEnd(0, -44, ToolbarPosition.BOTTOM_FIXED).action).assertEqual('open_tab_switcher');
+      bottomFixedCtrl.onPanStart(ToolbarPosition.BOTTOM_FIXED);
+      bottomFixedCtrl.onPanUpdate(0, 50, ToolbarPosition.BOTTOM_FIXED);
+      expect(bottomFixedCtrl.getVerticalIntent()).assertEqual('none');
+      expect(bottomFixedCtrl.onPanEnd(0, 50, ToolbarPosition.BOTTOM_FIXED).action).assertEqual('none');
       bottomFixedCtrl.onPanStart(ToolbarPosition.BOTTOM_FIXED);
       bottomFixedCtrl.onPanUpdate(-62, 2, ToolbarPosition.BOTTOM_FIXED);
       expect(bottomFixedCtrl.onPanEnd(-62, 2, ToolbarPosition.BOTTOM_FIXED).action).assertEqual('switch_next_tab');

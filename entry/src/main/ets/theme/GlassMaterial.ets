@@ -128,6 +128,9 @@ function resolveOpticalSpec(
   }
   if (shadowRadiusOverride !== undefined) {
     shadowRadius = shadowRadiusOverride;
+    shadowOffsetY = shadowRadiusOverride <= 0
+      ? 0
+      : Math.min(shadowOffsetY, Math.max(3, Math.round(shadowRadiusOverride * 0.35)));
   }
 
   return {

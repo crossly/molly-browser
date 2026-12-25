@@ -3,6 +3,7 @@
 .sign/
 .DS_Store
 build/
+dist/
 entry/build/
 .test/
 entry/.test/
