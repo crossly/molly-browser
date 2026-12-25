@@ -61,6 +61,7 @@ export struct SiteInfoSheet {
   @Prop currentUrl: string = '';
   @Prop pageTitle: string = '';
   @Prop blockedCount: number = 0;
+  @Prop aiHiddenCount: number = 0;
   @Prop adBlockEnabled: boolean = true;
   @Prop isSiteWhitelisted: boolean = false;
   @Prop isSiteLocked: boolean = false;
@@ -84,6 +85,7 @@ export struct SiteInfoSheet {
   onToggleSiteWhitelist: () => void = () => {};
   onToggleSiteLock: () => void = () => {};
   onStartElementPicker: () => void = () => {};
+  onRestoreAiHidden: () => void = () => {};
   onOpenAdBlockRules: () => void = () => {};
   onOpenBlockedPopups: () => void = () => {};
   onOpenSitePermissions: () => void = () => {};
@@ -146,7 +148,12 @@ export struct SiteInfoSheet {
   private getShieldSub(): string {
     if (!this.adBlockEnabled) { return '全局广告拦截已关闭 · 点右侧规则管理可开启'; }
     if (this.isSiteWhitelisted) { return '已将此站点加入白名单 · 暂停防护'; }
-    return this.blockedCount > 0 ? `本页已过滤 ${this.blockedCount} 次广告与干扰` : '网页净化防护运行中 · 本地过滤广告与追踪';
+    if (this.blockedCount > 0) {
+      return this.aiHiddenCount > 0
+        ? `本页已过滤 ${this.blockedCount} 次（含 AI 隐藏 ${this.aiHiddenCount} 处）`
+        : `本页已过滤 ${this.blockedCount} 次广告与干扰`;
+    }
+    return '网页净化防护运行中 · 本地过滤广告与追踪';
   }
 
   private resolveDialogWidth(): number {
@@ -171,7 +178,7 @@ export struct SiteInfoSheet {
     if (this.sideAnchor === 'left') {
       const baseLeft = Math.max(10, this.safeLeft);
       if (this.toolbarPosition === ToolbarPosition.SIDE_FLOATING) {
-        const desired = baseLeft + 64;
+        const desired = baseLeft + 60;
         const maxLeft = this.windowWidthVp > 0
           ? Math.max(baseLeft, Math.round(this.windowWidthVp - dialogWidth - Math.max(10, this.safeRight)))
           : desired;
@@ -182,7 +189,7 @@ export struct SiteInfoSheet {
     if (this.sideAnchor === 'right') {
       const baseRight = Math.max(10, this.safeRight);
       if (this.toolbarPosition === ToolbarPosition.SIDE_FLOATING) {
-        const desired = baseRight + 64;
+        const desired = baseRight + 60;
         const maxRight = this.windowWidthVp > 0
           ? Math.max(baseRight, Math.round(this.windowWidthVp - dialogWidth - Math.max(10, this.safeLeft)))
           : desired;
@@ -300,15 +307,25 @@ export struct SiteInfoSheet {
       }.width('100%').padding({ left: 16, right: 14, top: 12, bottom: 12 }).alignItems(VerticalAlign.Center)
 
       if (this.adBlockEnabled && !this.isSiteWhitelisted) {
-        Row({ space: 8 }) {
-          Button('隐藏页面元素', { type: ButtonType.Capsule, stateEffect: true })
-            .height(30).fontSize(12).fontWeight(FontWeight.Medium).fontColor(this.palette.accent)
-            .backgroundColor(this.palette.accentSoftBg).padding({ left: 12, right: 12 })
-            .onClick(() => this.closeAndRun(() => this.onStartElementPicker()))
-          Button('规则管理', { type: ButtonType.Capsule, stateEffect: true })
-            .height(30).fontSize(12).fontWeight(FontWeight.Medium).fontColor(this.palette.textPrimary)
-            .backgroundColor(this.palette.chipBg).padding({ left: 12, right: 12 })
-            .onClick(() => this.closeAndRun(() => this.onOpenAdBlockRules()))
+        Column({ space: 8 }) {
+          Row({ space: 8 }) {
+            Button('隐藏页面元素', { type: ButtonType.Capsule, stateEffect: true })
+              .height(30).fontSize(12).fontWeight(FontWeight.Medium).fontColor(this.palette.accent)
+              .backgroundColor(this.palette.accentSoftBg).padding({ left: 12, right: 12 })
+              .onClick(() => this.closeAndRun(() => this.onStartElementPicker()))
+            Button('规则管理', { type: ButtonType.Capsule, stateEffect: true })
+              .height(30).fontSize(12).fontWeight(FontWeight.Medium).fontColor(this.palette.textPrimary)
+              .backgroundColor(this.palette.chipBg).padding({ left: 12, right: 12 })
+              .onClick(() => this.closeAndRun(() => this.onOpenAdBlockRules()))
+          }.width('100%')
+          if (this.aiHiddenCount > 0) {
+            Row() {
+              Button(`撤销本页 AI 隐藏 (${this.aiHiddenCount})`, { type: ButtonType.Capsule, stateEffect: true })
+                .height(30).fontSize(12).fontWeight(FontWeight.Medium).fontColor(this.palette.warning)
+                .backgroundColor(this.palette.warningSoftBg).padding({ left: 12, right: 12 })
+                .onClick(() => this.closeAndRun(() => this.onRestoreAiHidden()))
+            }.width('100%').transition(inlineRevealTransition(this.reducedMotion))
+          }
         }.width('100%').padding({ left: 64, right: 14, top: 0, bottom: 12 })
       }
 

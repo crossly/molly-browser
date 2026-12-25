@@ -3,11 +3,12 @@ import { common } from '@kit.AbilityKit';
 import { fileIo } from '@kit.CoreFileKit';
 import { taskpool, util } from '@kit.ArkTS';
 import { resourceManager } from '@kit.LocalizationKit';
-import { AdBlockSubscription } from '../model/BrowserTypes';
+import { AdBlockAiMode, AdBlockSubscription } from '../model/BrowserTypes';
 import {
   AdBlockRuleEngine, AdBlockScriptConfig, AdBlockWorkerCompileResult,
   CompiledRuleSet, compileAdBlockRulesWorker, MOLLY_ADBLOCK_BRIDGE_NAME
 } from './AdBlockRuleEngine';
+import { inferResourceTypeFromRequest, MollyAiNetShield } from './MollyAiNetShield';
 import { AdBlockSubscriptionService } from '../services/AdBlockSubscriptionService';
 import { StorageService } from '../services/StorageService';
 
@@ -16,9 +17,16 @@ export interface AdBlockBridgeProxy {
 }
 
 export interface AdBlockBridgeEvent {
-  type: 'pickRule' | 'pickerClosed';
+  type: 'pickRule' | 'pickerClosed' | 'aiHit' | 'aiStats';
   host: string;
   selector: string;
+  uid: string;
+  probability: number;
+  suggestedSelector: string;
+  previewText: string;
+  hiddenCount: number;
+  scannedCount: number;
+  lastPassMs: number;
 }
 
 export type NavBlockReason = '' | 'site_lock' | 'ad_popup' | 'untriggered_popup' | 'burst_popup' | 'ad_document';
@@ -41,9 +49,15 @@ export interface AdBlockSummary {
   totalRuleCount: number;
   totalBlockedCount: number;
   whitelistCount: number;
+  aiEnabled: boolean;
+  aiMode: AdBlockAiMode;
+  aiNetReady: boolean;
+  aiDomReady: boolean;
+  totalAiBlockedCount: number;
 }
 
 const POPUP_BURST_WINDOW_MS: number = 300;
+const AI_DOM_B64_CHUNK_CHARS: number = 480 * 1024;
 
 /**
  * Clean 3-Layer EasyList AdBlock Orchestrator for Molly Browser (ArkWeb).
@@ -57,6 +71,14 @@ export class AdBlocker {
   private static enabled: boolean = true;
   private static popupGuardEnabled: boolean = true;
   private static nativeEngineActive: boolean = false;
+  private static aiEnabled: boolean = true;
+  private static aiMode: AdBlockAiMode = 'safe';
+  private static aiNetShield: MollyAiNetShield | null = null;
+  private static aiNetLoading: boolean = false;
+  private static aiDomScriptText: string = '';
+  private static aiDomModelChunks: string[] = [];
+  private static aiDomLoadPromise: Promise<boolean> | null = null;
+  private static aiDomLoadSeq: number = 0;
 
   private static filesDir: string = '';
   private static appResourceManager: resourceManager.ResourceManager | null = null;
@@ -65,9 +87,14 @@ export class AdBlocker {
   private static subscriptionRuleCount: number = 0;
   private static rebuildSeq: number = 0;
 
+  private static readonly MAX_TAB_AI_DOM_HITS: number = 200;
   private static totalBlockedCount: number = 0;
+  private static totalAiBlockedCount: number = 0;
   private static readonly whitelist: Set<string> = new Set<string>();
   private static readonly tabBlockedCounts: Map<string, number> = new Map<string, number>();
+  private static readonly tabAiHiddenCounts: Map<string, number> = new Map<string, number>();
+  private static readonly tabAiDomHitCounts: Map<string, number> = new Map<string, number>();
+  private static readonly tabAiNetCounts: Map<string, number> = new Map<string, number>();
   private static readonly tabLastPopupMs: Map<string, number> = new Map<string, number>();
   private static readonly tabLockedSites: Map<string, string> = new Map<string, string>();
   private static readonly tabUserAllowedSites: Map<string, Map<string, number>> = new Map<string, Map<string, number>>();
@@ -92,6 +119,14 @@ export class AdBlocker {
     AdBlocker.enabled = true;
     AdBlocker.popupGuardEnabled = true;
     AdBlocker.nativeEngineActive = false;
+    AdBlocker.aiEnabled = true;
+    AdBlocker.aiMode = 'safe';
+    AdBlocker.aiNetShield = null;
+    AdBlocker.aiNetLoading = false;
+    AdBlocker.aiDomScriptText = '';
+    AdBlocker.aiDomModelChunks = [];
+    AdBlocker.aiDomLoadPromise = null;
+    AdBlocker.aiDomLoadSeq++;
     AdBlocker.filesDir = '';
     AdBlocker.appResourceManager = null;
     AdBlocker.builtinRawText = '';
@@ -99,8 +134,12 @@ export class AdBlocker {
     AdBlocker.subscriptionRuleCount = 0;
     AdBlocker.rebuildSeq++;
     AdBlocker.totalBlockedCount = 0;
+    AdBlocker.totalAiBlockedCount = 0;
     AdBlocker.whitelist.clear();
     AdBlocker.tabBlockedCounts.clear();
+    AdBlocker.tabAiHiddenCounts.clear();
+    AdBlocker.tabAiDomHitCounts.clear();
+    AdBlocker.tabAiNetCounts.clear();
     AdBlocker.tabLastPopupMs.clear();
     AdBlocker.tabLockedSites.clear();
     AdBlocker.tabUserAllowedSites.clear();
@@ -349,6 +388,14 @@ export class AdBlocker {
     AdBlocker.inlineCustomDomainExceptions = pair[1];
   }
 
+  private static releaseAiMemoryCaches(): void {
+    AdBlocker.aiDomLoadSeq++;
+    AdBlocker.aiDomScriptText = '';
+    AdBlocker.aiDomModelChunks = [];
+    AdBlocker.aiDomLoadPromise = null;
+    AdBlocker.aiNetShield?.clearCache();
+  }
+
   public static isEnabled(): boolean { return AdBlocker.enabled; }
   public static setEnabled(enabled: boolean): void {
     if (AdBlocker.enabled !== enabled) {
@@ -356,10 +403,166 @@ export class AdBlocker {
       AdBlocker.cachedDocStartNormal = null;
       AdBlocker.cachedDocStartIncognito = null;
     }
+    if (!enabled) {
+      AdBlocker.releaseAiMemoryCaches();
+    }
   }
 
   public static setPopupGuardEnabled(enabled: boolean): void {
     AdBlocker.popupGuardEnabled = enabled;
+  }
+
+  // --- L4 Molly AI Shield (On-Device INT8 DOM & Network Classifier) ---
+
+  public static isAiEnabled(): boolean {
+    return AdBlocker.enabled && AdBlocker.aiEnabled;
+  }
+
+  public static getAiMode(): AdBlockAiMode {
+    return AdBlocker.aiMode;
+  }
+
+  public static setAiConfig(enabled: boolean, mode: AdBlockAiMode, onNetReady?: () => void): void {
+    AdBlocker.aiEnabled = enabled;
+    AdBlocker.aiMode = mode;
+    if (AdBlocker.aiNetShield !== null) {
+      AdBlocker.aiNetShield.setMode(mode);
+    }
+    if (!enabled) {
+      AdBlocker.releaseAiMemoryCaches();
+      return;
+    }
+    if (AdBlocker.enabled) {
+      AdBlocker.ensureAiNetReadyAsync(onNetReady);
+    }
+  }
+
+  public static ensureAiNetReadyAsync(onReady?: () => void): void {
+    if (AdBlocker.aiNetShield !== null) {
+      if (onReady !== undefined) { onReady(); }
+      return;
+    }
+    if (AdBlocker.aiNetLoading || AdBlocker.appResourceManager === null) { return; }
+    const rm = AdBlocker.appResourceManager;
+    AdBlocker.aiNetLoading = true;
+    rm.getRawFileContent('molly-net-v1.mollybin').then((bytes: Uint8Array) => {
+      try {
+        AdBlocker.aiNetShield = new MollyAiNetShield(bytes, AdBlocker.aiMode, 2048);
+        if (onReady !== undefined) { onReady(); }
+      } catch (_e) {
+        AdBlocker.aiNetShield = null;
+      } finally {
+        AdBlocker.aiNetLoading = false;
+      }
+    }).catch(() => {
+      AdBlocker.aiNetLoading = false;
+    });
+  }
+
+  public static ensureAiDomAssetsReadyAsync(): Promise<boolean> {
+    if (!AdBlocker.enabled || !AdBlocker.aiEnabled) {
+      return Promise.resolve(false);
+    }
+    if (AdBlocker.aiDomScriptText.length > 0 && AdBlocker.aiDomModelChunks.length > 0) {
+      return Promise.resolve(true);
+    }
+    if (AdBlocker.aiDomLoadPromise !== null) {
+      return AdBlocker.aiDomLoadPromise;
+    }
+    if (AdBlocker.appResourceManager === null) {
+      return Promise.resolve(false);
+    }
+    const rm = AdBlocker.appResourceManager;
+    const loadSeq = AdBlocker.aiDomLoadSeq;
+    const p: Promise<boolean> = Promise.all([
+      rm.getRawFileContent('molly_ai_l4_dom.js'),
+      rm.getRawFileContent('molly-dom-v1.mollybin')
+    ]).then((pair: [Uint8Array, Uint8Array]): boolean => {
+      try {
+        if (loadSeq !== AdBlocker.aiDomLoadSeq || !AdBlocker.enabled || !AdBlocker.aiEnabled) {
+          return false;
+        }
+        const dec = util.TextDecoder.create('utf-8', { ignoreBOM: true });
+        const scriptStr = dec.decodeToString(pair[0]);
+        const b64Helper = new util.Base64Helper();
+        const b64 = b64Helper.encodeToStringSync(pair[1]);
+        const chunks: string[] = [];
+        for (let off = 0; off < b64.length; off += AI_DOM_B64_CHUNK_CHARS) {
+          chunks.push(b64.slice(off, off + AI_DOM_B64_CHUNK_CHARS));
+        }
+        if (scriptStr.length === 0 || chunks.length === 0) { return false; }
+        if (loadSeq !== AdBlocker.aiDomLoadSeq || !AdBlocker.enabled || !AdBlocker.aiEnabled) {
+          return false;
+        }
+        AdBlocker.aiDomScriptText = scriptStr;
+        AdBlocker.aiDomModelChunks = chunks;
+        return true;
+      } catch (_e) {
+        return false;
+      } finally {
+        if (AdBlocker.aiDomLoadPromise === p) {
+          AdBlocker.aiDomLoadPromise = null;
+        }
+      }
+    }).catch((): boolean => {
+      if (AdBlocker.aiDomLoadPromise === p) {
+        AdBlocker.aiDomLoadPromise = null;
+      }
+      return false;
+    });
+    AdBlocker.aiDomLoadPromise = p;
+    return p;
+  }
+
+  public static getAiDomScriptText(): string { return AdBlocker.aiDomScriptText; }
+  public static getAiDomModelChunks(): string[] { return AdBlocker.aiDomModelChunks; }
+
+  public static getAiModeUpdateScript(): string {
+    return `(function(){try{if(window.__mollyAiShield)window.__mollyAiShield.setMode(${JSON.stringify(AdBlocker.aiMode)});}catch(e){}})();`;
+  }
+
+  public static getAiRestoreScript(): string {
+    return '(function(){try{return window.__mollyAiShield?window.__mollyAiShield.restoreAll():0;}catch(e){return 0;}})();';
+  }
+
+  public static getAiStopAndRestoreScript(): string {
+    return '(function(){try{if(window.__mollyAiShield){window.__mollyAiShield.restoreAll();window.__mollyAiShield.stop();}}catch(e){}})();';
+  }
+
+  public static shouldBlockByAiNet(
+    requestUrl: string,
+    pageUrl: string,
+    headers?: Array<Header>,
+    isIncognito: boolean = false
+  ): boolean {
+    if (!AdBlocker.enabled || !AdBlocker.aiEnabled || AdBlocker.aiNetShield === null) { return false; }
+    if (requestUrl.length < 10 || pageUrl.length < 8) { return false; }
+    if (AdBlocker.isWhitelisted(pageUrl, isIncognito)) { return false; }
+
+    // Respect explicit @@ allow rules (both persistent and incognito ephemeral)
+    if (isIncognito && AdBlocker.ephemeralCustomRules.length > 0 &&
+      AdBlockRuleEngine.isRequestExplicitlyAllowed(AdBlocker.ephemeralCompiled, requestUrl)) {
+      return false;
+    }
+    if (AdBlockRuleEngine.isRequestExplicitlyAllowed(AdBlocker.compiled, requestUrl)) {
+      return false;
+    }
+
+    const reqHost = AdBlockRuleEngine.extractHost(requestUrl);
+    const pageHost = AdBlockRuleEngine.extractHost(pageUrl);
+    if (reqHost.length === 0 || pageHost.length === 0) { return false; }
+    const reqSite = AdBlockRuleEngine.extractRegistrableDomain(reqHost);
+    const pageSite = AdBlockRuleEngine.extractRegistrableDomain(pageHost);
+    if (reqSite.length === 0 || reqSite === pageSite) {
+      // Never block first-party requests with AI to guarantee 0% first-party breakage
+      return false;
+    }
+
+    const resType = inferResourceTypeFromRequest(requestUrl, headers);
+    // Never risk interrupting video/audio streaming playback
+    if (resType === 'media') { return false; }
+
+    return AdBlocker.aiNetShield.evaluate(requestUrl, resType, true).blocked;
   }
 
   /**
@@ -541,7 +744,12 @@ export class AdBlocker {
       customRuleCount: AdBlocker.customRules.length,
       totalRuleCount: AdBlocker.compiled.totalRuleCount,
       totalBlockedCount: AdBlocker.totalBlockedCount,
-      whitelistCount: AdBlocker.whitelist.size
+      whitelistCount: AdBlocker.whitelist.size,
+      aiEnabled: AdBlocker.aiEnabled,
+      aiMode: AdBlocker.aiMode,
+      aiNetReady: AdBlocker.aiNetShield !== null,
+      aiDomReady: AdBlocker.aiDomScriptText.length > 0 && AdBlocker.aiDomModelChunks.length > 0,
+      totalAiBlockedCount: AdBlocker.totalAiBlockedCount
     };
   }
 
@@ -560,6 +768,7 @@ export class AdBlocker {
     AdBlocker.ephemeralCustomRules = [];
     AdBlocker.ephemeralWhitelist.clear();
     AdBlocker.ephemeralCompiled = AdBlockRuleEngine.createEmptyRuleSet();
+    AdBlocker.aiNetShield?.clearCache();
     AdBlocker.invalidateCaches();
   }
 
@@ -643,13 +852,53 @@ export class AdBlocker {
   // --- Statistics & Per-Tab Explicit Site Lock ---
 
   public static getTotalBlockedCount(): number { return AdBlocker.totalBlockedCount; }
+  public static getTotalAiBlockedCount(): number { return AdBlocker.totalAiBlockedCount; }
   public static getTabBlockedCount(tabId: string): number { return AdBlocker.tabBlockedCounts.get(tabId) ?? 0; }
+  public static getTabAiHiddenCount(tabId: string): number { return AdBlocker.tabAiHiddenCounts.get(tabId) ?? 0; }
+  public static clearTabAiHiddenCount(tabId: string): void {
+    if (tabId.length > 0) { AdBlocker.tabAiHiddenCounts.set(tabId, 0); }
+  }
+  public static syncTabAiHiddenCount(tabId: string, hiddenCount: number): void {
+    if (tabId.length === 0) { return; }
+    const clamped = (Number.isFinite(hiddenCount) && hiddenCount > 0)
+      ? Math.min(Math.floor(hiddenCount), AdBlocker.MAX_TAB_AI_DOM_HITS)
+      : 0;
+    AdBlocker.tabAiHiddenCounts.set(tabId, clamped);
+  }
+  public static recordAiDomHit(tabId: string, delta: number = 1): number {
+    if (tabId.length === 0) { return 0; }
+    const prevHits = AdBlocker.tabAiDomHitCounts.get(tabId) ?? 0;
+    if (prevHits >= AdBlocker.MAX_TAB_AI_DOM_HITS) {
+      return AdBlocker.getTabBlockedCount(tabId);
+    }
+    const rawInc = (Number.isFinite(delta) && delta > 0) ? Math.min(Math.floor(delta), 20) : 1;
+    const inc = Math.min(rawInc, AdBlocker.MAX_TAB_AI_DOM_HITS - prevHits);
+    if (inc <= 0) { return AdBlocker.getTabBlockedCount(tabId); }
+    AdBlocker.tabAiDomHitCounts.set(tabId, prevHits + inc);
+    AdBlocker.totalAiBlockedCount += inc;
+    const nextAi = (AdBlocker.tabAiHiddenCounts.get(tabId) ?? 0) + inc;
+    AdBlocker.tabAiHiddenCounts.set(tabId, Math.min(nextAi, AdBlocker.MAX_TAB_AI_DOM_HITS));
+    return AdBlocker.recordBlocked(tabId, inc);
+  }
+  public static recordAiNetHit(tabId: string): number {
+    AdBlocker.totalAiBlockedCount += 1;
+    if (tabId.length > 0) {
+      AdBlocker.tabAiNetCounts.set(tabId, (AdBlocker.tabAiNetCounts.get(tabId) ?? 0) + 1);
+    }
+    return AdBlocker.recordBlocked(tabId, 1);
+  }
   public static resetTabCount(tabId: string): void {
     AdBlocker.tabBlockedCounts.set(tabId, 0);
+    AdBlocker.tabAiHiddenCounts.set(tabId, 0);
+    AdBlocker.tabAiDomHitCounts.set(tabId, 0);
+    AdBlocker.tabAiNetCounts.set(tabId, 0);
     AdBlocker.tabLastPopupMs.delete(tabId);
   }
   public static removeTab(tabId: string): void {
     AdBlocker.tabBlockedCounts.delete(tabId);
+    AdBlocker.tabAiHiddenCounts.delete(tabId);
+    AdBlocker.tabAiDomHitCounts.delete(tabId);
+    AdBlocker.tabAiNetCounts.delete(tabId);
     AdBlocker.tabLastPopupMs.delete(tabId);
     AdBlocker.tabLockedSites.delete(tabId);
     AdBlocker.tabUserAllowedSites.delete(tabId);
@@ -985,7 +1234,7 @@ export class AdBlocker {
   }
 
   public static getStopScript(): string {
-    return '(function(){try{if(window.__mollyAbStop)window.__mollyAbStop();if(window.__mollyPickerCleanup)window.__mollyPickerCleanup();}catch(e){}})();';
+    return '(function(){try{if(window.__mollyAbStop)window.__mollyAbStop();if(window.__mollyPickerCleanup)window.__mollyPickerCleanup();if(window.__mollyAiShield){window.__mollyAiShield.restoreAll();window.__mollyAiShield.stop();}}catch(e){}})();';
   }
 
   public static getElementPickerScript(): string {
@@ -998,13 +1247,46 @@ export class AdBlocker {
       const obj = JSON.parse(payloadJson) as Record<string, Object>;
       const type = typeof obj['type'] === 'string' ? obj['type'] as string : '';
       if (type === 'pickerClosed') {
-        return { type: 'pickerClosed', host: '', selector: '' };
+        return {
+          type: 'pickerClosed', host: '', selector: '', uid: '', probability: 0,
+          suggestedSelector: '', previewText: '', hiddenCount: 0, scannedCount: 0, lastPassMs: 0
+        };
       }
       if (type === 'pickRule') {
         const host = typeof obj['host'] === 'string' ? AdBlockRuleEngine.normalizeHost(obj['host'] as string) : '';
         const sel = typeof obj['selector'] === 'string' ? AdBlockRuleEngine.sanitizeCssSelector(obj['selector'] as string) : '';
         if (host.length === 0 || sel.length === 0) { return null; }
-        return { type: 'pickRule', host, selector: sel };
+        return {
+          type: 'pickRule', host, selector: sel, uid: '', probability: 0,
+          suggestedSelector: '', previewText: '', hiddenCount: 0, scannedCount: 0, lastPassMs: 0
+        };
+      }
+      if (type === 'aiHit') {
+        const host = typeof obj['host'] === 'string' ? AdBlockRuleEngine.normalizeHost(obj['host'] as string) : '';
+        const uid = typeof obj['uid'] === 'string' ? (obj['uid'] as string).slice(0, 64) : '';
+        const rawProb = typeof obj['probability'] === 'number' ? obj['probability'] as number : 0;
+        const probability = (Number.isFinite(rawProb) && rawProb >= 0 && rawProb <= 1) ? rawProb : 0;
+        const rawSel = typeof obj['suggestedSelector'] === 'string' ? obj['suggestedSelector'] as string : '';
+        const suggestedSelector = rawSel.length > 0 ? AdBlockRuleEngine.sanitizeCssSelector(rawSel) : '';
+        const previewText = typeof obj['previewText'] === 'string' ? (obj['previewText'] as string).slice(0, 80) : '';
+        return {
+          type: 'aiHit', host, selector: '', uid, probability,
+          suggestedSelector, previewText, hiddenCount: 0, scannedCount: 0, lastPassMs: 0
+        };
+      }
+      if (type === 'aiStats') {
+        const host = typeof obj['host'] === 'string' ? AdBlockRuleEngine.normalizeHost(obj['host'] as string) : '';
+        const rawHidden = typeof obj['hiddenCount'] === 'number' ? obj['hiddenCount'] as number : 0;
+        const rawScanned = typeof obj['scannedCount'] === 'number' ? obj['scannedCount'] as number : 0;
+        const rawPassMs = typeof obj['lastPassMs'] === 'number' ? obj['lastPassMs'] as number : 0;
+        const hiddenCount = (Number.isFinite(rawHidden) && rawHidden > 0)
+          ? Math.min(Math.floor(rawHidden), AdBlocker.MAX_TAB_AI_DOM_HITS) : 0;
+        const scannedCount = (Number.isFinite(rawScanned) && rawScanned > 0) ? Math.floor(rawScanned) : 0;
+        const lastPassMs = (Number.isFinite(rawPassMs) && rawPassMs > 0) ? rawPassMs : 0;
+        return {
+          type: 'aiStats', host, selector: '', uid: '', probability: 0,
+          suggestedSelector: '', previewText: '', hiddenCount, scannedCount, lastPassMs
+        };
       }
     } catch (_e) {}
     return null;

@@ -63,7 +63,6 @@ export interface ChromeViewportMetrics {
   sideDockEdgeMargin: number;
   sideDockLeftMargin: number;
   sideDockRightMargin: number;
-  sideDockExpandedMaxWidth: number;
   sideDockSafeVerticalInset: number;
 }
 
@@ -268,7 +267,6 @@ export function resolveChromeViewportMetrics(
   const sideDockEdgeMargin = 14;
   const sideDockLeftMargin = sideDockEdgeMargin + insets.safeLeft;
   const sideDockRightMargin = sideDockEdgeMargin + insets.safeRight;
-  const sideDockExpandedMaxWidth = Math.min(layout.floatingBarMaxWidth, Math.max(300, layout.widthVp - sideDockLeftMargin - sideDockRightMargin));
   const sideDockSafeVerticalInset = insets.safeTop + insets.safeBottom;
 
   return {
@@ -303,7 +301,6 @@ export function resolveChromeViewportMetrics(
     sideDockEdgeMargin,
     sideDockLeftMargin,
     sideDockRightMargin,
-    sideDockExpandedMaxWidth,
     sideDockSafeVerticalInset
   };
 }

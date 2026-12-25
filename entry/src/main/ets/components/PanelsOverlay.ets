@@ -1,10 +1,14 @@
-import { BookmarkItem, BrowserSettings, createDefaultSettings, HistoryItem, OfflinePageItem } from '../model/BrowserTypes';
+import {
+  BookmarkItem, BrowserSettings, createDefaultSettings, createDefaultWebDavConfig, HistoryItem, OfflinePageItem,
+  WebDavSyncConfig
+} from '../model/BrowserTypes';
 import { createDefaultLayoutMetrics, createDefaultWindowSafeInsets, LayoutMetrics, WindowSafeInsets } from '../model/LayoutMetrics';
-import { BrowserPalette, fastMotion, fireHaptic, formatShortDateTime, fullPageTransition, getTodayStartMs, HAPTIC_TICK, MOTION_MICRO, RADIUS_ICON_BOX } from '../theme/BrowserTheme';
+import { BrowserPalette, fastMotion, fireHaptic, formatShortDateTime, fullPageTransition, getTodayStartMs, HAPTIC_TICK, MOTION_MICRO, RADIUS_ICON_BOX, RADIUS_SUBCARD } from '../theme/BrowserTheme';
 import { UrlHelper } from '../engine/UrlHelper';
 import { SettingsPanel } from './SettingsPanel';
 import { GripDetectionSource, GripHand } from '../services/GripAwarenessService';
 import { BookmarkFolderSummary, BookmarkPortabilityService } from '../services/BookmarkPortabilityService';
+import { WebDavSyncService } from '../services/WebDavSyncService';
 import { ActionChoiceDialog, ArrayDataSource, CircleIconBtn, ConfirmDialog, EmptyStateView, OverlayHeader, SearchFilterBar, SiteFavicon, TwoFieldDialog } from './OverlayPrimitives';
 
 export enum ActivePanelType { NONE = 'none', BOOKMARKS = 'bookmarks', HISTORY = 'history', OFFLINE = 'offline', SETTINGS = 'settings' }
@@ -31,6 +35,8 @@ export struct PanelsOverlay {
   @Prop bookmarkPortingMode: '' | 'import' | 'export' = '';
   @Prop adBlockRuleCount: number = 0;
   @Prop sitePermissionOverrideCount: number = 0;
+  @Prop webDavConfig: WebDavSyncConfig = createDefaultWebDavConfig();
+  @Prop webDavSyncing: boolean = false;
 
   @State @Watch('onSearchQueryChange') searchQuery: string = '';
   @State private appliedQuery: string = '';
@@ -65,6 +71,8 @@ export struct PanelsOverlay {
   onCopyUserAgent: (ua: string) => void = () => {}; onOpenPerformanceCenter: () => void = () => {};
   onOpenAdBlockRules: () => void = () => {};
   onOpenSiteSettings: () => void = () => {};
+  onOpenWebDavSync: () => void = () => {};
+  onTriggerWebDavSync: () => void = () => {};
   onOpenPrivacyPolicy: () => void = () => {}; onUpdateSettings: (next: BrowserSettings) => void = () => {};
 
   aboutToAppear(): void { this.rebuildLists(); this.onRegisterBack(() => this.handleInternalBack()); }
@@ -284,6 +292,14 @@ export struct PanelsOverlay {
     }
   }
 
+  private webDavStripTitle(): string {
+    if (this.webDavSyncing) { return '正在同步 WebDAV 书签...'; }
+    if (!this.webDavConfig.enabled) { return 'WebDAV 云同步 · 未开启'; }
+    const provider = WebDavSyncService.getProviderDisplayName(this.webDavConfig);
+    if (this.webDavConfig.lastError.length > 0) { return `${provider} · 同步失败，点击排查`; }
+    return `${provider} · ${WebDavSyncService.formatRelativeSyncTime(this.webDavConfig.lastSyncAt)}同步`;
+  }
+
   private groupCount(key: string): number { return key === 'today' ? this.todayCount : (key === 'yesterday' ? this.yesterdayCount : this.earlierCount); }
 
   @Builder private HistoryGroupHeader(key: string, label: string) {
@@ -412,6 +428,44 @@ export struct PanelsOverlay {
                           .onClick(() => this.onExportBookmarks())
                       }
                     }.width('100%').padding({ left: 16, right: 16, bottom: 8 }).alignItems(VerticalAlign.Center)
+
+                    Column() {
+                      Row({ space: 8 }) {
+                        Row({ space: 8 }) {
+                          if (this.webDavSyncing) {
+                            LoadingProgress().width(15).height(15).color(this.palette.accent)
+                          } else {
+                            SymbolGlyph(this.webDavConfig.enabled && this.webDavConfig.lastError.length > 0
+                              ? $r('sys.symbol.exclamationmark_circle_fill')
+                              : $r('sys.symbol.icloud_badge_arrow_2_circlepath'))
+                              .fontSize(16)
+                              .fontColor([this.webDavConfig.enabled && this.webDavConfig.lastError.length > 0
+                                ? this.palette.danger
+                                : (this.webDavConfig.enabled ? this.palette.accent : this.palette.textSecondary)])
+                          }
+                          Text(this.webDavStripTitle())
+                            .fontSize(12.5)
+                            .fontWeight(FontWeight.Medium)
+                            .fontColor(this.webDavConfig.enabled && this.webDavConfig.lastError.length > 0
+                              ? this.palette.danger : this.palette.textPrimary)
+                            .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis }).layoutWeight(1)
+                        }.layoutWeight(1).alignItems(VerticalAlign.Center).onClick(() => { fireHaptic(HAPTIC_TICK); this.onOpenWebDavSync(); })
+
+                        Button(this.webDavSyncing ? '同步中' : (this.webDavConfig.enabled ? (this.webDavConfig.lastError.length > 0 ? '重试' : '同步') : '配置'), { type: ButtonType.Capsule, stateEffect: true })
+                          .height(26).fontSize(11.5).fontWeight(FontWeight.Medium)
+                          .fontColor(this.webDavConfig.enabled && this.webDavConfig.lastError.length > 0 ? this.palette.danger : this.palette.accent)
+                          .backgroundColor(this.webDavConfig.enabled && this.webDavConfig.lastError.length > 0 ? this.palette.dangerSoftBg : this.palette.accentSoftBg)
+                          .padding({ left: 11, right: 11 })
+                          .enabled(!this.webDavSyncing)
+                          .onClick(() => {
+                            fireHaptic(HAPTIC_TICK);
+                            if (this.webDavConfig.enabled) { this.onTriggerWebDavSync(); } else { this.onOpenWebDavSync(); }
+                          })
+                      }
+                      .width('100%').padding({ left: 12, right: 10, top: 7, bottom: 7 }).borderRadius(RADIUS_SUBCARD)
+                      .backgroundColor(this.palette.cardBg).border({ width: 0.5, color: this.palette.cardBorder })
+                      .alignItems(VerticalAlign.Center)
+                    }.width('100%').padding({ left: 16, right: 16, bottom: 8 })
                   }.width('100%').padding({ top: 56 })
                 }
               }
@@ -527,11 +581,14 @@ export struct PanelsOverlay {
             detectedHand: this.detectedHand, gripSource: this.gripSource, layout: this.layout,
             adBlockRuleCount: this.adBlockRuleCount,
             sitePermissionOverrideCount: this.sitePermissionOverrideCount,
+            webDavConfig: this.webDavConfig,
+            webDavSyncing: this.webDavSyncing,
             topInset: 56,
             onUpdateSettings: (next: BrowserSettings) => this.onUpdateSettings(next),
             onOpenPerformanceCenter: () => { this.onDismiss(); this.onOpenPerformanceCenter(); },
             onOpenAdBlockRules: () => { this.onOpenAdBlockRules(); },
             onOpenSiteSettings: () => { this.onOpenSiteSettings(); },
+            onOpenWebDavSync: () => { this.onOpenWebDavSync(); },
             onOpenPrivacyPolicy: () => { this.onOpenPrivacyPolicy(); },
             onCopyUserAgent: (ua: string) => this.onCopyUserAgent(ua),
             onRequestClearCache: () => { this.confirmAction = 'clear_cache'; },

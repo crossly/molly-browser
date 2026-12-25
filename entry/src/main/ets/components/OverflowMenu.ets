@@ -158,8 +158,8 @@ export struct OverflowMenu {
     const basePad = this.anchorLeft ? this.startPad : this.endPad;
     let horizontalPad = basePad;
     if (this.toolbarPosition === ToolbarPosition.SIDE_FLOATING) {
-      // Clear the 50vp collapsed side dock (14vp edge margin + 50vp dock + breathing room).
-      const desired = basePad + 64;
+      // Clear the 46vp side dock (14vp edge margin + 46vp dock).
+      const desired = basePad + 60;
       const maxPad = this.windowWidthVp > 0
         ? Math.max(basePad, Math.round(this.windowWidthVp - menuWidth - 12))
         : desired;

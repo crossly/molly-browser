@@ -1,4 +1,4 @@
-import { AdBlockSubscription, BrowserSettings, cloneSettings, createDefaultSettings } from '../model/BrowserTypes';
+import { AdBlockAiMode, AdBlockSubscription, BrowserSettings, cloneSettings, createDefaultSettings } from '../model/BrowserTypes';
 import { createDefaultLayoutMetrics, createDefaultWindowSafeInsets, LayoutMetrics, WindowSafeInsets } from '../model/LayoutMetrics';
 import {
   BrowserPalette, fastMotion, fireHaptic, formatShortDateTime, fullPageTransition, HAPTIC_TICK,
@@ -25,7 +25,12 @@ export struct AdBlockRulesSheet {
     customRuleCount: 0,
     totalRuleCount: 0,
     totalBlockedCount: 0,
-    whitelistCount: 0
+    whitelistCount: 0,
+    aiEnabled: true,
+    aiMode: 'safe',
+    aiNetReady: false,
+    aiDomReady: false,
+    totalAiBlockedCount: 0
   };
   @Prop @Watch('syncCustomRules') customRules: string[] = [];
   @Prop subscriptions: AdBlockSubscription[] = [];
@@ -141,6 +146,35 @@ export struct AdBlockRulesSheet {
       return `${sub.ruleCount} 条规则 · 更新于 ${formatShortDateTime(sub.updatedAt, false)}`;
     }
     return sub.url;
+  }
+
+  private aiModeLabel(mode: AdBlockAiMode): string {
+    if (mode === 'balanced') { return '均衡'; }
+    if (mode === 'aggressive') { return '强力'; }
+    return '精准';
+  }
+
+  private aiModeDesc(mode: AdBlockAiMode): string {
+    if (mode === 'balanced') { return '兼顾补拦率与页面兼容，适合资讯与社区站点'; }
+    if (mode === 'aggressive') { return '最大化识别伪装广告，如遇误隐可在地址栏一键撤销'; }
+    return '优先防误杀（推荐），高置信度补拦浮层、横幅与第三方广告';
+  }
+
+  @Builder private AiModePill(mode: AdBlockAiMode) {
+    Text(this.aiModeLabel(mode))
+      .fontSize(12.5)
+      .fontWeight(this.settings.adBlockAiMode === mode ? FontWeight.Medium : FontWeight.Normal)
+      .fontColor(this.settings.adBlockAiMode === mode ? this.palette.accent : this.palette.textPrimary)
+      .width('100%').height(34).textAlign(TextAlign.Center).borderRadius(17)
+      .backgroundColor(this.settings.adBlockAiMode === mode ? this.palette.accentSoftBg : Color.Transparent)
+      .border({ width: this.settings.adBlockAiMode === mode ? 1 : 0, color: this.palette.accent })
+      .animation(fastMotion(MOTION_MICRO))
+      .onClick(() => {
+        if (this.settings.adBlockAiMode !== mode) {
+          fireHaptic(HAPTIC_TICK);
+          this.patch((d: BrowserSettings) => { d.adBlockAiMode = mode; });
+        }
+      })
   }
 
   @Builder private StatPill(valueFn: () => string, labelFn: () => string, accent: boolean) {
@@ -259,8 +293,8 @@ export struct AdBlockRulesSheet {
                   Text(this.settings.adBlockEnabled ? 'EasyList 网页净化运行中' : '网页净化防护已暂停')
                     .fontSize(15).fontWeight(FontWeight.Bold).fontColor(this.palette.textPrimary)
                   Text(this.summary.nativeEngineActive
-                    ? 'C++ EasyList 原生内核 · CSS 隐藏 · 弹窗规则'
-                    : '标准 EasyList 过滤 · CSS 隐藏 · 弹窗规则')
+                    ? (this.settings.adBlockAiEnabled ? 'C++ EasyList 原生内核 · CSS 隐藏 · L4 AI 净盾' : 'C++ EasyList 原生内核 · CSS 隐藏 · 弹窗规则')
+                    : (this.settings.adBlockAiEnabled ? '标准 EasyList 过滤 · CSS 隐藏 · L4 AI 净盾' : '标准 EasyList 过滤 · CSS 隐藏 · 弹窗规则'))
                     .fontSize(11.5).lineHeight(16).fontColor(this.palette.textSecondary).maxLines(2).textOverflow({ overflow: TextOverflow.Ellipsis })
                 }.alignItems(HorizontalAlign.Start).layoutWeight(1)
                 Toggle({ type: ToggleType.Switch, isOn: this.settings.adBlockEnabled }).selectedColor(this.palette.accent)
@@ -276,7 +310,51 @@ export struct AdBlockRulesSheet {
               .backgroundColor(this.palette.cardBg).border({ width: 0.5, color: this.palette.cardBorder })
               .shadow({ radius: 14, color: this.palette.isDark ? '#30000000' : '#0E141016', offsetX: 0, offsetY: 4 })
 
-            // 2. Standard Popup Guard Toggle
+            // 2. L4 On-Device AI Anti-Ads Shield
+            if (this.settings.adBlockEnabled) {
+              Column() {
+                SectionHeaderRow({
+                  palette: this.palette,
+                  title: 'AI 智能去广告（L4）',
+                  sub: '端侧 INT8 神经网络补漏规则未覆盖的浮层、信息流与第三方广告请求'
+                })
+                Column({ space: 0 }) {
+                  SwitchSettingRow({
+                    palette: this.palette,
+                    icon: $r('app.media.ic_bolt'),
+                    title: '启用 AI 智能去广告',
+                    sub: this.summary.totalAiBlockedCount > 0
+                      ? `本地零上传推理 · 本次 AI 补拦 ${this.summary.totalAiBlockedCount} 次 · 支持一键撤销`
+                      : '本地零上传推理 · 仅补漏 L1~L3 规则未命中项 · 支持一键撤销',
+                    isOn: this.settings.adBlockAiEnabled,
+                    onToggle: (v: boolean) => {
+                      this.patch((d: BrowserSettings) => { d.adBlockAiEnabled = v; });
+                    }
+                  })
+                  if (this.settings.adBlockAiEnabled) {
+                    Column({ space: 8 }) {
+                      Divider().strokeWidth(0.5).color(this.palette.divider)
+                      Row() {
+                        Text('检测灵敏度').fontSize(12.5).fontWeight(FontWeight.Medium).fontColor(this.palette.textPrimary).layoutWeight(1)
+                        Text(this.summary.aiNetReady || this.summary.aiDomReady ? '端侧模型已就绪' : '按需懒加载')
+                          .fontSize(11).fontColor(this.summary.aiNetReady || this.summary.aiDomReady ? this.palette.success : this.palette.textSecondary)
+                      }.width('100%')
+                      Row({ space: 4 }) {
+                        Column() { this.AiModePill('safe') }.layoutWeight(1)
+                        Column() { this.AiModePill('balanced') }.layoutWeight(1)
+                        Column() { this.AiModePill('aggressive') }.layoutWeight(1)
+                      }.width('100%').padding(3).borderRadius(20).backgroundColor(this.palette.pageBg)
+                      Text(this.aiModeDesc(this.settings.adBlockAiMode))
+                        .fontSize(11.5).lineHeight(16.5).fontColor(this.palette.textSecondary).width('100%')
+                    }.width('100%').padding({ left: 14, right: 14, bottom: 13 }).transition(inlineRevealTransition())
+                  }
+                }.width('100%').borderRadius(RADIUS_CARD).backgroundColor(this.palette.cardBg).clip(true)
+                  .border({ width: 0.5, color: this.palette.cardBorder })
+                  .shadow({ radius: 14, color: this.palette.isDark ? '#30000000' : '#0E141016', offsetX: 0, offsetY: 4 })
+              }.width('100%').transition(inlineRevealTransition())
+            }
+
+            // 3. Standard Popup Guard Toggle
             if (this.settings.adBlockEnabled) {
               Column() {
                 SectionHeaderRow({

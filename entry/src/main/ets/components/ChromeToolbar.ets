@@ -17,7 +17,7 @@ import { UrlHelper } from '../engine/UrlHelper';
 import { GestureController, VerticalGestureIntent } from '../engine/GestureController';
 import { GripHand } from '../services/GripAwarenessService';
 
-type GlassBarMode = 'bottom' | 'sideExpanded' | 'sideVertical';
+type GlassBarMode = 'bottom' | 'sideVertical';
 
 const DEFAULT_VIEWPORT: ChromeViewportMetrics = resolveChromeViewportMetrics(
   createDefaultLayoutMetrics(), createDefaultWindowSafeInsets(), ToolbarPosition.BOTTOM, true, true, true, false, false
@@ -52,7 +52,6 @@ export struct ChromeToolbar {
   @Prop effectiveHand: GripHand = 'right';
   @Prop smartAdaptiveLayout: boolean = true;
   @Prop layout: LayoutMetrics = createDefaultLayoutMetrics();
-  @Prop @Watch('clearTouchSheen') sideExpanded: boolean = false;
   @Prop sideDockRatioY: number = 0.72;
   @Prop @Watch('onCollapsedChanged') collapsed: boolean = false;
   @Prop @Watch('onScrollTopActionChanged') showScrollTopAction: boolean = false;
@@ -93,7 +92,6 @@ export struct ChromeToolbar {
   onTabCounterLongPress: () => void = () => {};
   onSwipeSwitchTab: (delta: number) => void = () => {};
   onMenuTap: () => void = () => {};
-  onToggleSideExpanded: (expanded: boolean) => void = () => {};
   onSideDockRatioYChange: (ratioY: number) => void = () => {};
   onCollapseToCapsule: () => void = () => {};
   onCollapsedTap: () => void = () => {};
@@ -132,9 +130,6 @@ export struct ChromeToolbar {
     return this.showScrollTopAction && !this.isLoading && !this.isNewTab;
   }
   private canShowCollapsedScrollTop(): boolean {
-    return this.showScrollTopAction && !this.isNewTab;
-  }
-  private hasSideDockScrollTop(): boolean {
     return this.showScrollTopAction && !this.isNewTab;
   }
   private collapsedCapsuleShiftY(): number {
@@ -181,13 +176,14 @@ export struct ChromeToolbar {
     return this.layout.floatingBarSideAnchor && this.smartAdaptiveLayout
       ? (this.effectiveHand === 'left' ? HorizontalAlign.Start : HorizontalAlign.End) : HorizontalAlign.Center;
   }
-  private sideDockHeight(base: number): number {
-    return base
-      + (this.hasSideDockScrollTop() ? 42 : 0)
-      + (!this.isNewTab && this.sniffedMediaCount > 0 ? 42 : 0)
-      + (!this.isNewTab && this.blockedPopupCount > 0 ? 42 : 0);
+  private sideDockButtonCount(): number {
+    // New tab: 3 (Search, Tabs, Menu). Webpage: 5 (Search, Reload/Stop/Top morph, Site Shield, Tabs, Menu) + optional Media Sniff.
+    return 3 + (!this.isNewTab ? 2 : 0) + (!this.isNewTab && this.sniffedMediaCount > 0 ? 1 : 0);
   }
-  private sideDockExactHeight(): number { return this.sideDockHeight(134); }
+  private sideDockExactHeight(): number {
+    // padding top(5)+bottom(5)=10, each button 36vp, gap 4vp => 10 + 36n + 4(n-1) = 6 + 40n
+    return 6 + this.sideDockButtonCount() * 40;
+  }
   private clearTouchSheen(): void { if (this.touchSheenActive) { this.touchSheenActive = false; } }
   private handleCapsuleTouch(e: TouchEvent): void {
     if (!e) { return; }
@@ -213,12 +209,9 @@ export struct ChromeToolbar {
       if (this.pullSwitcherReady) { return { x: 1.02, y: 1.02 }; }
       return this.isPressDeforming() ? { x: 1.012, y: 0.992 } : { x: 1.0, y: 1.0 };
     }
-    if (mode === 'sideVertical') {
-      if (this.sideDockTucked()) { return { x: 0.90, y: 0.90 }; }
-      return (!this.isDraggingSideDock && this.touchSheenActive && !isReducedMotion(this.reducedMotion))
-        ? { x: 1.015, y: 0.992 } : { x: 1.0, y: 1.0 };
-    }
-    return (this.touchSheenActive && !isReducedMotion(this.reducedMotion)) ? { x: 1.012, y: 0.992 } : { x: 1.0, y: 1.0 };
+    if (this.sideDockTucked()) { return { x: 0.92, y: 0.92 }; }
+    return (!this.isDraggingSideDock && this.touchSheenActive && !isReducedMotion(this.reducedMotion))
+      ? { x: 1.015, y: 0.992 } : { x: 1.0, y: 1.0 };
   }
   private nativeBottomScale(): ScaleOptions {
     if (isReducedMotion(this.reducedMotion)) { return { x: 1.0, y: 1.0 }; }
@@ -228,26 +221,20 @@ export struct ChromeToolbar {
     }
     return this.pullSwitcherReady ? { x: 1.02, y: 1.02 } : { x: 1.0, y: 1.0 };
   }
-  private sideDockBounds(expanded: boolean): [number, number] {
+  private sideDockBounds(): [number, number] {
     const minY = 16;
-    const dockH = expanded ? this.capsuleHeight() : this.sideDockHeight(140);
+    const dockH = this.sideDockExactHeight() + 6;
     const fallbackH = Math.max(240, this.layout.heightVp - this.viewport.sideDockSafeVerticalInset);
     const availH = this.sideContainerHeightVp > 120 ? this.sideContainerHeightVp : fallbackH;
     return [minY, Math.max(minY, availH - 24 - dockH)];
   }
-  private sideDockTopY(expanded: boolean): number {
-    const b = this.sideDockBounds(expanded);
+  private sideDockTopY(): number {
+    const b = this.sideDockBounds();
     const ratio = Math.max(SIDE_DOCK_RATIO_MIN, Math.min(SIDE_DOCK_RATIO_MAX, this.sideDockRatioY));
-    return Math.max(b[0], Math.min(b[1], Math.round(b[0] + (b[1] - b[0]) * ratio + (expanded ? 0 : this.sideDragOffsetY))));
+    return Math.max(b[0], Math.min(b[1], Math.round(b[0] + (b[1] - b[0]) * ratio + this.sideDragOffsetY)));
   }
-  private sideDockTucked(): boolean { return !this.isVisible && !this.sideExpanded && !this.isDraggingSideDock; }
-  private sideExpandTransition(): TransitionEffect {
-    if (this.reducedMotion) { return TransitionEffect.OPACITY.animation(fastMotion(MOTION_MICRO, true)); }
-    return TransitionEffect.OPACITY
-      .combine(TransitionEffect.scale({ x: 0.86, y: 0.92, centerX: this.shouldMirror() ? '0%' : '100%', centerY: '50%' }))
-      .animation(springSmooth(false));
-  }
-  private isSecure(): boolean { return !this.isNewTab && !this.isIncognito && UrlHelper.isSecureUrl(this.currentUrl); }
+  private sideDockTucked(): boolean { return !this.isVisible && !this.isDraggingSideDock; }
+  private isSecure(): boolean { return !this.isNewTab && UrlHelper.isSecureUrl(this.currentUrl); }
   private isNarrowViewport(): boolean { return this.layout.widthBp === 'xs' || this.layout.widthVp < 360; }
   private getOmniboxLabel(): string {
     return (this.isNewTab || this.currentUrl.length === 0)
@@ -276,25 +263,23 @@ export struct ChromeToolbar {
     }
     return padL + Math.max(0, (Math.max(0, hostW - padL - padR) - capW) / 2);
   }
-  private sideExpandedNativeOffsetX(): number {
+  private sideDockEdgeOffsetX(): number {
     return this.shouldMirror() ? (this.viewport.sideDockLeftMargin - 16) : -(this.viewport.sideDockRightMargin - 16);
   }
   private sideDockNativeOffsetX(): number {
-    return (this.sideDockTucked() ? (this.shouldMirror() ? -14 : 14) : 0) + this.sideExpandedNativeOffsetX();
+    return (this.sideDockTucked() ? (this.shouldMirror() ? -14 : 14) : 0) + this.sideDockEdgeOffsetX();
   }
   private nativeShellWidth(mode: GlassBarMode): Length {
-    return mode === 'bottom' ? '100%' : (mode === 'sideExpanded' ? this.viewport.sideDockExpandedMaxWidth + 32 : 82);
+    return mode === 'bottom' ? '100%' : 78;
   }
   private nativeShellHeight(mode: GlassBarMode): number {
     return mode === 'bottom'
       ? this.capsuleHeight() + 14 + this.nativeBottomPad()
-      : (mode === 'sideExpanded' ? this.capsuleHeight() : this.sideDockExactHeight()) + 34;
+      : this.sideDockExactHeight() + 34;
   }
   private nativeShellTranslate(mode: GlassBarMode): TranslateOptions {
     if (mode === 'bottom') { return { x: 0, y: 0 }; }
-    return mode === 'sideExpanded'
-      ? { x: this.sideExpandedNativeOffsetX(), y: this.sideDockTopY(true) - 14 }
-      : { x: this.sideDockNativeOffsetX(), y: this.sideDockTopY(false) - 14 };
+    return { x: this.sideDockNativeOffsetX(), y: this.sideDockTopY() - 14 };
   }
   private nativeShellResponseRegion(mode: GlassBarMode): Rectangle {
     if (mode === 'bottom') {
@@ -302,9 +287,7 @@ export struct ChromeToolbar {
         ? { x: this.bottomFloatingCapX(), y: 14, width: this.bottomFloatingCapWidth(), height: this.capsuleHeight() }
         : { x: 0, y: 0, width: 0, height: 0 };
     }
-    return mode === 'sideExpanded'
-      ? { x: 16, y: 14, width: this.viewport.sideDockExpandedMaxWidth, height: this.capsuleHeight() }
-      : { x: 16, y: 14, width: 50, height: this.sideDockExactHeight() };
+    return { x: 16, y: 14, width: 46, height: this.sideDockExactHeight() };
   }
   private resetDragState(): void {
     this.isDraggingGesture = false; this.omniboxDragX = 0; this.toolbarDragY = 0;
@@ -342,8 +325,8 @@ export struct ChromeToolbar {
   private handleSideDockPanStart(): void { this.clearTouchSheen(); this.isDraggingSideDock = true; this.sideDragOffsetY = 0; }
   private handleSideDockPanUpdate(e: GestureEvent): void { if (e) { this.sideDragOffsetY = e.offsetY; } }
   private handleSideDockPanEnd(): void {
-    const b = this.sideDockBounds(false);
-    const nextRatio = Math.max(SIDE_DOCK_RATIO_MIN, Math.min(SIDE_DOCK_RATIO_MAX, (this.sideDockTopY(false) - b[0]) / Math.max(1, b[1] - b[0])));
+    const b = this.sideDockBounds();
+    const nextRatio = Math.max(SIDE_DOCK_RATIO_MIN, Math.min(SIDE_DOCK_RATIO_MAX, (this.sideDockTopY() - b[0]) / Math.max(1, b[1] - b[0])));
     this.panBlockClickUntil = Date.now() + 220;
     this.sideDragOffsetY = 0; this.isDraggingSideDock = false; fireHaptic(HAPTIC_TICK);
     this.onSideDockRatioYChange(nextRatio);
@@ -403,7 +386,7 @@ export struct ChromeToolbar {
       .scale({ x: this.tabCounterPulsing ? 1.24 : 1.0, y: this.tabCounterPulsing ? 1.24 : 1.0 })
       .animation(springSnappy(this.reducedMotion))
     }
-    .width(isVerticalDock ? 38 : this.layout.toolbarBtnSize).height(isVerticalDock ? 38 : this.layout.toolbarBtnSize)
+    .width(isVerticalDock ? 36 : this.layout.toolbarBtnSize).height(isVerticalDock ? 36 : this.layout.toolbarBtnSize)
     .backgroundColor(Color.Transparent).onClick(() => { if (this.isPanClickBlocked()) { return; } this.onTabSwitcherTap(); }, 8)
     .gesture(LongPressGesture({ repeat: false, duration: 420 }).onAction(() => {
       this.clearTouchSheen(); fireHaptic(HAPTIC_LONG_PRESS); this.onTabCounterLongPress();
@@ -412,11 +395,11 @@ export struct ChromeToolbar {
   @Builder private MenuButton(isVerticalDock: boolean) {
     Button({ type: ButtonType.Circle, stateEffect: true }) {
       Stack({ alignContent: Alignment.TopEnd }) {
-        SymbolGlyph($r('sys.symbol.dot_grid_1x2')).fontSize(20).fontColor([this.palette.iconPrimary])
+        SymbolGlyph($r('sys.symbol.dot_grid_1x2')).fontSize(isVerticalDock ? 18.5 : 20).fontColor([this.palette.iconPrimary])
         if (this.activeDownloadCount > 0) { Row().width(7).height(7).borderRadius(4).backgroundColor(this.palette.accent).margin({ top: -1, right: -1 }) }
       }
     }
-    .width(isVerticalDock ? 38 : this.layout.toolbarBtnSize).height(isVerticalDock ? 38 : this.layout.toolbarBtnSize)
+    .width(isVerticalDock ? 36 : this.layout.toolbarBtnSize).height(isVerticalDock ? 36 : this.layout.toolbarBtnSize)
     .backgroundColor(Color.Transparent).onClick(() => { if (this.isPanClickBlocked()) { return; } this.onMenuTap(); }, 8)
   }
   @Builder private StatusBadgeSlot(icon: Resource, iconSize: number, tone: 'accent' | 'success' | 'muted', isSymbol: boolean = true) {
@@ -510,31 +493,23 @@ export struct ChromeToolbar {
     .alignItems(VerticalAlign.Center).translate({ x: this.omniboxDragX })
     .animation(this.isDraggingGesture ? { duration: 0 } : fastMotion(MOTION_SWIPE_SNAP, this.reducedMotion))
   }
-  @Builder private SideCollapseButton() {
-    Button({ type: ButtonType.Circle, stateEffect: true }) {
-      SymbolGlyph($r('sys.symbol.xmark')).fontSize(14).fontColor([this.palette.textSecondary])
-    }.width(32).height(32).backgroundColor(this.palette.chipBg)
-      .onClick(() => { this.touchSheenActive = false; fireHaptic(HAPTIC_TICK); this.onToggleSideExpanded(false); })
-  }
-  @Builder private ToolbarInnerRow(showSideCollapse: boolean) {
+  @Builder private ToolbarInnerRow() {
     Row({ space: 2 }) {
       if (this.shouldMirror()) {
-        if (showSideCollapse) { this.SideCollapseButton() }
         Row({ space: 2 }) { this.MenuButton(false); this.TabCounterButton(false) }
         this.OmniboxPill(); this.NavButtons()
       } else {
         this.NavButtons(); this.OmniboxPill()
         Row({ space: 2 }) { this.TabCounterButton(false); this.MenuButton(false) }
-        if (showSideCollapse) { this.SideCollapseButton() }
       }
     }
     .width('100%')
-    .height(showSideCollapse || this.effectivePosition() === ToolbarPosition.BOTTOM
+    .height(this.effectivePosition() === ToolbarPosition.BOTTOM
       ? this.capsuleHeight()
       : (this.effectivePosition() === ToolbarPosition.BOTTOM_FIXED ? this.viewport.fixedToolbarHeight : this.layout.toolbarHeight))
     .padding({
-      left: (showSideCollapse || this.effectivePosition() === ToolbarPosition.BOTTOM) ? 8 : this.viewport.toolbarLeftPad,
-      right: (showSideCollapse || this.effectivePosition() === ToolbarPosition.BOTTOM) ? 8 : this.viewport.toolbarRightPad
+      left: this.effectivePosition() === ToolbarPosition.BOTTOM ? 8 : this.viewport.toolbarLeftPad,
+      right: this.effectivePosition() === ToolbarPosition.BOTTOM ? 8 : this.viewport.toolbarRightPad
     })
     .alignItems(VerticalAlign.Center)
   }
@@ -544,8 +519,8 @@ export struct ChromeToolbar {
       .hitTestBehavior(HitTestMode.None)
   }
   @Builder private TouchSheenLayer(isVerticalDock: boolean) {
-    Column().width(isVerticalDock ? 50 : '100%').height(isVerticalDock ? this.sideDockExactHeight() : '100%')
-      .radialGradient({ center: [this.touchSheenX, this.touchSheenY], radius: isVerticalDock ? 68 : 96, colors: this.palette.isDark ? TOUCH_SHEEN_DARK : TOUCH_SHEEN_LIGHT })
+    Column().width(isVerticalDock ? 46 : '100%').height(isVerticalDock ? this.sideDockExactHeight() : '100%')
+      .radialGradient({ center: [this.touchSheenX, this.touchSheenY], radius: isVerticalDock ? 64 : 96, colors: this.palette.isDark ? TOUCH_SHEEN_DARK : TOUCH_SHEEN_LIGHT })
       .opacity(this.touchSheenActive && !isReducedMotion(this.reducedMotion) && !this.isDraggingGesture && !this.isDraggingSideDock ? 1 : 0)
       .animation({ duration: this.touchSheenActive ? 110 : 240, curve: Curve.EaseOut }).hitTestBehavior(HitTestMode.None)
   }
@@ -556,78 +531,139 @@ export struct ChromeToolbar {
       .opacity(this.isLoading && this.progress < 100 ? 1 : 0)
       .animation(fastMotion(MOTION_STANDARD, this.reducedMotion)).hitTestBehavior(HitTestMode.None)
   }
-  @Builder private CapsuleContent(showSideCollapse: boolean) {
+  @Builder private CapsuleContent() {
     Stack({ alignContent: Alignment.TopStart }) {
       if (!isNativeLiquidGlassSupported()) { this.TouchSheenLayer(false) }
-      this.ToolbarInnerRow(showSideCollapse)
+      this.ToolbarInnerRow()
       if (!isNativeLiquidGlassSupported()) { this.TopSpecularArc('100%', '40%') }
       this.ProgressBarLine()
     }.width('100%').height('100%').borderRadius(this.capsuleRadius()).clip(true)
   }
-  @Builder private SideDockCountButton(isPopup: boolean) {
+  @Builder private SideDockMediaButton() {
     Button({ type: ButtonType.Circle, stateEffect: true }) {
       Stack({ alignContent: Alignment.TopEnd }) {
         Stack({ alignContent: Alignment.Center }) {
-          SymbolGlyph(isPopup ? $r('sys.symbol.checkmark_shield_fill') : $r('sys.symbol.play_fill'))
-            .fontSize(15).fontColor([isPopup ? this.palette.warning : this.palette.accent])
-        }.width(38).height(38)
-        Text((isPopup ? this.blockedPopupCount : this.sniffedMediaCount) > 9 ? '9+' : `${isPopup ? this.blockedPopupCount : this.sniffedMediaCount}`)
-          .fontSize(9).fontWeight(FontWeight.Bold).fontColor(isPopup ? this.palette.onSolidBadge : this.palette.onAccent)
-          .padding({ left: 4, right: 4, top: 1, bottom: 1 }).borderRadius(7).backgroundColor(isPopup ? this.palette.warning : this.palette.accent)
-      }.width(38).height(38)
+          SymbolGlyph($r('sys.symbol.play_fill'))
+            .fontSize(14).fontColor([this.palette.accent])
+        }.width(36).height(36)
+        Text(this.sniffedMediaCount > 9 ? '9+' : `${this.sniffedMediaCount}`)
+          .fontSize(8.5).fontWeight(FontWeight.Bold).fontColor(this.palette.onAccent)
+          .padding({ left: 4, right: 4, top: 0.5, bottom: 0.5 }).borderRadius(6).backgroundColor(this.palette.accent)
+      }.width(36).height(36)
     }
-    .width(38).height(38).backgroundColor(isPopup ? this.palette.warningSoftBg : this.palette.accentSoftBg)
+    .width(36).height(36).backgroundColor(this.palette.accentSoftBg)
+    .accessibilityText('嗅探到的媒体')
     .transition(inlineRevealTransition(this.reducedMotion))
-    .onClick(() => { if (this.isPanClickBlocked()) { return; } fireHaptic(HAPTIC_TICK); if (isPopup) { this.onBlockedPopupTap(); } else { this.onMediaSniffTap(); } }, 8)
+    .onClick(() => { if (this.isPanClickBlocked()) { return; } fireHaptic(HAPTIC_TICK); this.onMediaSniffTap(); }, 8)
+  }
+  @Builder private SideDockSiteShieldButton() {
+    Button({ type: ButtonType.Circle, stateEffect: true }) {
+      Stack({ alignContent: Alignment.TopEnd }) {
+        Stack({ alignContent: Alignment.Center }) {
+          if (this.blockedPopupCount > 0) {
+            SymbolGlyph($r('sys.symbol.checkmark_shield_fill')).fontSize(16.5).fontColor([this.palette.warning])
+          } else if (this.blockedCount > 0) {
+            SymbolGlyph($r('sys.symbol.checkmark_shield_fill')).fontSize(16.5).fontColor([this.palette.accent])
+          } else {
+            SymbolGlyph(this.isSecure() ? $r('sys.symbol.lock_fill') : $r('sys.symbol.compass'))
+              .fontSize(15.5).fontColor([this.isSecure() ? this.palette.iconPrimary : this.palette.warning])
+          }
+        }.width(36).height(36)
+        if (this.blockedPopupCount > 0) {
+          Text(this.blockedPopupCount > 9 ? '9+' : `${this.blockedPopupCount}`)
+            .fontSize(8.5).fontWeight(FontWeight.Bold).fontColor(this.palette.onSolidBadge)
+            .padding({ left: 4, right: 4, top: 0.5, bottom: 0.5 }).borderRadius(6).backgroundColor(this.palette.warning)
+        } else if (this.blockedCount > 0) {
+          Row().width(6).height(6).borderRadius(3).backgroundColor(this.palette.accent).margin({ top: 5, right: 5 })
+        }
+      }.width(36).height(36)
+    }
+    .width(36).height(36)
+    .backgroundColor(this.blockedPopupCount > 0 ? this.palette.warningSoftBg : Color.Transparent)
+    .accessibilityText('站点信息与拦截状态')
+    .onClick(() => { if (this.isPanClickBlocked()) { return; } fireHaptic(HAPTIC_TICK); this.onSiteInfoTap(); }, 8)
+  }
+  @Builder private SideDockSmartActionButton() {
+    Button({ type: ButtonType.Circle, stateEffect: true }) {
+      Stack({ alignContent: Alignment.Center }) {
+        SymbolGlyph(this.isLoading ? $r('sys.symbol.xmark') : $r('sys.symbol.arrow_clockwise'))
+          .fontSize(16.5)
+          .fontColor([this.palette.iconPrimary])
+          .opacity(this.isScrollTopMorphActive() ? 0 : 1)
+          .scale({ x: this.isScrollTopMorphActive() ? 0.65 : 1, y: this.isScrollTopMorphActive() ? 0.65 : 1 })
+          .animation(fastMotion(MOTION_MICRO, this.reducedMotion))
+        SymbolGlyph($r('sys.symbol.arrow_up_to_line'))
+          .fontSize(16)
+          .fontWeight(FontWeight.Medium)
+          .fontColor([this.palette.accent])
+          .opacity(this.isScrollTopMorphActive() ? 1 : 0)
+          .scale({ x: this.isScrollTopMorphActive() ? 1 : 0.65, y: this.isScrollTopMorphActive() ? 1 : 0.65 })
+          .translate({ y: this.isScrollTopMorphActive() ? 0 : 4 })
+          .animation(springSnappy(this.reducedMotion))
+      }.width(36).height(36)
+    }
+    .width(36).height(36)
+    .backgroundColor(this.isScrollTopMorphActive() ? this.palette.accentSoftBg : Color.Transparent)
+    .animation(fastMotion(MOTION_MICRO, this.reducedMotion))
+    .accessibilityText(this.isScrollTopMorphActive() ? '回到顶部' : (this.isLoading ? '停止加载' : '刷新'))
+    .onClick(() => {
+      if (this.isPanClickBlocked()) { return; }
+      fireHaptic(HAPTIC_TICK);
+      if (this.isScrollTopMorphActive()) {
+        this.onScrollToTop();
+      } else {
+        this.onReloadOrStop();
+      }
+    }, 8)
   }
   @Builder private SideVerticalDockContent() {
     Stack({ alignContent: Alignment.TopStart }) {
       if (!isNativeLiquidGlassSupported()) { this.TouchSheenLayer(true) }
       Column({ space: 4 }) {
-        if (this.hasSideDockScrollTop()) {
-          Button({ type: ButtonType.Circle, stateEffect: true }) {
-            SymbolGlyph($r('sys.symbol.arrow_up_to_line')).fontSize(16).fontWeight(FontWeight.Medium).fontColor([this.palette.accent])
-          }
-          .width(38).height(38).backgroundColor(this.palette.accentSoftBg)
-          .accessibilityText('回到顶部')
-          .transition(inlineRevealTransition(this.reducedMotion))
-          .onClick(() => { if (this.isPanClickBlocked()) { return; } fireHaptic(HAPTIC_TICK); this.onScrollToTop(); }, 8)
-        }
-        if (!this.isNewTab && this.sniffedMediaCount > 0) { this.SideDockCountButton(false) }
-        if (!this.isNewTab && this.blockedPopupCount > 0) { this.SideDockCountButton(true) }
+        // 1. Direct Search / Omnibox trigger (translucent glass halo, zero ugly horizontal bar)
         Button({ type: ButtonType.Circle, stateEffect: true }) {
           Stack({ alignContent: Alignment.Center }) {
             if (this.isLoading && this.progress < 100) {
               Progress({ value: Math.max(8, this.progress), total: 100, type: ProgressType.Ring })
-                .width(38).height(38).color(this.palette.onAccent).backgroundColor('rgba(255,255,255,0.22)')
+                .width(34).height(34).color(this.palette.accent).backgroundColor(Color.Transparent)
                 .style({ strokeWidth: 2, enableSmoothEffect: !this.reducedMotion })
             }
-            if (this.isIncognito) { Image($r('app.media.ic_incognito')).width(17).height(17).fillColor(this.palette.onAccent) }
-            else { SymbolGlyph($r('sys.symbol.magnifyingglass')).fontSize(17).fontColor([this.palette.onAccent]) }
-          }.width(38).height(38)
+            if (this.isIncognito) {
+              Image($r('app.media.ic_incognito')).width(16.5).height(16.5).fillColor(this.palette.accent)
+            } else {
+              SymbolGlyph($r('sys.symbol.magnifyingglass')).fontSize(16.5).fontWeight(FontWeight.Medium).fontColor([this.palette.accent])
+            }
+          }.width(36).height(36)
         }
-        .width(38).height(38).backgroundColor(this.palette.accent)
-        .shadow({ radius: 10, color: this.palette.isIncognito ? '#40C58AF9' : (this.palette.isDark ? '#3866B8FF' : '#30185EA8'), offsetX: 0, offsetY: 3 })
-        .onClick(() => { if (this.isPanClickBlocked()) { return; } this.touchSheenActive = false; fireHaptic(HAPTIC_TICK); this.onToggleSideExpanded(true); }, 8)
+        .width(36).height(36).backgroundColor(this.palette.accentSoftBg)
+        .accessibilityText('搜索或输入网址')
+        .onClick(() => { if (this.isPanClickBlocked()) { return; } this.touchSheenActive = false; fireHaptic(HAPTIC_TICK); this.onOmniboxTap(); }, 8)
         .gesture(LongPressGesture({ repeat: false, duration: 380 }).onAction(() => {
-          this.clearTouchSheen(); fireHaptic(HAPTIC_LONG_PRESS); this.onOmniboxTap();
+          this.clearTouchSheen(); fireHaptic(HAPTIC_LONG_PRESS);
+          if (!this.isNewTab) { this.onSiteInfoTap(); } else { this.onOmniboxTap(); }
         }))
+
+        // 2 & 3. Webpage-only: in-place Reload/Stop/ScrollTop morph + Site Shield (constant height!)
+        if (!this.isNewTab) {
+          this.SideDockSmartActionButton()
+          this.SideDockSiteShieldButton()
+        }
+        if (!this.isNewTab && this.sniffedMediaCount > 0) {
+          this.SideDockMediaButton()
+        }
+
+        // 4 & 5. Persistent Tab Switcher & Overflow Menu
         this.TabCounterButton(true)
         this.MenuButton(true)
-      }.width(50).padding({ top: 6, bottom: 6 }).alignItems(HorizontalAlign.Center)
-      if (!isNativeLiquidGlassSupported()) { this.TopSpecularArc(50, 26) }
-    }.width(50).borderRadius(25).clip(true)
+      }.width(46).padding({ top: 5, bottom: 5 }).alignItems(HorizontalAlign.Center)
+      if (!isNativeLiquidGlassSupported()) { this.TopSpecularArc(46, 24) }
+    }.width(46).borderRadius(23).clip(true)
   }
   @Builder private NativeGlassTabBarBody(mode: GlassBarMode) {
     if (deviceInfo.apiAvailable('26.0.0')) {
       Column() {
-        if (mode === 'sideExpanded') {
-          Stack({ alignContent: Alignment.TopStart }) { this.CapsuleContent(true) }
-            .width(this.viewport.sideDockExpandedMaxWidth).height(this.capsuleHeight()).borderRadius(this.capsuleRadius())
-            .systemMaterial(getNativeFloatingBarMaterial(this.palette, this.reducedMotion, true))
-            .hitTestBehavior(HitTestMode.Default)
-        } else if (mode === 'bottom') {
-          Stack({ alignContent: Alignment.TopStart }) { this.CapsuleContent(false) }
+        if (mode === 'bottom') {
+          Stack({ alignContent: Alignment.TopStart }) { this.CapsuleContent() }
             .width('100%')
             .constraintSize({ maxWidth: this.layout.floatingBarMaxWidth })
             .height(this.capsuleHeight())
@@ -645,9 +681,9 @@ export struct ChromeToolbar {
             )
         } else {
           Stack({ alignContent: Alignment.TopStart }) { this.SideVerticalDockContent() }
-            .width(50)
+            .width(46)
             .height(this.sideDockExactHeight())
-            .borderRadius(25)
+            .borderRadius(23)
             .systemMaterial(getNativeFloatingBarMaterial(this.palette, this.reducedMotion, !this.sideDockTucked()))
             .animation(this.isDraggingSideDock ? { duration: 0 } : springSmooth(this.reducedMotion))
             .hitTestBehavior(HitTestMode.Default)
@@ -679,27 +715,17 @@ export struct ChromeToolbar {
       .barHeight(this.nativeShellHeight(mode))
       .barBackgroundColor(Color.Transparent).barBackgroundBlurStyle(BlurStyle.NONE).divider(null).backgroundColor(Color.Transparent)
       .margin({ bottom: mode === 'bottom' ? (this.viewport.floatingBottomPad - this.nativeBottomPad()) : 0 })
-      .opacity(mode === 'sideVertical' && this.sideDockTucked() ? 0.42 : 1.0)
-      .scale(mode === 'sideVertical' && this.sideDockTucked() ? { x: 0.90, y: 0.90 } : { x: 1.0, y: 1.0 })
+      .opacity(mode === 'sideVertical' && this.sideDockTucked() ? 0.45 : 1.0)
+      .scale(mode === 'sideVertical' && this.sideDockTucked() ? { x: 0.92, y: 0.92 } : { x: 1.0, y: 1.0 })
       .translate(this.nativeShellTranslate(mode))
       .responseRegion(this.nativeShellResponseRegion(mode))
       .hitTestBehavior(mode === 'bottom' ? (this.isVisible ? HitTestMode.None : HitTestMode.BLOCK_DESCENDANTS) : HitTestMode.None)
       .animation(mode === 'sideVertical' && !this.isDraggingSideDock ? springSmooth(this.reducedMotion) : { duration: 0 })
-      .transition(mode === 'sideExpanded' ? this.sideExpandTransition() : TransitionEffect.IDENTITY)
     }
   }
   @Builder private FallbackGlassCard(mode: GlassBarMode) {
-    if (mode === 'sideExpanded') {
-      Stack({ alignContent: Alignment.TopStart }) { this.CapsuleContent(true) }
-        .width(this.viewport.sideDockExpandedMaxWidth).height(this.capsuleHeight()).borderRadius(this.capsuleRadius())
-        .attributeModifier(glassSurface(GlassSurface.FLOATING_BAR, this.palette))
-        .margin({ left: this.viewport.sideDockLeftMargin, right: this.viewport.sideDockRightMargin })
-        .scale(this.fallbackScale('sideExpanded')).animation(springSnappy(this.reducedMotion))
-        .translate({ y: this.sideDockTopY(true) })
-        .hitTestBehavior(HitTestMode.Default).onTouch((e: TouchEvent) => this.handleCapsuleTouch(e))
-        .transition(this.sideExpandTransition())
-    } else if (mode === 'bottom') {
-      Stack({ alignContent: Alignment.TopStart }) { this.CapsuleContent(false) }
+    if (mode === 'bottom') {
+      Stack({ alignContent: Alignment.TopStart }) { this.CapsuleContent() }
         .width('100%')
         .constraintSize({ maxWidth: this.layout.floatingBarMaxWidth })
         .height(this.capsuleHeight())
@@ -718,14 +744,14 @@ export struct ChromeToolbar {
         )
     } else {
       Stack({ alignContent: Alignment.TopStart }) { this.SideVerticalDockContent() }
-        .width(50)
+        .width(46)
         .height(this.sideDockExactHeight())
-        .borderRadius(25)
+        .borderRadius(23)
         .attributeModifier(glassSurface(GlassSurface.FLOATING_BAR, this.palette, { shadowRadius: this.sideDockTucked() ? 8 : 20 }))
         .margin({ left: this.viewport.sideDockLeftMargin, right: this.viewport.sideDockRightMargin })
-        .opacity(this.sideDockTucked() ? 0.42 : 1.0)
+        .opacity(this.sideDockTucked() ? 0.45 : 1.0)
         .scale(this.fallbackScale('sideVertical'))
-        .translate({ x: this.sideDockTucked() ? (this.shouldMirror() ? -14 : 14) : 0, y: this.sideDockTopY(false) })
+        .translate({ x: this.sideDockTucked() ? (this.shouldMirror() ? -14 : 14) : 0, y: this.sideDockTopY() })
         .hitTestBehavior(HitTestMode.Default)
         .onTouch((e: TouchEvent) => this.handleCapsuleTouch(e))
         .animation(this.isDraggingSideDock ? { duration: 0 } : springSmooth(this.reducedMotion))
@@ -863,7 +889,7 @@ export struct ChromeToolbar {
       Column() {
         Stack({ alignContent: isTop ? Alignment.BottomStart : Alignment.TopStart }) {
           if (!isTop) { Divider().strokeWidth(0.5).color(this.palette.divider) }
-          this.ToolbarInnerRow(false)
+          this.ToolbarInnerRow()
           if (isTop) { Divider().strokeWidth(0.5).color(this.palette.divider) }
           this.ProgressBarLine()
         }.width('100%')
@@ -887,7 +913,7 @@ export struct ChromeToolbar {
   build() {
     if (this.effectivePosition() === ToolbarPosition.SIDE_FLOATING) {
       Stack({ alignContent: this.shouldMirror() ? Alignment.TopStart : Alignment.TopEnd }) {
-        if (this.sideExpanded) { this.FloatingGlassBar('sideExpanded') } else { this.FloatingGlassBar('sideVertical') }
+        this.FloatingGlassBar('sideVertical')
       }
       .width('100%').height('100%')
       .onAreaChange((_o: Area, n: Area) => {

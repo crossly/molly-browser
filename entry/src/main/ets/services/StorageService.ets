@@ -1,9 +1,11 @@
 import { preferences } from '@kit.ArkData';
 import { common } from '@kit.AbilityKit';
 import {
-  AdBlockSubscription, BookmarkItem, BrowserSettings, cloneSettings, createDefaultSettings, FabPositionMode, HistoryItem,
-  isValidCustomSearchTemplate, OfflinePageItem, OmniboxRecentEntry, PersistedSession, RenderModeSetting, SEARCH_ENGINES,
-  SearchEngineId, SearchEngineOption, SIDE_DOCK_RATIO_MAX, SIDE_DOCK_RATIO_MIN, ThemeMode, ToolbarPosition
+  AdBlockSubscription, BookmarkItem, BrowserSettings, cloneSettings, cloneWebDavConfig, createDefaultSettings,
+  createDefaultWebDavConfig, FabPositionMode, HistoryItem, isValidCustomSearchTemplate, OfflinePageItem,
+  OmniboxRecentEntry, PersistedSession, RenderModeSetting, SEARCH_ENGINES, SearchEngineId, SearchEngineOption,
+  SIDE_DOCK_RATIO_MAX, SIDE_DOCK_RATIO_MIN, ThemeMode, ToolbarPosition, WebDavPresetId, WebDavSyncConfig,
+  WebDavTombstone
 } from '../model/BrowserTypes';
 import { UserAgentManager, UserAgentPreset } from '../engine/UserAgentManager';
 
@@ -69,6 +71,8 @@ const K_DL_DIR = 'system_download_dir_v1'; const K_DL_RECS = 'download_records_v
 const K_AB_CUSTOM = 'adblock_custom_rules_v1'; const K_AB_SUBS = 'adblock_subscriptions_v1';
 const K_AB_HASH = 'adblock_native_hash_v1'; const K_SITE_PERMS = 'site_permissions_v1';
 const K_OMNIBOX_RECENT = 'omnibox_recent_v1';
+const K_WEBDAV_CFG = 'webdav_sync_config_v1';
+const K_BM_TOMBSTONES = 'bookmark_tombstones_v1';
 
 export class StorageService {
   private static readonly store: PrefStore = new PrefStore('molly_browser_store', 350);
@@ -116,6 +120,8 @@ export class StorageService {
       desktopModeDefault: StorageService.pickBool(p.desktopModeDefault, d.desktopModeDefault),
       adBlockEnabled: StorageService.pickBool(p.adBlockEnabled, d.adBlockEnabled),
       adBlockBlockPopups: StorageService.pickBool(p.adBlockBlockPopups, d.adBlockBlockPopups),
+      adBlockAiEnabled: StorageService.pickBool(p.adBlockAiEnabled, d.adBlockAiEnabled),
+      adBlockAiMode: (p.adBlockAiMode === 'balanced' || p.adBlockAiMode === 'aggressive') ? p.adBlockAiMode : 'safe',
       blockAppSchemes: StorageService.pickBool(p.blockAppSchemes, d.blockAppSchemes),
       userAgentPreset: UserAgentManager.PRESETS.some((u: UserAgentPreset) => u.id === p.userAgentPreset) ? p.userAgentPreset : d.userAgentPreset,
       customUserAgent: typeof p.customUserAgent === 'string' ? p.customUserAgent : '',
@@ -201,5 +207,49 @@ export class StorageService {
   public static saveOmniboxRecent(items: OmniboxRecentEntry[]): void {
     const snap = items.length > 30 ? items.slice(0, 30) : items.slice();
     StorageService.store.writeLazyJson(K_OMNIBOX_RECENT, () => JSON.stringify(snap));
+  }
+  public static loadWebDavConfig(): WebDavSyncConfig {
+    const d = createDefaultWebDavConfig();
+    if (!StorageService.store.isReady()) { return d; }
+    const p = StorageService.store.readJson<WebDavSyncConfig>(K_WEBDAV_CFG);
+    if (p === null) { return d; }
+    const validPreset: WebDavPresetId =
+      (p.preset === 'jianguoyun' || p.preset === 'nextcloud' || p.preset === 'alist' || p.preset === 'custom')
+        ? p.preset : d.preset;
+    return {
+      enabled: StorageService.pickBool(p.enabled, d.enabled),
+      preset: validPreset,
+      serverUrl: typeof p.serverUrl === 'string' && p.serverUrl.trim().length > 0 ? p.serverUrl.trim() : d.serverUrl,
+      remotePath: typeof p.remotePath === 'string' && p.remotePath.trim().length > 0 ? p.remotePath.trim() : d.remotePath,
+      username: typeof p.username === 'string' ? p.username.trim() : '',
+      autoSync: StorageService.pickBool(p.autoSync, d.autoSync),
+      deviceId: typeof p.deviceId === 'string' ? p.deviceId : '',
+      lastSyncAt: typeof p.lastSyncAt === 'number' && Number.isFinite(p.lastSyncAt) && p.lastSyncAt > 0 ? p.lastSyncAt : 0,
+      lastEtag: typeof p.lastEtag === 'string' ? p.lastEtag : '',
+      lastError: typeof p.lastError === 'string' ? p.lastError : '',
+      lastSummary: typeof p.lastSummary === 'string' ? p.lastSummary : '',
+      localDirty: StorageService.pickBool(p.localDirty, d.localDirty),
+      lastSyncedFingerprint: typeof p.lastSyncedFingerprint === 'string' ? p.lastSyncedFingerprint : ''
+    };
+  }
+  public static saveWebDavConfig(cfg: WebDavSyncConfig): void {
+    const snap = cloneWebDavConfig(cfg);
+    StorageService.store.writeLazyJson(K_WEBDAV_CFG, () => JSON.stringify(snap));
+  }
+  public static loadBookmarkTombstones(): WebDavTombstone[] {
+    const list = StorageService.store.readJson<WebDavTombstone[]>(K_BM_TOMBSTONES);
+    if (!Array.isArray(list)) { return []; }
+    const out: WebDavTombstone[] = [];
+    for (let i = 0; i < list.length && out.length < 1000; i++) {
+      const it = list[i];
+      if (it && typeof it.key === 'string' && it.key.length > 0 && typeof it.deletedAt === 'number' && Number.isFinite(it.deletedAt)) {
+        out.push({ key: it.key, deletedAt: it.deletedAt });
+      }
+    }
+    return out;
+  }
+  public static saveBookmarkTombstones(items: WebDavTombstone[]): void {
+    const snap = items.length > 1000 ? items.slice(items.length - 1000) : items.slice();
+    StorageService.store.writeLazyJson(K_BM_TOMBSTONES, () => JSON.stringify(snap));
   }
 }

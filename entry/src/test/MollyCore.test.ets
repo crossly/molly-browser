@@ -3,7 +3,7 @@ import {
   BookmarkItem, BrowserTab, buildSearchUrl, canCloseTab, countLockedTabsInGroup, evaluateRenderExitAction,
   getSearchEngineOption, isValidCustomSearchTemplate, partitionTabsForGroupClear, RENDER_EXIT_LOOP_WINDOW_MS,
   RenderModeSetting, resolveSearchEngineOption, SearchEngineId, shouldAutoCloseDownloadTab, SIDE_DOCK_RATIO_MAX,
-  SIDE_DOCK_RATIO_MIN, tabMountKey, tabNeedsWebRecovery, ThemeMode, ToolbarPosition, UserAgentPresetId
+  SIDE_DOCK_RATIO_MIN, tabMountKey, tabNeedsWebRecovery, ThemeMode, ToolbarPosition, UserAgentPresetId, WebDavTombstone
 } from '../main/ets/model/BrowserTypes';
 import { resolvePalette } from '../main/ets/theme/BrowserTheme';
 import { GestureController } from '../main/ets/engine/GestureController';
@@ -17,15 +17,61 @@ import {
 } from '../main/ets/model/LayoutMetrics';
 import { AdBlocker } from '../main/ets/engine/AdBlocker';
 import { AdBlockRuleEngine } from '../main/ets/engine/AdBlockRuleEngine';
+import { inferResourceTypeFromRequest, MollyAiNetShield, MollyNetModel } from '../main/ets/engine/MollyAiNetShield';
 import { PerformanceMonitor } from '../main/ets/engine/PerformanceMonitor';
 import { FaviconService } from '../main/ets/services/FaviconService';
 import { ShareService } from '../main/ets/services/ShareService';
 import { BookmarkPortabilityService } from '../main/ets/services/BookmarkPortabilityService';
+import { WEBDAV_SCHEMA_V1, WebDavBookmarkPayload, WebDavSyncService } from '../main/ets/services/WebDavSyncService';
 import { MediaSniffer } from '../main/ets/engine/MediaSniffer';
 import { SitePermissionManager } from '../main/ets/engine/SitePermissionManager';
 import { DownloadManager } from '../main/ets/services/DownloadManager';
 import { MOLLY_PTR_BRIDGE_NAME, PullRefreshGuard } from '../main/ets/engine/PullRefreshGuard';
 import { MOLLY_THEME_COLOR_BRIDGE, StatusBarColorEngine } from '../main/ets/engine/StatusBarColorEngine';
+
+interface SynthTensorEntry {
+  name: string;
+  shape: number[];
+  dtype: string;
+  bytes: Uint8Array;
+}
+
+interface SynthTensorMeta {
+  name: string;
+  shape: number[];
+  dtype: string;
+  offset: number;
+  length: number;
+}
+
+interface SynthMollyBinMeta {
+  model_type: string;
+  version: string;
+  num_features: number;
+  num_mean: number[];
+  num_std: number[];
+  temperature: number;
+  threshold_balanced: number;
+  threshold_safe: number;
+  tensors: SynthTensorMeta[];
+}
+
+interface AiHitBridgeTestObj {
+  type: string;
+  host: string;
+  uid: string;
+  probability: number;
+  suggestedSelector: string;
+  previewText: string;
+}
+
+interface AiStatsBridgeTestObj {
+  type: string;
+  host: string;
+  hiddenCount: number;
+  scannedCount: number;
+  lastPassMs: number;
+}
 
 export default function mollyCoreTest(): void {
   describe('UrlHelperTest', () => {
@@ -1507,6 +1553,283 @@ export default function mollyCoreTest(): void {
       // Once past the loop window, automatic recovery is allowed again
       expect(evaluateRenderExitAction(true, true, true, 2, t0 + 1500, t0 + 1500 + RENDER_EXIT_LOOP_WINDOW_MS + 1))
         .assertEqual('recreate');
+    });
+  });
+
+  describe('WebDavSyncServiceTest', () => {
+    it('resolvesUrlsParentCollectionsAndValidationCleanly', 0, () => {
+      expect(WebDavSyncService.resolveRemoteFileUrl('https://dav.jianguoyun.com/dav/', 'Molly/molly-bookmarks-v1.json'))
+        .assertEqual('https://dav.jianguoyun.com/dav/Molly/molly-bookmarks-v1.json');
+      expect(WebDavSyncService.resolveRemoteFileUrl('https://cloud.example.com/remote.php/dav/files/张三/', 'Molly/bm.json'))
+        .assertEqual('https://cloud.example.com/remote.php/dav/files/%E5%BC%A0%E4%B8%89/Molly/bm.json');
+      expect(WebDavSyncService.resolveRemoteFileUrl('https://nas.local/dav/custom.json', 'ignored.json'))
+        .assertEqual('https://nas.local/dav/custom.json');
+      expect(WebDavSyncService.resolveBaseCollectionUrl('https://nas.local/dav/Molly/custom.json'))
+        .assertEqual('https://nas.local/dav/Molly/');
+
+      const parents = WebDavSyncService.buildParentCollectionUrls('https://dav.jianguoyun.com/dav/', 'Apps/Molly/bookmarks.json');
+      expect(parents.length).assertEqual(2);
+      expect(parents[0]).assertEqual('https://dav.jianguoyun.com/dav/Apps/');
+      expect(parents[1]).assertEqual('https://dav.jianguoyun.com/dav/Apps/Molly/');
+
+      expect(WebDavSyncService.validateConfig('https://dav.jianguoyun.com/dav/', 'Molly/bm.json', 'user@example.com')).assertEqual('');
+      expect(WebDavSyncService.validateConfig('ftp://bad.host/dav', 'Molly/bm.json', 'u').length > 0).assertTrue();
+      expect(WebDavSyncService.validateConfig('https://dav.jianguoyun.com/dav/?a=1', 'Molly/bm.json', 'u').length > 0).assertTrue();
+      expect(WebDavSyncService.validateConfig('https://dav.jianguoyun.com/dav/', '../escape.json', 'u').length > 0).assertTrue();
+      expect(WebDavSyncService.validateConfig('https://dav.jianguoyun.com/dav/', 'Molly/bm.json', '').length > 0).assertTrue();
+      expect(WebDavSyncService.isStrongEtag('"abc123"')).assertTrue();
+      expect(WebDavSyncService.isStrongEtag('W/"abc123"')).assertFalse();
+      expect(WebDavSyncService.describeHttpFailure(401, 'jianguoyun', '').includes('第三方应用密码')).assertTrue();
+      expect(WebDavSyncService.resolveEffectiveUpdatedAt([{ key: 'https://a.com', deletedAt: 5000 }], 'https://a.com/', 4000))
+        .assertEqual(5001);
+    });
+
+    it('mergesBookmarksWithLwwAndTombstonesWithoutResurrection', 0, () => {
+      const now = 1_750_000_000_000;
+      const localBookmarks: BookmarkItem[] = [
+        { id: 'bm_keep', title: 'Old Title', url: 'https://example.com', createdAt: now - 50000, updatedAt: now - 40000, folder: '工作' },
+        { id: 'bm_del_remote', title: 'Deleted Elsewhere', url: 'https://stale.example.com', createdAt: now - 60000, updatedAt: now - 50000 },
+        { id: 'bm_readded', title: 'Re-added Fresh', url: 'https://resurrect.example.com', createdAt: now - 1000, updatedAt: now - 1000 }
+      ];
+      const localTombs: WebDavTombstone[] = [
+        { key: 'https://local-del.example.com', deletedAt: now - 2000 },
+        { key: 'https://expired.example.com', deletedAt: now - 100 * 24 * 60 * 60 * 1000 }
+      ];
+
+      const remoteObj: WebDavBookmarkPayload = {
+        schema: WEBDAV_SCHEMA_V1,
+        updatedAt: now - 1000,
+        deviceId: 'dev_b',
+        bookmarks: [
+          { key: 'https://example.com', title: 'New Remote Title', url: 'https://example.com', folder: '开发/文档', createdAt: now - 50000, updatedAt: now - 5000 },
+          { key: 'https://local-del.example.com', title: 'Should Stay Deleted', url: 'https://local-del.example.com', folder: '', createdAt: now - 80000, updatedAt: now - 30000 },
+          { key: 'https://remote-new.example.com', title: 'Remote New', url: 'https://remote-new.example.com', folder: '阅读', createdAt: now - 3000, updatedAt: now - 3000 }
+        ],
+        tombstones: [
+          { key: 'https://stale.example.com', deletedAt: now - 10000 },
+          { key: 'https://resurrect.example.com', deletedAt: now - 20000 }
+        ]
+      };
+      const remoteRaw = JSON.stringify(remoteObj);
+      const remotePayload = WebDavSyncService.parseRemotePayload(remoteRaw);
+      expect(remotePayload !== null).assertTrue();
+
+      const merged = WebDavSyncService.mergeBookmarks(localBookmarks, localTombs, remotePayload, now);
+      expect(merged.localChanged).assertTrue();
+      expect(merged.remoteChanged).assertTrue();
+      expect(merged.addedToLocal).assertEqual(1);
+      expect(merged.removedFromLocal).assertEqual(1);
+      expect(merged.updatedInLocal).assertEqual(1);
+      expect(merged.bookmarks.length).assertEqual(3);
+
+      // Local ID preserved on updated bookmark, newer remote title & folder won LWW
+      const updated = merged.bookmarks.find((b: BookmarkItem) => b.url === 'https://example.com');
+      expect(updated !== undefined).assertTrue();
+      expect(updated?.id).assertEqual('bm_keep');
+      expect(updated?.title).assertEqual('New Remote Title');
+      expect(updated?.folder).assertEqual('开发/文档');
+
+      // Tombstoned items stayed deleted; re-added item with newer timestamp survived
+      expect(merged.bookmarks.some((b: BookmarkItem) => b.url === 'https://stale.example.com')).assertFalse();
+      expect(merged.bookmarks.some((b: BookmarkItem) => b.url === 'https://local-del.example.com')).assertFalse();
+      expect(merged.bookmarks.some((b: BookmarkItem) => b.url === 'https://resurrect.example.com')).assertTrue();
+      expect(merged.bookmarks.some((b: BookmarkItem) => b.url === 'https://remote-new.example.com')).assertTrue();
+
+      // Expired 100-day tombstone pruned
+      expect(merged.tombstones.some((t: WebDavTombstone) => t.key === 'https://expired.example.com')).assertFalse();
+
+      // Re-merging converged state skips redundant upload & local write
+      const convergedRaw = WebDavSyncService.serializePayload(merged.bookmarks, merged.tombstones, 'dev_a', now + 5000);
+      const convergedPayload = WebDavSyncService.parseRemotePayload(convergedRaw);
+      const second = WebDavSyncService.mergeBookmarks(merged.bookmarks, merged.tombstones, convergedPayload, now + 5000);
+      expect(second.localChanged).assertFalse();
+      expect(second.remoteChanged).assertFalse();
+
+      // Non-Molly files are rejected safely to avoid clobbering unrelated cloud files
+      expect(WebDavSyncService.parseRemotePayload('{"hello":"world"}')).assertNull();
+      expect(WebDavSyncService.parseRemotePayload('<html>not json</html>')).assertNull();
+    });
+  });
+
+  describe('MollyAiNetShieldTest', () => {
+    const buildSyntheticNetMollyBin = (outBias: number): Uint8Array => {
+      const urlBuckets = 16;
+      const urlDim = 4;
+      const numHidden = 4;
+      const h1Dim = 4;
+      const h2Dim = 4;
+      const concatDim = numHidden + urlDim * 2;
+      const numMean: number[] = [];
+      const numStd: number[] = [];
+      for (let i = 0; i < 32; i++) { numMean.push(0); numStd.push(1); }
+
+      const f32Bytes = (arr: Float32Array): Uint8Array => new Uint8Array(arr.buffer, arr.byteOffset, arr.byteLength);
+      const urlEmb = new Uint8Array(urlBuckets * urlDim);
+      urlEmb.fill(10);
+      const urlScale = new Float32Array(urlBuckets);
+      urlScale.fill(0.01);
+      const numW = new Float32Array(numHidden * 32);
+      const numB = new Float32Array(numHidden);
+      const fc1W = new Float32Array(h1Dim * concatDim);
+      const fc1B = new Float32Array(h1Dim);
+      const ln1W = new Float32Array(h1Dim);
+      ln1W.fill(1);
+      const ln1B = new Float32Array(h1Dim);
+      const fc2W = new Float32Array(h2Dim * h1Dim);
+      const fc2B = new Float32Array(h2Dim);
+      const ln2W = new Float32Array(h2Dim);
+      ln2W.fill(1);
+      const ln2B = new Float32Array(h2Dim);
+      const outW = new Float32Array(h2Dim);
+      const outB = new Float32Array([outBias]);
+
+      const entries: SynthTensorEntry[] = [
+        { name: 'url_emb.weight', shape: [urlBuckets, urlDim], dtype: 'int8', bytes: urlEmb },
+        { name: 'url_emb.weight.scale', shape: [urlBuckets], dtype: 'float32', bytes: f32Bytes(urlScale) },
+        { name: 'num_fc.weight', shape: [numHidden, 32], dtype: 'float32', bytes: f32Bytes(numW) },
+        { name: 'num_fc.bias', shape: [numHidden], dtype: 'float32', bytes: f32Bytes(numB) },
+        { name: 'fc1.weight', shape: [h1Dim, concatDim], dtype: 'float32', bytes: f32Bytes(fc1W) },
+        { name: 'fc1.bias', shape: [h1Dim], dtype: 'float32', bytes: f32Bytes(fc1B) },
+        { name: 'ln1.weight', shape: [h1Dim], dtype: 'float32', bytes: f32Bytes(ln1W) },
+        { name: 'ln1.bias', shape: [h1Dim], dtype: 'float32', bytes: f32Bytes(ln1B) },
+        { name: 'fc2.weight', shape: [h2Dim, h1Dim], dtype: 'float32', bytes: f32Bytes(fc2W) },
+        { name: 'fc2.bias', shape: [h2Dim], dtype: 'float32', bytes: f32Bytes(fc2B) },
+        { name: 'ln2.weight', shape: [h2Dim], dtype: 'float32', bytes: f32Bytes(ln2W) },
+        { name: 'ln2.bias', shape: [h2Dim], dtype: 'float32', bytes: f32Bytes(ln2B) },
+        { name: 'out.weight', shape: [1, h2Dim], dtype: 'float32', bytes: f32Bytes(outW) },
+        { name: 'out.bias', shape: [1], dtype: 'float32', bytes: f32Bytes(outB) }
+      ];
+
+      const tensorMetas: SynthTensorMeta[] = [];
+      let offset = 0;
+      for (let i = 0; i < entries.length; i++) {
+        // 4-byte align each tensor
+        while (offset % 4 !== 0) { offset++; }
+        const e = entries[i];
+        tensorMetas.push({ name: e.name, shape: e.shape, dtype: e.dtype, offset, length: e.bytes.byteLength });
+        offset += e.bytes.byteLength;
+      }
+
+      const metaObj: SynthMollyBinMeta = {
+        model_type: 'net',
+        version: 'test-synth-1',
+        num_features: 32,
+        num_mean: numMean,
+        num_std: numStd,
+        temperature: 1.0,
+        threshold_balanced: 0.5,
+        threshold_safe: 0.85,
+        tensors: tensorMetas
+      };
+      const metaJson = JSON.stringify(metaObj);
+      const metaBytes = new Uint8Array(metaJson.length);
+      for (let i = 0; i < metaJson.length; i++) { metaBytes[i] = metaJson.charCodeAt(i) & 0xff; }
+
+      const totalLen = 12 + metaBytes.byteLength + offset;
+      const out = new Uint8Array(totalLen);
+      // Magic "MLAD"
+      out[0] = 0x4d; out[1] = 0x4c; out[2] = 0x41; out[3] = 0x44;
+      const dv = new DataView(out.buffer);
+      dv.setUint32(4, 1, true);
+      dv.setUint32(8, metaBytes.byteLength, true);
+      out.set(metaBytes, 12);
+      const payloadStart = 12 + metaBytes.byteLength;
+      for (let i = 0; i < entries.length; i++) {
+        out.set(entries[i].bytes, payloadStart + tensorMetas[i].offset);
+      }
+      return out;
+    };
+
+    it('infersStreamingMediaBeforeSecFetchEmptyAndOtherResourceTypes', 0, () => {
+      expect(inferResourceTypeFromRequest('https://cdn.example.com/hls/master.m3u8?token=1', [
+        { headerKey: 'Sec-Fetch-Dest', headerValue: 'empty' }
+      ])).assertEqual('media');
+      expect(inferResourceTypeFromRequest('https://cdn.example.com/seg_001.ts', [
+        { headerKey: 'sec-fetch-dest', headerValue: 'empty' }
+      ])).assertEqual('media');
+      expect(inferResourceTypeFromRequest('https://cdn.example.com/init.m4s', [
+        { headerKey: 'Sec-Fetch-Dest', headerValue: 'empty' }
+      ])).assertEqual('media');
+      expect(inferResourceTypeFromRequest('https://cdn.example.com/app.js', [
+        { headerKey: 'Sec-Fetch-Dest', headerValue: 'script' }
+      ])).assertEqual('script');
+      expect(inferResourceTypeFromRequest('https://wx1.sinaimg.cn/orj360/photo.jpg')).assertEqual('image');
+      expect(inferResourceTypeFromRequest('https://api.example.com/v1/feed', [
+        { headerKey: 'Sec-Fetch-Dest', headerValue: 'empty' }
+      ])).assertEqual('xhr');
+    });
+
+    it('parsesDynamicShapesEvaluatesCachesAndClearsCacheCleanly', 0, () => {
+      // outBias = 1.25 -> sigmoid(1.25) ~= 0.7773: allowed in safe (0.85), blocked in balanced (0.75)
+      const bytes = buildSyntheticNetMollyBin(1.25);
+      const model = new MollyNetModel(bytes);
+      const prob = model.predictProbability('https://ads.example.net/banner/300x250.js', 'script', true);
+      expect(prob > 0.76 && prob < 0.80).assertTrue();
+
+      const shield = new MollyAiNetShield(bytes, 'safe', 64);
+      expect(shield.getModelVersion()).assertEqual('test-synth-1');
+      // First-party requests are never blocked
+      const fp = shield.evaluate('https://example.com/banner.js', 'script', false);
+      expect(fp.blocked).assertFalse();
+      expect(fp.cached).assertFalse();
+
+      // Safe threshold (0.85) allows p~=0.7773 and caches result
+      const r1 = shield.evaluate('https://ads.example.net/banner/300x250.js', 'script', true);
+      expect(r1.blocked).assertFalse();
+      expect(r1.cached).assertFalse();
+      const r2 = shield.evaluate('https://ads.example.net/banner/300x250.js', 'script', true);
+      expect(r2.cached).assertTrue();
+
+      // clearCache removes RAM entries (used on incognito teardown & AI disable)
+      shield.clearCache();
+      const r3 = shield.evaluate('https://ads.example.net/banner/300x250.js', 'script', true);
+      expect(r3.cached).assertFalse();
+
+      // Switching mode to balanced (resolveThresholdForMode -> 0.75) blocks p~=0.7773
+      shield.setMode('balanced');
+      expect(shield.getThreshold()).assertEqual(0.75);
+      const r4 = shield.evaluate('https://ads.example.net/banner/300x250.js', 'script', true);
+      expect(r4.blocked).assertTrue();
+      expect(r4.cached).assertFalse();
+    });
+
+    it('sanitizesAiBridgePayloadsAndCapsPerTabAiDomHits', 0, () => {
+      AdBlocker.resetForTest();
+      const hitPayload: AiHitBridgeTestObj = {
+        type: 'aiHit', host: 'Example.COM', uid: 'u1', probability: 0.91, suggestedSelector: '.ad-box', previewText: 'promo'
+      };
+      const hitEvt = AdBlocker.parseBridgePayload(JSON.stringify(hitPayload));
+      expect(hitEvt !== null).assertTrue();
+      expect(hitEvt?.type).assertEqual('aiHit');
+      expect(hitEvt?.host).assertEqual('example.com');
+      expect(hitEvt?.probability).assertEqual(0.91);
+
+      const badStatsPayload: AiStatsBridgeTestObj = {
+        type: 'aiStats', host: 'example.com', hiddenCount: 99999, scannedCount: -5, lastPassMs: -1
+      };
+      const badStats = AdBlocker.parseBridgePayload(JSON.stringify(badStatsPayload));
+      expect(badStats !== null).assertTrue();
+      expect(badStats?.hiddenCount).assertEqual(200);
+      expect(badStats?.scannedCount).assertEqual(0);
+      expect(badStats?.lastPassMs).assertEqual(0);
+
+      // Per-tab AI DOM hit ceiling prevents runaway spoofing of totalAiBlockedCount / totalBlockedCount
+      for (let i = 0; i < 230; i++) {
+        AdBlocker.recordAiDomHit('tab_ai_cap', 1);
+      }
+      expect(AdBlocker.getTabAiHiddenCount('tab_ai_cap')).assertEqual(200);
+      expect(AdBlocker.getTotalAiBlockedCount()).assertEqual(200);
+      expect(AdBlocker.getTotalBlockedCount()).assertEqual(200);
+
+      // NaN / Infinity in syncTabAiHiddenCount safely clamp to 0
+      AdBlocker.syncTabAiHiddenCount('tab_ai_cap', Number.NaN);
+      expect(AdBlocker.getTabAiHiddenCount('tab_ai_cap')).assertEqual(0);
+
+      // Resetting tab restores hit budget for next navigation
+      AdBlocker.resetTabCount('tab_ai_cap');
+      AdBlocker.recordAiDomHit('tab_ai_cap', 1);
+      expect(AdBlocker.getTotalAiBlockedCount()).assertEqual(201);
+      AdBlocker.resetForTest();
     });
   });
 }

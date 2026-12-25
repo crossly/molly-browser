@@ -84,7 +84,7 @@ const LIGHT: BrowserPalette = {
   textPrimary: '#141416', textSecondary: '#5E5C60', iconPrimary: '#242428', iconDisabled: '#B5B2B8',
   accent: '#185EA8', onAccent: '#FFFFFF', accentSoftBg: '#16185EA8', brandTitle: '#185EA8', progressColor: '#185EA8',
   divider: '#12141416', scrim: '#52141016', danger: '#D93025', onDanger: '#FFFFFF', dangerSoftBg: '#16D93025',
-  success: '#0F7650', successSoftBg: '#160F7650', warning: '#D97706', warningSoftBg: '#1AD97706',
+  success: '#0F7650', successSoftBg: '#160F7650', warning: '#B45309', warningSoftBg: '#1AB45309',
   onSolidBadge: '#FFFFFF', iconBoxElevatedBg: '#FFFFFF', topScrimStart: '#61F7F5F4',
   chipBg: '#EFECEB', shadowColor: '#1E141016'
 };

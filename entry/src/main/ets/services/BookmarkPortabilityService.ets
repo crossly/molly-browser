@@ -565,7 +565,7 @@ export class BookmarkPortabilityService {
             (normFolder.length > oldFolder.length && normFolder.endsWith(`/${oldFolder}`));
           if (canUpgrade && normFolder !== oldFolder) {
             updatedExisting[existIdx] = {
-              id: cur.id, title: cur.title, url: cur.url, createdAt: cur.createdAt, folder: normFolder
+              id: cur.id, title: cur.title, url: cur.url, createdAt: cur.createdAt, updatedAt: nowMs, folder: normFolder
             };
             upgradedExistingKeys.add(key);
             updatedFolderCount++;
@@ -582,8 +582,8 @@ export class BookmarkPortabilityService {
       }
       addedKeys.add(key);
       const item: BookmarkItem = normFolder.length > 0
-        ? { id: `bm_imp_${nowMs}_${i}`, title: it.title, url: it.url, createdAt: it.createdAt, folder: normFolder }
-        : { id: `bm_imp_${nowMs}_${i}`, title: it.title, url: it.url, createdAt: it.createdAt };
+        ? { id: `bm_imp_${nowMs}_${i}`, title: it.title, url: it.url, createdAt: it.createdAt, updatedAt: nowMs, folder: normFolder }
+        : { id: `bm_imp_${nowMs}_${i}`, title: it.title, url: it.url, createdAt: it.createdAt, updatedAt: nowMs };
       added.push(item);
     }
 

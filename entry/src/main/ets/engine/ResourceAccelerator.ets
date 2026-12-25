@@ -30,6 +30,16 @@ export class ResourceAccelerator {
       AdBlocker.recordBlocked(tabId);
       return ResourceAccelerator.createEmptyBlockedResponse();
     }
+    if (requestUrl.length >= 10 && AdBlocker.isAiEnabled()) {
+      let headers: Array<Header> | undefined = undefined;
+      try {
+        headers = request.getRequestHeader();
+      } catch (_e) {}
+      if (AdBlocker.shouldBlockByAiNet(requestUrl, pageUrl, headers, isIncognito)) {
+        AdBlocker.recordAiNetHit(tabId);
+        return ResourceAccelerator.createEmptyBlockedResponse();
+      }
+    }
     return null;
   }
 

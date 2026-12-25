@@ -4,11 +4,11 @@ import { KeyboardAvoidMode, window } from '@kit.ArkUI';
 import { common, OpenLinkOptions, Want } from '@kit.AbilityKit';
 import { picker } from '@kit.CoreFileKit';
 import {
-  AdBlockSubscription, BookmarkItem, BrowserSettings, BrowserTab, canCloseTab, cloneSettings, createDefaultSettings,
-  DEFAULT_SHORTCUTS, evaluateRenderExitAction, FabPositionMode, HistoryItem, OfflinePageItem,
-  OmniboxRecentEntry, partitionTabsForGroupClear, PersistedTabSnapshot, QuickShortcut, RecentlyClosedTab,
-  RENDER_EXIT_LOOP_WINDOW_MS, resolveSearchEngineOption, SearchEngineOption, shouldAutoCloseDownloadTab, tabMountKey,
-  tabNeedsWebRecovery, ToolbarPosition
+  AdBlockSubscription, BookmarkItem, BrowserSettings, BrowserTab, canCloseTab, cloneSettings, cloneWebDavConfig,
+  createDefaultSettings, createDefaultWebDavConfig, DEFAULT_SHORTCUTS, evaluateRenderExitAction, FabPositionMode,
+  HistoryItem, OfflinePageItem, OmniboxRecentEntry, partitionTabsForGroupClear, PersistedTabSnapshot, QuickShortcut,
+  RecentlyClosedTab, RENDER_EXIT_LOOP_WINDOW_MS, resolveSearchEngineOption, SearchEngineOption,
+  shouldAutoCloseDownloadTab, tabMountKey, tabNeedsWebRecovery, ToolbarPosition, WebDavSyncConfig, WebDavTombstone
 } from '../model/BrowserTypes';
 import {
   ChromeViewportMetrics, classifyFormFactor, createDefaultLayoutMetrics, createDefaultWindowSafeInsets,
@@ -38,6 +38,7 @@ import { StorageService } from '../services/StorageService';
 import { ShortcutService } from '../services/ShortcutService';
 import { ShareService } from '../services/ShareService';
 import { BookmarkPortabilityService } from '../services/BookmarkPortabilityService';
+import { WebDavSyncMode, WebDavSyncResult, WebDavSyncService } from '../services/WebDavSyncService';
 import { OfflineArchiveService } from '../services/OfflineArchiveService';
 import { TabPreviewCache } from '../services/TabPreviewCache';
 import { FaviconService } from '../services/FaviconService';
@@ -59,6 +60,7 @@ import { MediaSniffSheet } from '../components/MediaSniffSheet';
 import { LightweightMediaPlayer } from '../components/LightweightMediaPlayer';
 import { AdBlockRulesSheet } from '../components/AdBlockRulesSheet';
 import { BlockedPopupsSheet, SiteSettingsOverlay } from '../components/SiteSettingsOverlay';
+import { WebDavSyncSheet } from '../components/WebDavSyncSheet';
 import { PullToRefreshIndicator } from '../components/PullToRefreshIndicator';
 import { MOLLY_PTR_BRIDGE_NAME, PullRefreshGuard } from '../engine/PullRefreshGuard';
 import { MOLLY_THEME_COLOR_BRIDGE, StatusBarColorEngine } from '../engine/StatusBarColorEngine';
@@ -120,7 +122,7 @@ struct Index {
   @State @Watch('syncViewport') activeIsNewTab: boolean = true; @State activeUrl: string = ''; @State activeTitle: string = '新标签页';
   @State activeIsIncognito: boolean = false; @State activeIsLoading: boolean = false; @State activeProgress: number = 0;
   @State activeCanGoBack: boolean = false; @State activeCanGoForward: boolean = false; @State activeIsDesktopMode: boolean = false;
-  @State activeIsReaderMode: boolean = false; @State activeIsMuted: boolean = false; @State activeIsLocked: boolean = false; @State activeBlockedCount: number = 0;
+  @State activeIsReaderMode: boolean = false; @State activeIsMuted: boolean = false; @State activeIsLocked: boolean = false; @State activeBlockedCount: number = 0; @State activeAiHiddenCount: number = 0;
   @State activeBlockedPopupCount: number = 0;
   @State activeBlockedPopups: BlockedPopupRecord[] = [];
   @State activeSitePermissions: SitePermissionEntry[] = [];
@@ -140,6 +142,9 @@ struct Index {
   @State showSiteInfo: boolean = false; @State @Watch('syncSystemStatusBar') showDownloads: boolean = false; @State showPerformanceSheet: boolean = false;
   @State showAddShortcutSheet: boolean = false;
   @State @Watch('syncSystemStatusBar') showAdBlockRulesSheet: boolean = false;
+  @State @Watch('syncSystemStatusBar') showWebDavSyncSheet: boolean = false;
+  @State webDavConfig: WebDavSyncConfig = createDefaultWebDavConfig();
+  @State webDavSyncing: boolean = false;
   @State adBlockRevision: number = 0;
   @State adBlockSummary: AdBlockSummary = AdBlocker.getSummary();
   @State adBlockCustomRules: string[] = [];
@@ -178,10 +183,8 @@ struct Index {
     createDefaultLayoutMetrics(), createDefaultWindowSafeInsets(), ToolbarPosition.BOTTOM, true, true, true, false, false
   );
   @State isPageScrolled: boolean = false;
-  @State sideDockExpanded: boolean = false;
   @State activePageThemeColor: string = '';
   @State activePageThemeNativeDark: boolean = false;
-  private sideLockedHand: GripHand | null = null;
   @State pullDistanceVp: number = 0; @State isPullRefreshing: boolean = false; @State showScrollTopFab: boolean = false;
   @State tabAddedPulseSeq: number = 0;
 
@@ -202,6 +205,12 @@ struct Index {
   private undoTimerId: number = -1; private pullTimerId: number = -1; private blockedTimerId: number = -1;
   private previewTimerId: number = -1; private hydrateTimerId: number = -1; private mediaSyncTimerId: number = -1;
   private webSelectionPulseTimerId: number = -1; private refreshWatchdogTimerId: number = -1;
+  private webDavDebounceTimerId: number = -1;
+  private bookmarkTombstones: WebDavTombstone[] = [];
+  private bookmarkMutationSeq: number = 0;
+  private webDavLocalDirty: boolean = false;
+  private webDavPendingResync: boolean = false;
+  private webDavGeneration: number = 0;
   private refreshWatchdogTabId: string = '';
   private mountedWebKeys: string[] = [];
   private tabMountTimestamps: Map<string, number> = new Map<string, number>();
@@ -214,6 +223,8 @@ struct Index {
   private boundAdBlockControllers: WeakSet<webview.WebviewController> = new WeakSet<webview.WebviewController>();
   private boundPtrControllers: WeakSet<webview.WebviewController> = new WeakSet<webview.WebviewController>();
   private boundThemeColorControllers: WeakSet<webview.WebviewController> = new WeakSet<webview.WebviewController>();
+  private aiDomInjectSeq: Map<string, number> = new Map<string, number>();
+  private aiDomInjectInFlightKey: Map<string, string> = new Map<string, string>();
   private livePtrBridgeTabs: Set<string> = new Set<string>();
   private liveThemeBridgeTabs: Set<string> = new Set<string>();
   private lastThemeScrollSampleAt: number = 0;
@@ -251,8 +262,11 @@ struct Index {
     this.resolveJsDialog(false, '', false); this.clearAllPendingPermissions(); this.persistSession();
     for (let i = 0; i < this.tabs.length; i++) { this.detachAllWebBridges(this.tabs[i]); }
     this.downloadManager.shutdown();
+    WebDavSyncService.cancelActive();
     this.cachedWin = null;
     this.backHandlers.clear();
+    this.aiDomInjectSeq.clear();
+    this.aiDomInjectInFlightKey.clear();
     TabPreviewCache.clearAll(); StorageService.flushNow();
   }
 
@@ -272,6 +286,7 @@ struct Index {
       this.syncGripRunning();
       KernelOptimizer.onAppForeground();
       this.recoverActiveTabOnForeground();
+      this.maybeTriggerSilentWebDavCheck();
     } else {
       this.clearRefreshWatchdog();
       this.gripService.stop(); this.persistSession(); StorageService.flushNow();
@@ -296,6 +311,7 @@ struct Index {
     if (this.activePlayingMedia !== null && this.runBack('mediaPlayer')) { return true; }
     if (this.showMediaSniffSheet) { this.showMediaSniffSheet = false; return true; }
     if (this.showPerformanceSheet) { this.showPerformanceSheet = false; return true; }
+    if (this.showWebDavSyncSheet) { if (this.runBack('webDavSync')) { return true; } this.dismissWebDavSyncSheet(); return true; }
     if (this.showSiteSettingsOverlay) { if (this.runBack('siteSettings')) { return true; } this.showSiteSettingsOverlay = false; return true; }
     if (this.showAdBlockRulesSheet) { if (this.runBack('adBlockRules')) { return true; } this.showAdBlockRulesSheet = false; return true; }
     if (this.activePanel !== ActivePanelType.NONE) { if (this.runBack('panels')) { return true; } this.activePanel = ActivePanelType.NONE; return true; }
@@ -304,7 +320,6 @@ struct Index {
     if (this.showOmnibox) { if (this.runBack('omnibox')) { return true; } this.dismissOmnibox(); return true; }
     if (this.showOverflowMenu) { this.showOverflowMenu = false; return true; }
     if (this.showSiteInfo) { if (this.runBack('siteInfo')) { return true; } this.showSiteInfo = false; return true; }
-    if (this.sideDockExpanded) { this.setSideDockExpanded(false); return true; }
     if (this.isElementPickerActive) { this.closeElementPicker(); return true; }
     if (this.showFindBar) { this.closeFind(); return true; }
     if (this.isFullScreenVideo && this.fullScreenHandler !== null) { this.fullScreenHandler.exitFullScreen(); return true; }
@@ -321,6 +336,7 @@ struct Index {
   private hasBlockingOverlay(): boolean {
     return this.hasFullScreenOverlay() || this.showOverflowMenu || this.showSiteInfo ||
       this.showPerformanceSheet || this.showBlockedPopupsSheet || this.showAddShortcutSheet ||
+      this.showWebDavSyncSheet ||
       this.showMediaSniffSheet || (this.activePlayingMedia !== null && !this.isMediaPlayerMini && !this.isMediaPlayerAnchored()) ||
       this.showContextMenu || this.showJsDialog || this.showTabHistorySheet ||
       this.showTabQuickActions || this.showPermissionDialog;
@@ -346,25 +362,11 @@ struct Index {
     tab.isLocked = isLocked;
     return tab;
   }
-  private setSideDockExpanded(expanded: boolean): void {
-    if (expanded) {
-      this.sideLockedHand = this.effectiveHand();
-      this.isToolbarVisible = true; this.isToolbarCollapsed = false; this.isToolbarManuallyCollapsed = false;
-      this.sideDockExpanded = true;
-    } else {
-      this.sideDockExpanded = false;
-      this.sideLockedHand = null;
-    }
-  }
-
   private syncViewport(): void {
     this.viewport = resolveChromeViewportMetrics(
       this.layout, this.windowSafeInsets, this.settings.toolbarPosition, this.settings.autoHideToolbar,
       this.isToolbarVisible, this.activeIsNewTab, this.isFullScreenVideo, this.showFindBar, this.settings.sideFloatingToolbar
     );
-    if (this.viewport.effectiveToolbarPosition !== ToolbarPosition.SIDE_FLOATING && this.sideDockExpanded) {
-      this.setSideDockExpanded(false);
-    }
     if ((this.viewport.effectiveToolbarPosition !== ToolbarPosition.BOTTOM || this.activeIsNewTab || this.showFindBar)
       && (this.isToolbarCollapsed || this.isToolbarManuallyCollapsed)) {
       this.isToolbarCollapsed = false;
@@ -403,6 +405,7 @@ struct Index {
     if (this.mediaSyncTimerId !== -1) { clearTimeout(this.mediaSyncTimerId); this.mediaSyncTimerId = -1; }
     if (this.mediaAnchorSyncTimerId !== -1) { clearTimeout(this.mediaAnchorSyncTimerId); this.mediaAnchorSyncTimerId = -1; }
     if (this.webSelectionPulseTimerId !== -1) { clearTimeout(this.webSelectionPulseTimerId); this.webSelectionPulseTimerId = -1; }
+    if (this.webDavDebounceTimerId !== -1) { clearTimeout(this.webDavDebounceTimerId); this.webDavDebounceTimerId = -1; }
     this.clearRefreshWatchdog();
     this.clearThemeSampleTimers();
   }
@@ -482,7 +485,6 @@ struct Index {
   }
 
   private prepareOverlay(hydrateSecondary: boolean = false, deferReactivate: boolean = false): void {
-    this.setSideDockExpanded(false);
     if (this.isToolbarCollapsed || this.isToolbarManuallyCollapsed) {
       this.isToolbarCollapsed = false;
       this.isToolbarManuallyCollapsed = false;
@@ -502,7 +504,17 @@ struct Index {
   private openOmnibox(): void { this.prepareOverlay(true, true); this.showOmnibox = true; }
   private dismissOmnibox(): void { this.showOmnibox = false; this.restoreActiveWebIfNeeded(); }
   private openDownloads(): void { this.prepareOverlay(true); this.showDownloads = true; }
-  private openPanel(panel: ActivePanelType): void { this.prepareOverlay(true); this.activePanel = panel; }
+  private openPanel(panel: ActivePanelType): void {
+    this.prepareOverlay(true);
+    this.activePanel = panel;
+    if (panel === ActivePanelType.BOOKMARKS) { this.maybeTriggerSilentWebDavCheck(); }
+  }
+  private openWebDavSyncSheet(): void {
+    this.ensureSecondaryHydrated();
+    this.clearActiveWebSelection();
+    try { this.getUIContext().getFocusController().clearFocus(); } catch (_e) {}
+    this.showWebDavSyncSheet = true;
+  }
   private openPerformanceCenter(): void { this.prepareOverlay(); this.uiRevision++; this.showPerformanceSheet = true; }
   private openTabSwitcher(): void {
     this.prepareOverlay();
@@ -970,6 +982,9 @@ struct Index {
     this.secondaryHydrated = true;
     this.bookmarks = StorageService.loadBookmarks(); this.history = StorageService.loadHistory(); this.offlinePages = StorageService.loadOfflinePages();
     this.omniboxRecent = StorageService.loadOmniboxRecent();
+    this.webDavConfig = StorageService.loadWebDavConfig();
+    this.webDavLocalDirty = this.webDavConfig.localDirty;
+    this.bookmarkTombstones = StorageService.loadBookmarkTombstones();
     this.downloadManager.initStorage(this.hostContext(), this.appSubDir('downloads'), (isSys: boolean) => {
       this.usingSystemDownloadDir = isSys; this.downloadDirLabel = this.downloadManager.getDisplayDownloadDir();
     });
@@ -999,6 +1014,9 @@ struct Index {
       StorageService.loadAdBlockSubscriptions(),
       () => { this.syncAdBlockUiState(); }
     );
+    AdBlocker.setAiConfig(this.settings.adBlockAiEnabled, this.settings.adBlockAiMode, () => {
+      this.syncAdBlockUiState();
+    });
     this.syncAdBlockUiState();
     this.totalBlockedRequests = AdBlocker.getTotalBlockedCount();
   }
@@ -1022,6 +1040,7 @@ struct Index {
     UserAgentManager.setGlobalPreset(this.settings.userAgentPreset, this.settings.customUserAgent, false);
     AdBlocker.setEnabled(this.settings.adBlockEnabled);
     AdBlocker.setPopupGuardEnabled(this.settings.adBlockBlockPopups);
+    AdBlocker.setAiConfig(this.settings.adBlockAiEnabled, this.settings.adBlockAiMode);
     SitePermissionManager.init(this.settings.adBlockBlockPopups, this.settings.blockAppSchemes);
     this.syncSitePermissionUiState();
     MediaSniffer.setEnabled(this.settings.mediaSnifferEnabled);
@@ -1049,7 +1068,7 @@ struct Index {
   private hasFullScreenOverlay(): boolean {
     return !this.privacyAccepted || this.showPrivacySheet || this.showOmnibox || this.showTabSwitcher ||
       this.showDownloads || this.activePanel !== ActivePanelType.NONE ||
-      this.showAdBlockRulesSheet || this.showSiteSettingsOverlay;
+      this.showAdBlockRulesSheet || this.showSiteSettingsOverlay || this.showWebDavSyncSheet;
   }
 
   private isChromeStatusBarMode(): boolean {
@@ -1119,14 +1138,14 @@ struct Index {
     if (active === null) {
       this.activeIsNewTab = true; this.activeUrl = ''; this.activeTitle = '新标签页'; this.activeIsIncognito = false;
       this.activeIsLoading = false; this.activeProgress = 0; this.activeCanGoBack = false; this.activeCanGoForward = false;
-      this.activeIsDesktopMode = false; this.activeIsReaderMode = false; this.activeIsMuted = false; this.activeIsLocked = false; this.activeBlockedCount = 0; this.activeLoadError = '';
+      this.activeIsDesktopMode = false; this.activeIsReaderMode = false; this.activeIsMuted = false; this.activeIsLocked = false; this.activeBlockedCount = 0; this.activeAiHiddenCount = 0; this.activeLoadError = '';
       this.activeSiteLocked = false; this.activeLockedSiteName = '';
       this.activePageThemeColor = ''; this.activePageThemeNativeDark = false;
     } else {
       this.activeIsNewTab = active.isNewTab; this.activeUrl = active.url; this.activeTitle = active.title; this.activeIsIncognito = active.isIncognito;
       this.activeIsLoading = active.isLoading; this.activeProgress = active.progress; this.activeCanGoBack = active.canGoBack; this.activeCanGoForward = active.canGoForward;
       this.activeIsDesktopMode = active.isDesktopMode; this.activeIsReaderMode = active.isReaderMode; this.activeIsMuted = active.isMuted; this.activeIsLocked = active.isLocked;
-      this.activeBlockedCount = active.blockedCount; this.activeLoadError = active.loadError;
+      this.activeBlockedCount = active.blockedCount; this.activeAiHiddenCount = AdBlocker.getTabAiHiddenCount(active.id); this.activeLoadError = active.loadError;
       this.activeLockedSiteName = AdBlocker.getTabLockedSite(active.id);
       this.activeSiteLocked = this.activeLockedSiteName.length > 0;
       this.activePageThemeColor = active.isNewTab ? '' : active.themeColor;
@@ -1279,7 +1298,11 @@ struct Index {
     if (this.blockedTimerId !== -1) { return; }
     this.blockedTimerId = setTimeout(() => {
       this.blockedTimerId = -1; this.totalBlockedRequests = AdBlocker.getTotalBlockedCount();
-      const a = this.activeTab(); if (a !== null) { this.activeBlockedCount = a.blockedCount; }
+      const a = this.activeTab();
+      if (a !== null) {
+        this.activeBlockedCount = a.blockedCount;
+        this.activeAiHiddenCount = AdBlocker.getTabAiHiddenCount(a.id);
+      }
       if (this.showAdBlockRulesSheet) { this.adBlockSummary = AdBlocker.getSummary(); }
     }, 250);
   }
@@ -1376,7 +1399,7 @@ struct Index {
     this.activeTabId = id;
     if (!keepTabSwitcher) { this.tabSwitcherIncognito = target.isIncognito; }
     this.isToolbarVisible = true; this.isToolbarCollapsed = false; this.isToolbarManuallyCollapsed = false; this.showScrollTopFab = false; this.isPullRefreshing = false;
-    this.cancelPullGesture(); this.webPtrTouchDecision = 'pending'; this.setSideDockExpanded(false);
+    this.cancelPullGesture(); this.webPtrTouchDecision = 'pending';
     this.lastScrollY = target.lastScrollY; this.isPageScrolled = target.lastScrollY > 16;
     this.scrollFreezeUntil = 0; this.scrollAccum = 0; this.scrollTopAccum = 0; this.scrollTopSuppressUntil = 0;
     this.dismissTabScopedOverlays(keepTabSwitcher, keepBlockedPopupsSheet);
@@ -1518,10 +1541,12 @@ struct Index {
     } catch (_e) { return false; }
   }
   private prepareTabForSleep(t: BrowserTab): void {
+    this.cancelAiDomInject(t.id);
     this.detachAllWebBridges(t);
     TabPreviewCache.clearFavicon(t.id);
   }
   private disposeTab(t: BrowserTab): void {
+    this.cancelAiDomInject(t.id, true);
     if (t.isControllerAttached && t.hasController()) { try { t.controller.onInactive(); t.controller.stopAllMedia(); } catch (_e) {} }
     this.detachAllWebBridges(t);
     t.isWebActive = null; TabPreviewCache.removeTab(t.id); AdBlocker.removeTab(t.id);
@@ -1750,7 +1775,6 @@ struct Index {
   }
   private toggleToolbarPos(): void {
     if (this.viewport.effectiveToolbarPosition === ToolbarPosition.SIDE_FLOATING) {
-      this.setSideDockExpanded(false);
       this.patchSettings((d: BrowserSettings) => { d.sideFloatingToolbar = false; });
       this.isToolbarVisible = true; this.isToolbarCollapsed = false; this.isToolbarManuallyCollapsed = false;
       const cur = this.settings.toolbarPosition;
@@ -1837,12 +1861,18 @@ struct Index {
     const a = this.activeTab(); if (a === null || a.isNewTab || a.url.length === 0) { return; }
     if (a.isIncognito) {
       const wl = AdBlocker.toggleIncognitoWhitelist(a.url);
+      if (wl) {
+        this.cancelAiDomInject(a.id);
+        AdBlocker.clearTabAiHiddenCount(a.id);
+        if (a.id === this.activeTabId) { this.activeAiHiddenCount = 0; }
+      }
       this.syncAdBlockUiState();
       if (tabNeedsWebRecovery(a)) {
         this.reviveTab(a, true, a.isRenderUnresponsive);
       } else if (a.isControllerAttached) {
         AdBlocker.applyControllerAdsBlock(a.controller, a.url, true);
         this.syncTabCosmetic(a);
+        if (wl) { try { a.controller.runJavaScript(AdBlocker.getAiStopAndRestoreScript()).catch(() => {}); } catch (_e) {} }
         if (!this.startTabRefresh(a, a.controller)) { this.reviveTab(a, true, false); }
       }
       this.syncState();
@@ -1861,13 +1891,230 @@ struct Index {
     this.syncState();
     this.toast(wl ? '已将此站点加入防护白名单' : '已恢复此站点的网页净化与广告拦截');
   }
+  private markBookmarksMutated(deletedUrl: string = ''): void {
+    this.bookmarkMutationSeq++;
+    if (deletedUrl.length > 0) {
+      this.bookmarkTombstones = WebDavSyncService.recordDeletionTombstone(this.bookmarkTombstones, deletedUrl);
+      StorageService.saveBookmarkTombstones(this.bookmarkTombstones);
+    }
+    this.webDavLocalDirty = true;
+    if (this.webDavConfig.enabled && !this.webDavConfig.localDirty) {
+      const dirtyCfg = cloneWebDavConfig(this.webDavConfig);
+      dirtyCfg.localDirty = true;
+      this.webDavConfig = dirtyCfg;
+      StorageService.saveWebDavConfig(dirtyCfg);
+    }
+    if (this.privacyAccepted && this.webDavConfig.enabled && this.webDavConfig.autoSync) {
+      if (this.showWebDavSyncSheet) {
+        this.webDavPendingResync = true;
+      } else {
+        this.scheduleDebouncedWebDavSync(3500);
+      }
+    }
+  }
+  private scheduleDebouncedWebDavSync(delayMs: number): void {
+    if (this.webDavDebounceTimerId !== -1) { clearTimeout(this.webDavDebounceTimerId); }
+    this.webDavDebounceTimerId = setTimeout(() => {
+      this.webDavDebounceTimerId = -1;
+      if (this.isPageDisposed || !this.privacyAccepted || !this.webDavConfig.enabled || !this.webDavConfig.autoSync) { return; }
+      if (this.showWebDavSyncSheet) {
+        this.webDavPendingResync = true;
+        return;
+      }
+      this.runWebDavSync('merge', true);
+    }, delayMs);
+  }
+  private maybeTriggerSilentWebDavCheck(): void {
+    if (!this.privacyAccepted || !this.secondaryHydrated || this.isPageDisposed) { return; }
+    if (!this.webDavConfig.enabled || !this.webDavConfig.autoSync || this.webDavSyncing) { return; }
+    if (this.showWebDavSyncSheet) {
+      if (this.webDavLocalDirty || this.webDavConfig.localDirty) { this.webDavPendingResync = true; }
+      return;
+    }
+    const isDirty = this.webDavLocalDirty || this.webDavConfig.localDirty;
+    if (!isDirty && Date.now() - this.webDavConfig.lastSyncAt < 60000) { return; }
+    this.runWebDavSync('merge', true);
+  }
+  private toggleWebDavAutoSync(enabled: boolean): void {
+    const next = cloneWebDavConfig(this.webDavConfig);
+    next.autoSync = enabled;
+    this.webDavConfig = next;
+    StorageService.saveWebDavConfig(next);
+    if (!enabled) {
+      if (this.webDavDebounceTimerId !== -1) { clearTimeout(this.webDavDebounceTimerId); this.webDavDebounceTimerId = -1; }
+      this.webDavPendingResync = false;
+    }
+  }
+  private dismissWebDavSyncSheet(): void {
+    try { this.getUIContext().getFocusController().clearFocus(); } catch (_e) {}
+    this.showWebDavSyncSheet = false;
+    if (this.webDavPendingResync && !this.webDavSyncing && this.webDavConfig.enabled && this.webDavConfig.autoSync) {
+      this.webDavPendingResync = false;
+      this.scheduleDebouncedWebDavSync(1200);
+    }
+  }
+  private runWebDavSync(mode: WebDavSyncMode, silent: boolean, overrideCfg?: WebDavSyncConfig, newPassword: string = ''): void {
+    if (!this.privacyAccepted || this.isPageDisposed) { return; }
+    this.ensureSecondaryHydrated();
+    if (this.webDavSyncing) {
+      if (silent) { this.webDavPendingResync = true; }
+      else { this.toast('正在同步中，请稍候'); }
+      return;
+    }
+    let activeCfg = cloneWebDavConfig(overrideCfg !== undefined ? overrideCfg : this.webDavConfig);
+    activeCfg.deviceId = WebDavSyncService.ensureDeviceId(activeCfg.deviceId);
+    if (overrideCfg !== undefined) {
+      if (this.webDavDebounceTimerId !== -1) { clearTimeout(this.webDavDebounceTimerId); this.webDavDebounceTimerId = -1; }
+      if (newPassword.length > 0 && !WebDavSyncService.savePassword(newPassword)) {
+        if (!silent) { this.toast('密码未能写入系统安全库，重启后可能需要重新输入'); }
+      }
+      this.webDavConfig = activeCfg;
+      StorageService.saveWebDavConfig(activeCfg);
+    }
+    const pwd = newPassword.length > 0 ? newPassword : WebDavSyncService.loadPassword();
+    if (pwd.length === 0) {
+      const errCfg = cloneWebDavConfig(this.webDavConfig);
+      errCfg.lastError = '未找到已保存的 WebDAV 密码，请重新输入';
+      this.webDavConfig = errCfg;
+      StorageService.saveWebDavConfig(errCfg);
+      if (!silent) { this.toast(errCfg.lastError); }
+      return;
+    }
+    this.webDavSyncing = true;
+    const gen = ++this.webDavGeneration;
+    const startMutationSeq = this.bookmarkMutationSeq;
+    const dirtySnapshot = this.webDavLocalDirty || activeCfg.localDirty || overrideCfg !== undefined;
+    const bookmarksSnap = this.bookmarks.slice();
+    const tombstonesSnap = this.bookmarkTombstones.slice();
+
+    WebDavSyncService.syncBookmarks(activeCfg, pwd, bookmarksSnap, tombstonesSnap, dirtySnapshot, mode)
+      .then((res: WebDavSyncResult) => {
+        if (this.isPageDisposed || gen !== this.webDavGeneration) { return; }
+        this.webDavSyncing = false;
+        const nextCfg = cloneWebDavConfig(this.webDavConfig);
+        if (res.ok) {
+          const mutatedDuringSync = this.bookmarkMutationSeq !== startMutationSeq;
+          if (res.localChanged) {
+            if (mutatedDuringSync && mode === 'merge') {
+              const remoteShadow = WebDavSyncService.parseRemotePayload(
+                WebDavSyncService.serializePayload(res.bookmarks, res.tombstones, nextCfg.deviceId, res.syncedAt)
+              );
+              const remerged = WebDavSyncService.mergeBookmarks(this.bookmarks, this.bookmarkTombstones, remoteShadow, Date.now());
+              this.bookmarks = remerged.bookmarks;
+              this.bookmarkTombstones = remerged.tombstones;
+            } else {
+              this.bookmarks = res.bookmarks;
+              this.bookmarkTombstones = res.tombstones;
+            }
+            StorageService.saveBookmarks(this.bookmarks);
+            StorageService.saveBookmarkTombstones(this.bookmarkTombstones);
+          } else if (!mutatedDuringSync && res.tombstones.length !== this.bookmarkTombstones.length) {
+            this.bookmarkTombstones = res.tombstones;
+            StorageService.saveBookmarkTombstones(this.bookmarkTombstones);
+          }
+          nextCfg.lastSyncAt = res.syncedAt;
+          nextCfg.lastEtag = res.etag;
+          nextCfg.lastError = '';
+          nextCfg.lastSummary = res.summary;
+          if (mode === 'force_pull') {
+            this.webDavLocalDirty = false;
+            this.webDavPendingResync = false;
+            nextCfg.localDirty = false;
+            nextCfg.lastSyncedFingerprint = res.fingerprint;
+          } else if (mutatedDuringSync) {
+            this.webDavLocalDirty = true;
+            this.webDavPendingResync = true;
+            nextCfg.localDirty = true;
+            nextCfg.lastSyncedFingerprint = res.fingerprint;
+          } else {
+            this.webDavLocalDirty = false;
+            nextCfg.localDirty = false;
+            nextCfg.lastSyncedFingerprint = res.fingerprint;
+          }
+          this.webDavConfig = nextCfg;
+          StorageService.saveWebDavConfig(nextCfg);
+          if (!silent) {
+            fireHaptic(HAPTIC_TICK);
+            this.toast(res.summary);
+          }
+        } else {
+          nextCfg.lastError = res.error;
+          this.webDavConfig = nextCfg;
+          StorageService.saveWebDavConfig(nextCfg);
+          if (!silent) { this.toast(res.error); }
+        }
+        if (this.webDavPendingResync && !this.showWebDavSyncSheet && this.webDavConfig.enabled && this.webDavConfig.autoSync) {
+          this.webDavPendingResync = false;
+          this.scheduleDebouncedWebDavSync(1200);
+        }
+      })
+      .catch(() => {
+        if (this.isPageDisposed || gen !== this.webDavGeneration) { return; }
+        this.webDavSyncing = false;
+        const nextCfg = cloneWebDavConfig(this.webDavConfig);
+        nextCfg.lastError = '同步异常，请稍后重试';
+        this.webDavConfig = nextCfg;
+        StorageService.saveWebDavConfig(nextCfg);
+        if (!silent) { this.toast(nextCfg.lastError); }
+      });
+  }
+  private disconnectWebDav(): void {
+    this.webDavGeneration++;
+    if (this.webDavDebounceTimerId !== -1) { clearTimeout(this.webDavDebounceTimerId); this.webDavDebounceTimerId = -1; }
+    WebDavSyncService.cancelActive();
+    WebDavSyncService.deletePassword();
+    this.webDavSyncing = false;
+    this.webDavLocalDirty = false;
+    this.webDavPendingResync = false;
+    const next = cloneWebDavConfig(this.webDavConfig);
+    next.enabled = false;
+    next.lastEtag = '';
+    next.lastError = '';
+    next.lastSummary = '';
+    next.lastSyncAt = 0;
+    next.localDirty = false;
+    next.lastSyncedFingerprint = '';
+    this.webDavConfig = next;
+    StorageService.saveWebDavConfig(next);
+    this.toast('已断开 WebDAV 并清除本地凭证');
+  }
+
   private toggleBookmark(): void {
     this.ensureSecondaryHydrated();
     if (this.activeIsNewTab || this.activeUrl.length === 0) { return; }
-    const exists = this.bookmarks.some((b: BookmarkItem) => b.url === this.activeUrl);
-    this.bookmarks = exists ? this.bookmarks.filter((b: BookmarkItem) => b.url !== this.activeUrl)
-      : [{ id: `bm_${Date.now()}`, title: UrlHelper.displayTitle(this.activeTitle, this.activeUrl), url: this.activeUrl, createdAt: Date.now() }, ...this.bookmarks];
-    StorageService.saveBookmarks(this.bookmarks); this.toast(exists ? '已取消收藏书签' : '已添加到书签');
+    const activeKey = BookmarkPortabilityService.normalizeDedupKey(this.activeUrl);
+    const exists = this.bookmarks.some((b: BookmarkItem) => BookmarkPortabilityService.normalizeDedupKey(b.url) === activeKey);
+    const now = Date.now();
+    const effUpdatedAt = WebDavSyncService.resolveEffectiveUpdatedAt(this.bookmarkTombstones, this.activeUrl, now);
+    this.bookmarks = exists
+      ? this.bookmarks.filter((b: BookmarkItem) => BookmarkPortabilityService.normalizeDedupKey(b.url) !== activeKey)
+      : [{ id: `bm_${now}`, title: UrlHelper.displayTitle(this.activeTitle, this.activeUrl), url: this.activeUrl, createdAt: now, updatedAt: effUpdatedAt }, ...this.bookmarks];
+    StorageService.saveBookmarks(this.bookmarks);
+    this.markBookmarksMutated(exists ? this.activeUrl : '');
+    this.toast(exists ? '已取消收藏书签' : '已添加到书签');
+  }
+  private deleteBookmarkWithUndo(id: string): void {
+    const idx = this.bookmarks.findIndex((b: BookmarkItem) => b.id === id);
+    if (idx < 0) { return; }
+    const removed = this.bookmarks[idx];
+    const beforeTombs = this.bookmarkTombstones.slice();
+    this.bookmarks = this.bookmarks.filter((b: BookmarkItem) => b.id !== id);
+    StorageService.saveBookmarks(this.bookmarks);
+    this.markBookmarksMutated(removed.url);
+    this.showUndo(`已删除书签「${UrlHelper.displayTitle(removed.title, removed.url)}」`, () => {
+      const cur = this.bookmarks;
+      const pos = Math.max(0, Math.min(cur.length, idx));
+      const effUpdatedAt = WebDavSyncService.resolveEffectiveUpdatedAt(this.bookmarkTombstones, removed.url, Date.now());
+      const restored: BookmarkItem = {
+        id: removed.id, title: removed.title, url: removed.url,
+        createdAt: removed.createdAt, updatedAt: effUpdatedAt, folder: removed.folder
+      };
+      this.bookmarks = [...cur.slice(0, pos), restored, ...cur.slice(pos)];
+      StorageService.saveBookmarks(this.bookmarks);
+      this.bookmarkTombstones = beforeTombs;
+      StorageService.saveBookmarkTombstones(beforeTombs);
+      this.markBookmarksMutated();
+    });
   }
   private importBookmarks(): void {
     this.ensureSecondaryHydrated();
@@ -1878,13 +2125,31 @@ struct Index {
       if (res.status === 'cancelled') { return; }
       if (res.status !== 'ok') { this.toast(res.message || '导入书签失败'); return; }
       const before = this.bookmarks.slice();
-      const merged = BookmarkPortabilityService.mergeImportedBookmarks(before, res.items);
+      const beforeKeys: Set<string> = new Set<string>();
+      for (let i = 0; i < before.length; i++) {
+        beforeKeys.add(BookmarkPortabilityService.normalizeDedupKey(before[i].url));
+      }
+      const now = Date.now();
+      const merged = BookmarkPortabilityService.mergeImportedBookmarks(before, res.items, now);
       if (merged.addedCount === 0 && merged.updatedFolderCount === 0) {
         this.toast(`所选文件中的 ${res.items.length} 条书签均已存在`);
         return;
       }
-      this.bookmarks = merged.merged;
-      StorageService.saveBookmarks(merged.merged);
+      // Ensure imported bookmarks strictly outrank any pre-existing deletion tombstones for those URLs
+      const stampedMerged: BookmarkItem[] = merged.merged.map((bm: BookmarkItem): BookmarkItem => {
+        const eff = WebDavSyncService.resolveEffectiveUpdatedAt(this.bookmarkTombstones, bm.url, bm.updatedAt ?? now);
+        return eff !== bm.updatedAt
+          ? { id: bm.id, title: bm.title, url: bm.url, createdAt: bm.createdAt, updatedAt: eff, folder: bm.folder }
+          : bm;
+      });
+      const addedUrls: string[] = [];
+      for (let i = 0; i < stampedMerged.length; i++) {
+        const k = BookmarkPortabilityService.normalizeDedupKey(stampedMerged[i].url);
+        if (!beforeKeys.has(k)) { addedUrls.push(stampedMerged[i].url); }
+      }
+      this.bookmarks = stampedMerged;
+      StorageService.saveBookmarks(stampedMerged);
+      this.markBookmarksMutated();
       fireHaptic(HAPTIC_TICK);
       let summary = '';
       if (merged.addedCount > 0 && merged.updatedFolderCount > 0) {
@@ -1897,8 +2162,19 @@ struct Index {
         summary = `已导入 ${merged.addedCount} 条书签`;
       }
       this.showUndo(summary, () => {
-        this.bookmarks = before;
-        StorageService.saveBookmarks(before);
+        const undoNow = Date.now();
+        let nextTombs = this.bookmarkTombstones;
+        for (let i = 0; i < addedUrls.length; i++) {
+          nextTombs = WebDavSyncService.recordDeletionTombstone(nextTombs, addedUrls[i], undoNow);
+        }
+        this.bookmarkTombstones = nextTombs;
+        StorageService.saveBookmarkTombstones(nextTombs);
+        const restoredBefore: BookmarkItem[] = before.map((bm: BookmarkItem): BookmarkItem => ({
+          id: bm.id, title: bm.title, url: bm.url, createdAt: bm.createdAt, updatedAt: undoNow, folder: bm.folder
+        }));
+        this.bookmarks = restoredBefore;
+        StorageService.saveBookmarks(restoredBefore);
+        this.markBookmarksMutated();
       });
     }).catch(() => {
       this.bookmarkPortingMode = '';
@@ -1966,6 +2242,8 @@ struct Index {
     const ptrChanged = next.pullToRefreshEnabled !== this.settings.pullToRefreshEnabled;
     const adBlockChanged = next.adBlockEnabled !== this.settings.adBlockEnabled ||
       next.adBlockBlockPopups !== this.settings.adBlockBlockPopups;
+    const aiEnabledChanged = next.adBlockAiEnabled !== this.settings.adBlockAiEnabled;
+    const aiModeChanged = next.adBlockAiMode !== this.settings.adBlockAiMode;
     const popupsChanged = next.adBlockBlockPopups !== this.settings.adBlockBlockPopups;
     const appLaunchChanged = next.blockAppSchemes !== this.settings.blockAppSchemes;
     this.settings = next;
@@ -1974,6 +2252,7 @@ struct Index {
     UserAgentManager.setGlobalPreset(next.userAgentPreset, next.customUserAgent);
     AdBlocker.setEnabled(next.adBlockEnabled);
     AdBlocker.setPopupGuardEnabled(next.adBlockBlockPopups);
+    AdBlocker.setAiConfig(next.adBlockAiEnabled, next.adBlockAiMode, () => { this.syncAdBlockUiState(); });
     if (popupsChanged) { SitePermissionManager.setGlobalDefault('popups', next.adBlockBlockPopups ? 'block' : 'allow'); }
     if (appLaunchChanged) { SitePermissionManager.setGlobalDefault('app_launch', next.blockAppSchemes ? 'block' : 'allow'); }
     if (popupsChanged || appLaunchChanged) { this.syncSitePermissionUiState(); }
@@ -1985,6 +2264,8 @@ struct Index {
     }
     if (adBlockChanged) {
       this.applyAdBlockSettings(next.adBlockEnabled);
+    } else if (aiEnabledChanged || aiModeChanged) {
+      this.applyAiAdBlockSettings(next.adBlockEnabled && next.adBlockAiEnabled, aiModeChanged);
     }
     if (snifferChanged) {
       this.applyMediaSnifferSetting(next.mediaSnifferEnabled);
@@ -2133,6 +2414,12 @@ struct Index {
       }
       AdBlocker.applyControllerAdsBlock(t.controller, t.url, t.isIncognito);
       this.syncTabCosmetic(t);
+      if (AdBlocker.isWhitelisted(t.url, t.isIncognito)) {
+        this.cancelAiDomInject(t.id);
+        AdBlocker.clearTabAiHiddenCount(t.id);
+        if (t.id === this.activeTabId) { this.activeAiHiddenCount = 0; }
+        try { t.controller.runJavaScript(AdBlocker.getAiStopAndRestoreScript()).catch(() => {}); } catch (_e) {}
+      }
     });
   }
 
@@ -2154,19 +2441,47 @@ struct Index {
     this.registerTabBridge(tab, this.boundAdBlockControllers, MOLLY_ADBLOCK_BRIDGE_NAME, (payloadJson: string) => {
       const evt = AdBlocker.parseBridgePayload(payloadJson);
       if (evt === null) { return; }
-      if (tab.id === this.activeTabId) { this.isElementPickerActive = false; }
+      if (evt.type === 'aiHit') {
+        if (!this.settings.adBlockEnabled || !this.settings.adBlockAiEnabled ||
+          tab.isNewTab || !tab.url.startsWith('http') || AdBlocker.isWhitelisted(tab.url, tab.isIncognito)) {
+          return;
+        }
+        tab.blockedCount = AdBlocker.recordAiDomHit(tab.id, 1);
+        if (tab.id === this.activeTabId) {
+          this.activeAiHiddenCount = AdBlocker.getTabAiHiddenCount(tab.id);
+        }
+        this.scheduleBlockedSync();
+        if (this.showAdBlockRulesSheet) { this.syncAdBlockUiState(); }
+        return;
+      }
+      if (evt.type === 'aiStats') {
+        if (!this.settings.adBlockEnabled || !this.settings.adBlockAiEnabled ||
+          tab.isNewTab || !tab.url.startsWith('http') || AdBlocker.isWhitelisted(tab.url, tab.isIncognito)) {
+          return;
+        }
+        AdBlocker.syncTabAiHiddenCount(tab.id, evt.hiddenCount);
+        if (tab.id === this.activeTabId) {
+          this.activeAiHiddenCount = AdBlocker.getTabAiHiddenCount(tab.id);
+        }
+        return;
+      }
+      // Strictly gate element-picker callbacks to active picker session on the foreground tab
+      if (!this.isElementPickerActive || tab.id !== this.activeTabId) { return; }
+      this.isElementPickerActive = false;
       if (evt.type !== 'pickRule') { return; }
-      const rawRule = `${evt.host}##${evt.selector}`;
+      const tabHost = AdBlockRuleEngine.normalizeHost(tab.url);
+      if (tabHost.length === 0) { return; }
+      const rawRule = `${tabHost}##${evt.selector}`;
       const inc = tab.isIncognito;
       const res = inc ? AdBlocker.addIncognitoCustomRule(rawRule) : AdBlocker.addCustomRule(rawRule);
       if (res.status === 'added') {
         tab.blockedCount = AdBlocker.recordBlocked(tab.id, 1);
-        this.scheduleBlockedSync(); this.syncAdBlockUiState(); this.syncMountedTabsForHost(evt.host);
+        this.scheduleBlockedSync(); this.syncAdBlockUiState(); this.syncMountedTabsForHost(tabHost);
         fireHaptic(HAPTIC_TICK);
         const undoMsg = inc ? '已隐藏元素（仅本次无痕会话生效，关闭无痕标签后自动清除）' : `已隐藏页面元素（${res.rule}）`;
         this.showUndo(undoMsg, () => {
           if (inc) { AdBlocker.removeIncognitoCustomRule(res.rule); } else { AdBlocker.removeCustomRule(res.rule); }
-          this.syncAdBlockUiState(); this.syncMountedTabsForHost(evt.host);
+          this.syncAdBlockUiState(); this.syncMountedTabsForHost(tabHost);
         });
       } else if (res.status === 'duplicate') {
         this.syncTabCosmetic(tab);
@@ -2179,18 +2494,223 @@ struct Index {
     this.unregisterTabBridge(tab, this.boundAdBlockControllers, MOLLY_ADBLOCK_BRIDGE_NAME, AdBlocker.getStopScript());
   }
 
+  private cancelAiDomInject(tabId: string, deleteEntry: boolean = false): void {
+    if (tabId.length === 0) { return; }
+    const next = (this.aiDomInjectSeq.get(tabId) ?? 0) + 1;
+    if (deleteEntry) {
+      this.aiDomInjectSeq.delete(tabId);
+    } else {
+      this.aiDomInjectSeq.set(tabId, next);
+    }
+    this.aiDomInjectInFlightKey.delete(tabId);
+  }
+
+  private canContinueAiInject(tab: BrowserTab, expectedGen: number, expectedNav: number, seq: number): boolean {
+    return !this.isPageDisposed &&
+      tab.isControllerAttached &&
+      !tab.isSleeping &&
+      !tab.isNewTab &&
+      tab.url.startsWith('http') &&
+      tab.webGeneration === expectedGen &&
+      tab.navSeq === expectedNav &&
+      this.aiDomInjectSeq.get(tab.id) === seq &&
+      this.settings.adBlockEnabled &&
+      this.settings.adBlockAiEnabled &&
+      !AdBlocker.isWhitelisted(tab.url, tab.isIncognito);
+  }
+
   private applyAdBlockSettings(enabled: boolean): void {
-    if (!enabled) { this.isElementPickerActive = false; }
+    if (!enabled) {
+      this.isElementPickerActive = false;
+      for (let i = 0; i < this.tabs.length; i++) {
+        this.cancelAiDomInject(this.tabs[i].id);
+      }
+    }
     this.forEachActiveControllerTab((t: BrowserTab) => {
       AdBlocker.applyControllerAdsBlock(t.controller, t.url, t.isIncognito);
       if (enabled) {
         this.attachAdBlockBridge(t);
-        if (!AdBlocker.isWhitelisted(t.url, t.isIncognito)) { this.syncTabCosmetic(t); }
+        if (!AdBlocker.isWhitelisted(t.url, t.isIncognito)) {
+          this.syncTabCosmetic(t);
+          if (this.settings.adBlockAiEnabled) { this.injectAiDomShield(t); }
+        }
       } else {
+        AdBlocker.clearTabAiHiddenCount(t.id);
         this.detachAdBlockBridge(t);
       }
     });
+    if (!enabled) { this.activeAiHiddenCount = 0; }
     this.syncAdBlockUiState();
+  }
+
+  private applyAiAdBlockSettings(activeAi: boolean, modeChanged: boolean): void {
+    if (!activeAi) {
+      for (let i = 0; i < this.tabs.length; i++) {
+        this.cancelAiDomInject(this.tabs[i].id);
+      }
+    }
+    this.forEachActiveControllerTab((t: BrowserTab) => {
+      if (t.isNewTab || !t.url.startsWith('http')) { return; }
+      if (!activeAi) {
+        AdBlocker.clearTabAiHiddenCount(t.id);
+        try { t.controller.runJavaScript(AdBlocker.getAiStopAndRestoreScript()).catch(() => {}); } catch (_e) {}
+      } else if (!AdBlocker.isWhitelisted(t.url, t.isIncognito)) {
+        if (modeChanged) {
+          // If chunk transfer is currently in flight, it reads live settings.adBlockAiMode at initFromBase64 & re-checks post-await.
+          if (this.aiDomInjectInFlightKey.has(t.id)) { return; }
+          const updateScript = AdBlocker.getAiModeUpdateScript();
+          try {
+            t.controller.runJavaScript(`(function(){if(window.__mollyAiShield&&window.__mollyAiReady){${updateScript}return 'ok';}return 'need';})()`).then((res: string) => {
+              if (res.indexOf('need') >= 0) { this.injectAiDomShield(t); }
+            }).catch(() => {});
+          } catch (_e) {}
+        } else {
+          this.injectAiDomShield(t);
+        }
+      }
+    });
+    if (!activeAi) { this.activeAiHiddenCount = 0; }
+    this.syncAdBlockUiState();
+  }
+
+  private injectAiDomShield(tab: BrowserTab): void {
+    if (this.isPageDisposed || !this.settings.adBlockEnabled || !this.settings.adBlockAiEnabled) { return; }
+    if (!tab.isControllerAttached || tab.isSleeping || tab.isNewTab || !tab.url.startsWith('http')) { return; }
+    if (AdBlocker.isWhitelisted(tab.url, tab.isIncognito)) { return; }
+    const expectedGen = tab.webGeneration;
+    const expectedNav = tab.navSeq;
+    const navKey = `${expectedGen}:${expectedNav}`;
+    // Prevent duplicate concurrent transfers (e.g. multi-frame onPageEnd) from clobbering window.__mollyAiBuf
+    if (this.aiDomInjectInFlightKey.get(tab.id) === navKey) { return; }
+    const seq = (this.aiDomInjectSeq.get(tab.id) ?? 0) + 1;
+    this.aiDomInjectSeq.set(tab.id, seq);
+    this.aiDomInjectInFlightKey.set(tab.id, navKey);
+    this.attachAdBlockBridge(tab);
+
+    AdBlocker.ensureAiDomAssetsReadyAsync().then(async (ok: boolean): Promise<void> => {
+      let bufAllocated = false;
+      try {
+        if (!ok || !this.canContinueAiInject(tab, expectedGen, expectedNav, seq)) { return; }
+        const scriptText = AdBlocker.getAiDomScriptText();
+        const chunks = AdBlocker.getAiDomModelChunks();
+        if (scriptText.length === 0 || chunks.length === 0) { return; }
+
+        const probe = await tab.controller.runJavaScript(
+          '(function(){if(!window.__mollyAiShield)return "0";return window.__mollyAiReady?"2":"1";})()'
+        );
+        if (!this.canContinueAiInject(tab, expectedGen, expectedNav, seq)) { return; }
+
+        // Fast path: model is already resident in this document — just (re)start with live sensitivity mode
+        if (probe.indexOf('2') >= 0) {
+          let appliedMode = this.settings.adBlockAiMode;
+          await tab.controller.runJavaScript(
+            `(function(){try{if(window.__mollyAiShield&&window.__mollyAiReady){window.__mollyAiShield.setMode(${JSON.stringify(appliedMode)});}}catch(e){}})();`
+          );
+          if (!this.canContinueAiInject(tab, expectedGen, expectedNav, seq)) {
+            if (!this.isPageDisposed && tab.isControllerAttached && tab.webGeneration === expectedGen && tab.navSeq === expectedNav) {
+              tab.controller.runJavaScript(AdBlocker.getAiStopAndRestoreScript()).catch(() => {});
+            }
+            AdBlocker.clearTabAiHiddenCount(tab.id);
+            if (tab.id === this.activeTabId) { this.activeAiHiddenCount = 0; }
+            return;
+          }
+          if (this.settings.adBlockAiMode !== appliedMode) {
+            appliedMode = this.settings.adBlockAiMode;
+            await tab.controller.runJavaScript(
+              `(function(){try{if(window.__mollyAiShield&&window.__mollyAiReady){window.__mollyAiShield.setMode(${JSON.stringify(appliedMode)});}}catch(e){}})();`
+            );
+            if (!this.canContinueAiInject(tab, expectedGen, expectedNav, seq)) {
+              if (!this.isPageDisposed && tab.isControllerAttached && tab.webGeneration === expectedGen && tab.navSeq === expectedNav) {
+                tab.controller.runJavaScript(AdBlocker.getAiStopAndRestoreScript()).catch(() => {});
+              }
+              AdBlocker.clearTabAiHiddenCount(tab.id);
+              if (tab.id === this.activeTabId) { this.activeAiHiddenCount = 0; }
+              return;
+            }
+          }
+          if (this.showAdBlockRulesSheet) { this.syncAdBlockUiState(); }
+          return;
+        }
+
+        if (probe.indexOf('1') < 0) {
+          await tab.controller.runJavaScript(scriptText);
+          if (!this.canContinueAiInject(tab, expectedGen, expectedNav, seq)) { return; }
+        }
+
+        await tab.controller.runJavaScript('window.__mollyAiBuf=[];');
+        bufAllocated = true;
+        for (let i = 0; i < chunks.length; i++) {
+          if (!this.canContinueAiInject(tab, expectedGen, expectedNav, seq)) { return; }
+          await tab.controller.runJavaScript(`window.__mollyAiBuf.push(${JSON.stringify(chunks[i])});`);
+        }
+        if (!this.canContinueAiInject(tab, expectedGen, expectedNav, seq)) { return; }
+
+        let appliedMode = this.settings.adBlockAiMode;
+        bufAllocated = false;
+        await tab.controller.runJavaScript(
+          `(function(){try{var b=(window.__mollyAiBuf||[]).join('');window.__mollyAiBuf=null;if(window.__mollyAiShield&&b.length>0){window.__mollyAiShield.initFromBase64(b,${JSON.stringify(appliedMode)});window.__mollyAiReady=true;}}catch(e){window.__mollyAiBuf=null;}})();`
+        );
+        if (!this.canContinueAiInject(tab, expectedGen, expectedNav, seq)) {
+          if (!this.isPageDisposed && tab.isControllerAttached && tab.webGeneration === expectedGen && tab.navSeq === expectedNav) {
+            tab.controller.runJavaScript(AdBlocker.getAiStopAndRestoreScript()).catch(() => {});
+          }
+          AdBlocker.clearTabAiHiddenCount(tab.id);
+          if (tab.id === this.activeTabId) { this.activeAiHiddenCount = 0; }
+          return;
+        }
+        if (this.settings.adBlockAiMode !== appliedMode) {
+          appliedMode = this.settings.adBlockAiMode;
+          await tab.controller.runJavaScript(
+            `(function(){try{if(window.__mollyAiShield&&window.__mollyAiReady){window.__mollyAiShield.setMode(${JSON.stringify(appliedMode)});}}catch(e){}})();`
+          );
+          if (!this.canContinueAiInject(tab, expectedGen, expectedNav, seq)) {
+            if (!this.isPageDisposed && tab.isControllerAttached && tab.webGeneration === expectedGen && tab.navSeq === expectedNav) {
+              tab.controller.runJavaScript(AdBlocker.getAiStopAndRestoreScript()).catch(() => {});
+            }
+            AdBlocker.clearTabAiHiddenCount(tab.id);
+            if (tab.id === this.activeTabId) { this.activeAiHiddenCount = 0; }
+            return;
+          }
+        }
+        if (this.showAdBlockRulesSheet) { this.syncAdBlockUiState(); }
+      } catch (_e) {
+      } finally {
+        if (bufAllocated && !this.isPageDisposed && tab.isControllerAttached && tab.webGeneration === expectedGen) {
+          try { tab.controller.runJavaScript('window.__mollyAiBuf=null;').catch(() => {}); } catch (_e) {}
+        }
+        if (this.aiDomInjectSeq.get(tab.id) === seq) {
+          this.aiDomInjectInFlightKey.delete(tab.id);
+        }
+      }
+    }).catch(() => {
+      if (this.aiDomInjectSeq.get(tab.id) === seq) {
+        this.aiDomInjectInFlightKey.delete(tab.id);
+      }
+    });
+  }
+
+  private restoreActiveTabAiHidden(): void {
+    const active = this.activeTab();
+    if (active === null || active.isNewTab || !active.isControllerAttached) { return; }
+    const expectedCount = AdBlocker.getTabAiHiddenCount(active.id);
+    fireHaptic(HAPTIC_TICK);
+    try {
+      active.controller.runJavaScript(AdBlocker.getAiRestoreScript()).then((raw: string) => {
+        const parsed = parseInt(raw, 10);
+        const restored = (!isNaN(parsed) && parsed > 0) ? parsed : expectedCount;
+        AdBlocker.clearTabAiHiddenCount(active.id);
+        if (active.id === this.activeTabId) { this.activeAiHiddenCount = 0; }
+        this.toast(restored > 0 ? `已撤销本页 ${restored} 处 AI 隐藏内容` : '已恢复本页 AI 隐藏内容');
+      }).catch(() => {
+        AdBlocker.clearTabAiHiddenCount(active.id);
+        if (active.id === this.activeTabId) { this.activeAiHiddenCount = 0; }
+        this.toast('已恢复本页 AI 隐藏内容');
+      });
+    } catch (_e) {
+      AdBlocker.clearTabAiHiddenCount(active.id);
+      if (active.id === this.activeTabId) { this.activeAiHiddenCount = 0; }
+      this.toast('已恢复本页 AI 隐藏内容');
+    }
   }
 
   private startElementPicker(): void {
@@ -2697,7 +3217,6 @@ struct Index {
     if (t.id !== this.activeTabId) { return; }
     if (this.mediaPlayerAnchor !== null) { this.scheduleMediaAnchorSync(); }
     t.lastScrollY = y; const delta = y - this.lastScrollY; const blocked = this.hasBlockingOverlay();
-    if (this.sideDockExpanded && Math.abs(delta) > 8) { this.setSideDockExpanded(false); }
     const scrolled = y > 16;
     if (this.isPageScrolled !== scrolled) { this.isPageScrolled = scrolled; }
     // When JS bridge is already active, in-page passive scroll listener reports color changes with zero host IPC churn
@@ -2922,6 +3441,7 @@ struct Index {
         if (e?.url) { tab.url = e.url; }
         const nextHost = UrlHelper.formatDisplayHost(tab.url);
         tab.navSeq++;
+        this.cancelAiDomInject(tab.id);
         this.liveThemeBridgeTabs.delete(tab.id);
         if (prevHost !== nextHost) {
           tab.themeColor = '';
@@ -2995,6 +3515,9 @@ struct Index {
           this.injectHostCosmetic(tab);
           this.sampleTabThemeColor(tab);
           this.scheduleThemeColorSample(tab, 450, 3200);
+          if (this.settings.adBlockEnabled && this.settings.adBlockAiEnabled) {
+            this.injectAiDomShield(tab);
+          }
         }
         try {
           tab.canGoBack = tab.controller.accessBackward(); tab.canGoForward = tab.controller.accessForward();
@@ -3207,11 +3730,6 @@ struct Index {
       }.width('100%').height('100%').padding({ top: this.viewport.webPadTop, bottom: this.viewport.webPadBottom }).clip(true)
         .backgroundColor(this.palette.pageBg)
         .expandSafeArea([SafeAreaType.SYSTEM], this.viewport.webSafeAreaEdges)
-        .onTouch((e: TouchEvent) => {
-          if (e?.type === TouchType.Down && this.sideDockExpanded) {
-            this.setSideDockExpanded(false);
-          }
-        })
         .parallelGesture(
           PanGesture({ direction: PanDirection.Down, distance: 18 })
             .onActionStart(() => {
@@ -3280,11 +3798,10 @@ struct Index {
           blockedPopupCount: this.activeBlockedPopupCount,
           sniffedMediaCount: this.settings.mediaSnifferEnabled ? this.activeSniffedMediaCount : 0,
           activeDownloadCount: this.activeDownloadCount,
-          effectiveHand: this.sideLockedHand !== null ? this.sideLockedHand : this.effectiveHand(),
+          effectiveHand: this.effectiveHand(),
           smartAdaptiveLayout: this.settings.smartAdaptiveLayout, layout: this.layout,
-          sideExpanded: this.sideDockExpanded, sideDockRatioY: this.settings.sideDockRatioY, collapsed: this.isToolbarCollapsed,
+          sideDockRatioY: this.settings.sideDockRatioY, collapsed: this.isToolbarCollapsed,
           showScrollTopAction: this.showScrollTopFab && !this.isFullScreenVideo && !this.activeIsNewTab && !this.hasBlockingOverlay(),
-          onToggleSideExpanded: (exp: boolean) => this.setSideDockExpanded(exp),
           onSideDockRatioYChange: (ratioY: number) => this.patchSettings((d: BrowserSettings) => { d.sideDockRatioY = ratioY; }),
           onCollapseToCapsule: () => this.collapseToolbarToCapsule(),
           onCollapsedTap: () => this.expandToolbarFromCapsule(),
@@ -3320,7 +3837,7 @@ struct Index {
           topMargin: this.viewport.menuTopMargin, bottomMargin: this.viewport.menuBottomMargin,
           safeLeft: this.windowSafeInsets.safeLeft, safeRight: this.windowSafeInsets.safeRight,
           currentUrl: this.activeUrl, pageTitle: this.activeTitle,
-          blockedCount: this.activeBlockedCount, adBlockEnabled: this.settings.adBlockEnabled,
+          blockedCount: this.activeBlockedCount, aiHiddenCount: this.activeAiHiddenCount, adBlockEnabled: this.settings.adBlockEnabled,
           isSiteWhitelisted: AdBlocker.isWhitelisted(this.activeUrl, this.activeIsIncognito),
           isSiteLocked: this.activeSiteLocked, lockedSiteName: this.activeLockedSiteName,
           isReaderModeActive: this.activeIsReaderMode,
@@ -3330,13 +3847,13 @@ struct Index {
           sitePermissions: this.activeSitePermissions,
           siteOverrideCount: this.activeSiteOverrideCount,
           layout: this.layout,
-          sideAnchor: (this.settings.smartAdaptiveLayout &&
-            (this.viewport.effectiveToolbarPosition === ToolbarPosition.SIDE_FLOATING ||
-              (this.layout.floatingBarSideAnchor && this.viewport.effectiveToolbarPosition === ToolbarPosition.BOTTOM)))
-            ? (this.effectiveHand() === 'left' ? 'left' : 'right') : 'center',
+          sideAnchor: this.viewport.effectiveToolbarPosition === ToolbarPosition.SIDE_FLOATING
+            ? ((this.settings.smartAdaptiveLayout && this.effectiveHand() === 'left') ? 'left' : 'right')
+            : ((this.layout.floatingBarSideAnchor && this.settings.smartAdaptiveLayout)
+              ? (this.effectiveHand() === 'left' ? 'left' : 'right') : 'center'),
           onDismiss: () => { this.showSiteInfo = false; }, onToggleSiteWhitelist: () => this.toggleWhitelist(),
           onToggleSiteLock: () => this.toggleActiveTabSiteLock(),
-          onStartElementPicker: () => this.startElementPicker(), onOpenAdBlockRules: () => this.openAdBlockRulesSheet(),
+          onStartElementPicker: () => this.startElementPicker(), onRestoreAiHidden: () => this.restoreActiveTabAiHidden(), onOpenAdBlockRules: () => this.openAdBlockRulesSheet(),
           onOpenBlockedPopups: () => this.openBlockedPopupsSheet(),
           onOpenSitePermissions: () => this.openSiteSettings(this.activeIsIncognito ? '' : this.activeUrl, ''),
           onCycleSitePermission: (t: SitePermissionType) => this.cycleActiveSitePermission(t),
@@ -3355,7 +3872,9 @@ struct Index {
           topMargin: this.viewport.menuTopMargin, bottomMargin: this.viewport.menuBottomMargin,
           startPad: this.viewport.menuStartPad, endPad: this.viewport.menuEndPad,
           isNewTab: this.activeIsNewTab,
-          isBookmarked: !this.activeIsNewTab && this.bookmarks.some((b: BookmarkItem) => b.url === this.activeUrl),
+          isBookmarked: !this.activeIsNewTab && this.bookmarks.some((b: BookmarkItem) =>
+            BookmarkPortabilityService.normalizeDedupKey(b.url) === BookmarkPortabilityService.normalizeDedupKey(this.activeUrl)
+          ),
           isDesktopMode: this.activeIsDesktopMode, isReaderMode: this.activeIsReaderMode, sleepingTabCount: this.sleepingTabCount,
           activeDownloadCount: this.activeDownloadCount, offlineCount: this.offlinePages.length,
           totalBlockedCount: this.totalBlockedRequests,
@@ -3443,14 +3962,24 @@ struct Index {
           detectedHand: this.detectedHand, gripSource: this.gripSource, layout: this.layout, bookmarkPortingMode: this.bookmarkPortingMode,
           adBlockRuleCount: this.adBlockSummary.totalRuleCount,
           sitePermissionOverrideCount: this.totalSitePermissionOverrides,
+          webDavConfig: this.webDavConfig,
+          webDavSyncing: this.webDavSyncing,
           onDismiss: () => { this.activePanel = ActivePanelType.NONE; }, onOpenUrl: (u: string) => this.navigate(u),
           onOpenUrlInNewTab: (u: string) => this.createTab(u, false, true), onCopyUrl: (u: string) => this.copyText(u),
           onEditBookmark: (id: string, title: string, url: string) => {
             const resolved = UrlHelper.resolveInput(url, this.settings.searchEngine, this.settings.customSearchEngineName, this.settings.customSearchEngineTemplate);
-            this.bookmarks = this.bookmarks.map((b: BookmarkItem): BookmarkItem => b.id === id ? { id: b.id, title, url: resolved.length > 0 ? resolved : url, createdAt: b.createdAt, folder: b.folder } : b);
-            StorageService.saveBookmarks(this.bookmarks); this.toast('书签已更新');
+            const nextUrl = resolved.length > 0 ? resolved : url;
+            const prevItem = this.bookmarks.find((b: BookmarkItem) => b.id === id);
+            const prevKey = prevItem !== undefined ? BookmarkPortabilityService.normalizeDedupKey(prevItem.url) : '';
+            const nextKey = BookmarkPortabilityService.normalizeDedupKey(nextUrl);
+            const oldUrlChanged = prevItem !== undefined && prevKey !== nextKey ? prevItem.url : '';
+            const effUpdatedAt = WebDavSyncService.resolveEffectiveUpdatedAt(this.bookmarkTombstones, nextUrl, Date.now());
+            this.bookmarks = this.bookmarks.map((b: BookmarkItem): BookmarkItem => b.id === id ? { id: b.id, title, url: nextUrl, createdAt: b.createdAt, updatedAt: effUpdatedAt, folder: b.folder } : b);
+            StorageService.saveBookmarks(this.bookmarks);
+            this.markBookmarksMutated(oldUrlChanged);
+            this.toast('书签已更新');
           },
-          onDeleteBookmark: (id: string) => this.deleteItemWithUndo<BookmarkItem>(this.bookmarks, id, '书签', (n: BookmarkItem[]) => { this.bookmarks = n; StorageService.saveBookmarks(n); }, () => this.bookmarks),
+          onDeleteBookmark: (id: string) => this.deleteBookmarkWithUndo(id),
           onImportBookmarks: () => this.importBookmarks(),
           onExportBookmarks: () => this.exportBookmarks(),
           onDeleteHistoryItem: (id: string) => this.deleteItemWithUndo<HistoryItem>(this.history, id, '历史', (n: HistoryItem[]) => { this.history = n; StorageService.saveHistory(n); }, () => this.history),
@@ -3464,6 +3993,8 @@ struct Index {
           onCopyUserAgent: (ua: string) => this.copyText(ua), onOpenPerformanceCenter: () => this.openPerformanceCenter(),
           onOpenAdBlockRules: () => this.openAdBlockRulesSheet(),
           onOpenSiteSettings: () => this.openSiteSettings('', ''),
+          onOpenWebDavSync: () => this.openWebDavSyncSheet(),
+          onTriggerWebDavSync: () => this.runWebDavSync('merge', false),
           onOpenPrivacyPolicy: () => { this.showPrivacySheet = true; }, onUpdateSettings: (next: BrowserSettings) => this.updateSettings(next),
           onRegisterBack: (h: (() => boolean) | undefined) => this.registerBack('panels', h)
         })
@@ -3521,6 +4052,24 @@ struct Index {
             if (origin.length > 0) { this.handleSitePermissionOverrideChanged(origin, 'popups', decision, this.activeIsIncognito); }
           },
           onOpenSiteSettings: () => this.openSiteSettings('', 'popups')
+        })
+      }
+
+      // 11.8 WebDAV Bookmark Sync Sheet
+      if (this.showWebDavSyncSheet) {
+        WebDavSyncSheet({
+          palette: this.palette,
+          layout: this.layout,
+          config: this.webDavConfig,
+          isSyncing: this.webDavSyncing,
+          bookmarkCount: this.bookmarks.length,
+          reducedMotion: this.reducedMotion,
+          onSaveAndSync: (nextCfg: WebDavSyncConfig, newPwd: string, mode: WebDavSyncMode) =>
+            this.runWebDavSync(mode, false, nextCfg, newPwd),
+          onToggleAutoSync: (enabled: boolean) => this.toggleWebDavAutoSync(enabled),
+          onDisconnect: () => this.disconnectWebDav(),
+          onDismiss: () => this.dismissWebDavSyncSheet(),
+          onRegisterBack: (h: (() => boolean) | undefined) => this.registerBack('webDavSync', h)
         })
       }
 
@@ -3608,7 +4157,7 @@ struct Index {
             .margin({
               left: this.windowSafeInsets.safeLeft,
               right: this.windowSafeInsets.safeRight,
-              bottom: this.showTabSwitcher ? 68 : ((this.activePanel !== ActivePanelType.NONE || this.showDownloads || this.showAdBlockRulesSheet || this.showSiteSettingsOverlay) ? 16 : this.viewport.snackbarBottomMargin)
+              bottom: this.showTabSwitcher ? 68 : ((this.activePanel !== ActivePanelType.NONE || this.showDownloads || this.showAdBlockRulesSheet || this.showSiteSettingsOverlay || this.showWebDavSyncSheet) ? 16 : this.viewport.snackbarBottomMargin)
             })
             .onClick(() => {})
             .transition(snackbarTransition(this.reducedMotion))

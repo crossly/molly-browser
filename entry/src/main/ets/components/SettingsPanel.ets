@@ -1,7 +1,7 @@
 import {
-  BrowserSettings, cloneSettings, CN_SEARCH_ENGINES, createDefaultSettings, FabPositionMode, GLOBAL_SEARCH_ENGINES,
-  isValidCustomSearchTemplate, RenderModeSetting, resolveSearchEngineOption, SearchEngineId, SearchEngineOption,
-  ThemeMode, ToolbarPosition, UserAgentPresetId
+  BrowserSettings, cloneSettings, CN_SEARCH_ENGINES, createDefaultSettings, createDefaultWebDavConfig, FabPositionMode,
+  GLOBAL_SEARCH_ENGINES, isValidCustomSearchTemplate, RenderModeSetting, resolveSearchEngineOption, SearchEngineId,
+  SearchEngineOption, ThemeMode, ToolbarPosition, UserAgentPresetId, WebDavSyncConfig
 } from '../model/BrowserTypes';
 import {
   BrowserPalette, fastMotion, inlineRevealTransition, MOTION_MICRO,
@@ -13,6 +13,7 @@ import {
 } from '../model/LayoutMetrics';
 import { UserAgentManager, UserAgentPreset } from '../engine/UserAgentManager';
 import { GripAwarenessService, GripDetectionSource, GripHand } from '../services/GripAwarenessService';
+import { WebDavSyncService } from '../services/WebDavSyncService';
 import { SectionHeaderRow, SwitchSettingRow } from './OverlayPrimitives';
 
 interface SegmentItem { key: string; label: string; }
@@ -32,6 +33,8 @@ export struct SettingsPanel {
   @Prop layout: LayoutMetrics = createDefaultLayoutMetrics();
   @Prop adBlockRuleCount: number = 0;
   @Prop sitePermissionOverrideCount: number = 0;
+  @Prop webDavConfig: WebDavSyncConfig = createDefaultWebDavConfig();
+  @Prop webDavSyncing: boolean = false;
   @Prop topInset: number = 0;
   @State customUaDraft: string = '';
   @State customSearchNameDraft: string = '';
@@ -43,6 +46,7 @@ export struct SettingsPanel {
   onOpenPerformanceCenter: () => void = () => {};
   onOpenAdBlockRules: () => void = () => {};
   onOpenSiteSettings: () => void = () => {};
+  onOpenWebDavSync: () => void = () => {};
   onOpenPrivacyPolicy: () => void = () => {};
   onCopyUserAgent: (ua: string) => void = () => {};
   onRequestClearCache: () => void = () => {};
@@ -114,7 +118,7 @@ export struct SettingsPanel {
       return '仅阔直板、折叠展开与平板生效；合盖或窄屏自动回退上方所选布局';
     }
     if (isSideFloatingSupported(this.layout.formFactor)) {
-      return `当前形态已生效 · 侧边 3 键竖胶囊，状态栏随网页融合（合盖自动回退「${this.toolbarPosLabel()}」）`;
+      return `当前形态已生效 · 极简液态竖胶囊（搜索直达 · 刷新/回顶变形 · 站点盾牌），合盖自动回退「${this.toolbarPosLabel()}」`;
     }
     return `当前为${GripAwarenessService.getFormFactorLabel(this.layout.formFactor)}，已自动回退为「${this.toolbarPosLabel()}」`;
   }
@@ -123,6 +127,14 @@ export struct SettingsPanel {
     return (this.settings.sideFloatingToolbar && isSideFloatingSupported(this.layout.formFactor))
       ? '网页下滑时侧边胶囊自动半透明贴边收敛，上滑即刻恢复'
       : '网页下滑平滑收起，上滑立即跟手呼出';
+  }
+
+  private webDavSubText(): string {
+    if (this.webDavSyncing) { return '正在与 WebDAV 云端合并书签...'; }
+    if (!this.webDavConfig.enabled) { return '支持坚果云、Nextcloud、NAS 等标准 WebDAV 加密同步书签'; }
+    const provider = WebDavSyncService.getProviderDisplayName(this.webDavConfig);
+    if (this.webDavConfig.lastError.length > 0) { return `已开启（${provider}）· 上次同步异常，点击检查配置`; }
+    return `已开启（${provider}）· 上次同步 ${WebDavSyncService.formatRelativeSyncTime(this.webDavConfig.lastSyncAt)}`;
   }
 
   @Styles private cardSurface() {
@@ -382,7 +394,7 @@ export struct SettingsPanel {
           SwitchSettingRow({ palette: this.palette, icon: $r('app.media.ic_shield'), title: '网页净化与广告拦截', sub: 'EasyList 原生内核过滤、网页元素隐藏与广告弹窗拦截', isOn: this.settings.adBlockEnabled, onToggle: (v: boolean) => this.patch((d: BrowserSettings) => { d.adBlockEnabled = v; }) })
           if (this.settings.adBlockEnabled) {
             this.CardDivider()
-            this.ActionRow(undefined, $r('sys.symbol.checkmark_shield_fill'), '广告拦截规则与高级防护', () => `已生效 ${this.adBlockRuleCount} 条规则 · 自定义规则、订阅与白名单`, 'normal', true, () => this.onOpenAdBlockRules())
+            this.ActionRow(undefined, $r('sys.symbol.checkmark_shield_fill'), '广告拦截规则与高级防护', () => `已生效 ${this.adBlockRuleCount} 条规则 · AI 智能去广告${this.settings.adBlockAiEnabled ? '已开' : '已关'}`, 'normal', true, () => this.onOpenAdBlockRules())
           }
           this.CardDivider()
           this.ActionRow(
@@ -414,8 +426,10 @@ export struct SettingsPanel {
           SwitchSettingRow({ palette: this.palette, icon: $r('app.media.ic_desktop'), title: '轻载单渲染进程优化（推荐）', sub: '多标签共享内核渲染进程降低内存（重启生效）', isOn: this.settings.renderMode === RenderModeSetting.BALANCED_SINGLE, onToggle: (v: boolean) => this.patch((d: BrowserSettings) => { d.renderMode = v ? RenderModeSetting.BALANCED_SINGLE : RenderModeSetting.ISOLATED_MULTI; }) })
         }.cardSurface()
 
-        SectionHeaderRow({ palette: this.palette, title: '隐私与关于', sub: '' })
+        SectionHeaderRow({ palette: this.palette, title: '数据同步与隐私', sub: '' })
         Column() {
+          this.ActionRow(undefined, $r('sys.symbol.icloud_badge_arrow_2_circlepath'), 'WebDAV 书签云同步', () => this.webDavSubText(), 'normal', true, () => this.onOpenWebDavSync())
+          this.CardDivider()
           this.ActionRow(undefined, $r('sys.symbol.checkmark_shield_fill'), '隐私政策与权限说明', () => `纯本地运行 · 零账号与三方统计 SDK · ${AppVersion.DISPLAY_VERSION}`, 'normal', true, () => this.onOpenPrivacyPolicy())
           this.CardDivider()
           this.ActionRow(undefined, $r('sys.symbol.trash'), '清除浏览缓存与 Cookie', () => '释放本地磁盘缓存并退出已登录站点', 'danger', false, () => this.onRequestClearCache())

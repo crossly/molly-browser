@@ -33,6 +33,28 @@ isMaster
 audioOnly
 variants
 audioVariants
+# L4 AI Shield bridge payloads & .mollybin binary header metadata
+uid
+probability
+suggestedSelector
+previewText
+hiddenCount
+scannedCount
+lastPassMs
+model_type
+version
+num_features
+num_mean
+num_std
+temperature
+threshold_balanced
+threshold_safe
+tensors
+shape
+dtype
+scale
+offset
+length
 
 # 2. HarmonyOS Want parameters, Notification template keys & dynamic Record keys
 mollyAction
@@ -55,12 +77,16 @@ autoHideToolbar
 pullToRefreshEnabled
 themeMode
 searchEngine
+customSearchEngineName
+customSearchEngineTemplate
 renderMode
 memorySaverEnabled
 maxLiveTabs
 desktopModeDefault
 adBlockEnabled
 adBlockBlockPopups
+adBlockAiEnabled
+adBlockAiMode
 blockAppSchemes
 userAgentPreset
 customUserAgent
@@ -108,6 +134,23 @@ defaults
 overrides
 origin
 decision
+# WebDavSyncConfig / WebDavBookmarkPayload / WebDavBookmarkEntry / WebDavTombstone
+schema
+deviceId
+bookmarks
+tombstones
+key
+deletedAt
+preset
+serverUrl
+remotePath
+username
+autoSync
+lastSyncAt
+lastEtag
+lastSummary
+localDirty
+lastSyncedFingerprint
 
 # 4. External Chrome JSON bookmark import keys
 roots
@@ -119,6 +162,7 @@ clearTouchSheen
 emitConfirming
 onAppForegroundChanged
 onCloseSeqChange
+onCollapsedChanged
 onEnabledChanged
 onEngineChange
 onFilterTabChange
@@ -132,6 +176,7 @@ onMediaSourceChanged
 onOpenDownloadsRequest
 onPanelTypeChange
 onRevisionChange
+onScrollTopActionChanged
 onSearchQueryChange
 onSelectionChanged
 onStorageReady

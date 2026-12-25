@@ -74,6 +74,8 @@ export const DEFAULT_SHORTCUTS: QuickShortcut[] = [
   { id: 'sc_ohos', title: 'HarmonyOS', url: 'https://developer.huawei.com', monogram: 'H', accentColor: '#0A59F7' }
 ];
 
+export type AdBlockAiMode = 'safe' | 'balanced' | 'aggressive';
+
 export interface BrowserSettings {
   toolbarPosition: ToolbarPosition;
   sideFloatingToolbar: boolean;
@@ -90,6 +92,8 @@ export interface BrowserSettings {
   desktopModeDefault: boolean;
   adBlockEnabled: boolean;
   adBlockBlockPopups: boolean;
+  adBlockAiEnabled: boolean;
+  adBlockAiMode: AdBlockAiMode;
   blockAppSchemes: boolean;
   userAgentPreset: UserAgentPresetId;
   customUserAgent: string;
@@ -130,6 +134,8 @@ export function createDefaultSettings(): BrowserSettings {
     desktopModeDefault: false,
     adBlockEnabled: true,
     adBlockBlockPopups: true,
+    adBlockAiEnabled: true,
+    adBlockAiMode: 'safe',
     blockAppSchemes: true,
     userAgentPreset: UserAgentPresetId.CHROME_MOBILE,
     customUserAgent: '',
@@ -162,6 +168,8 @@ export function cloneSettings(s: BrowserSettings): BrowserSettings {
     desktopModeDefault: s.desktopModeDefault,
     adBlockEnabled: s.adBlockEnabled,
     adBlockBlockPopups: s.adBlockBlockPopups,
+    adBlockAiEnabled: s.adBlockAiEnabled,
+    adBlockAiMode: s.adBlockAiMode,
     blockAppSchemes: s.blockAppSchemes,
     userAgentPreset: s.userAgentPreset,
     customUserAgent: s.customUserAgent,
@@ -174,7 +182,61 @@ export function cloneSettings(s: BrowserSettings): BrowserSettings {
   };
 }
 
-export interface BookmarkItem { id: string; title: string; url: string; createdAt: number; folder?: string; }
+export interface BookmarkItem { id: string; title: string; url: string; createdAt: number; updatedAt?: number; folder?: string; }
+export type WebDavPresetId = 'jianguoyun' | 'nextcloud' | 'alist' | 'custom';
+export interface WebDavTombstone {
+  key: string;
+  deletedAt: number;
+}
+export interface WebDavSyncConfig {
+  enabled: boolean;
+  preset: WebDavPresetId;
+  serverUrl: string;
+  remotePath: string;
+  username: string;
+  autoSync: boolean;
+  deviceId: string;
+  lastSyncAt: number;
+  lastEtag: string;
+  lastError: string;
+  lastSummary: string;
+  localDirty: boolean;
+  lastSyncedFingerprint: string;
+}
+export function createDefaultWebDavConfig(): WebDavSyncConfig {
+  return {
+    enabled: false,
+    preset: 'jianguoyun',
+    serverUrl: 'https://dav.jianguoyun.com/dav/',
+    remotePath: 'Molly/molly-bookmarks-v1.json',
+    username: '',
+    autoSync: true,
+    deviceId: '',
+    lastSyncAt: 0,
+    lastEtag: '',
+    lastError: '',
+    lastSummary: '',
+    localDirty: false,
+    lastSyncedFingerprint: ''
+  };
+}
+export function cloneWebDavConfig(c: WebDavSyncConfig): WebDavSyncConfig {
+  return {
+    enabled: c.enabled,
+    preset: c.preset,
+    serverUrl: c.serverUrl,
+    remotePath: c.remotePath,
+    username: c.username,
+    autoSync: c.autoSync,
+    deviceId: c.deviceId,
+    lastSyncAt: c.lastSyncAt,
+    lastEtag: c.lastEtag,
+    lastError: c.lastError,
+    lastSummary: c.lastSummary,
+    localDirty: c.localDirty,
+    lastSyncedFingerprint: c.lastSyncedFingerprint
+  };
+}
 export interface HistoryItem { id: string; title: string; url: string; visitedAt: number; }
 export interface OfflinePageItem { id: string; title: string; url: string; filePath: string; }
 export interface AdBlockSubscription {
