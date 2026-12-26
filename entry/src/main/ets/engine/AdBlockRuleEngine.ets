@@ -3,6 +3,7 @@
  * and on-demand interactive element picker script builder.
  * Zero HarmonyOS runtime dependencies — 100% deterministic & unit-testable.
  */
+import { tr } from '../theme/I18n';
 
 export interface DomainCosmeticEntry {
   selector: string;
@@ -1248,6 +1249,13 @@ window.__mollyAbStop=function(){
    */
   public static buildElementPickerScript(bridgeName: string): string {
     const safeBridge = JSON.stringify(bridgeName);
+    const pickerTitle = JSON.stringify(tr('点按网页中要隐藏的广告或浮层', 'Tap an ad or overlay to hide'));
+    const pickerHint = JSON.stringify(tr('可正常滑动滚屏，轻点目标后微调父级并确认隐藏', 'Scroll normally, tap an element, adjust parent, then hide'));
+    const cancelLabel = JSON.stringify(tr('取消', 'Cancel'));
+    const parentLabel = JSON.stringify(tr('选父级', 'Parent'));
+    const confirmLabel = JSON.stringify(tr('隐藏此元素', 'Hide Element'));
+    const rulePrefix = JSON.stringify(tr('规则：', 'Rule: '));
+    const invalidRuleText = JSON.stringify(tr('无法生成有效规则', 'Cannot generate a valid rule'));
     return `(function(){
 if(window.__mollyPickerCleanup){window.__mollyPickerCleanup();return;}
 var BR=${safeBridge};
@@ -1260,14 +1268,14 @@ box.id='__molly_picker_box';
 box.style.cssText='position:fixed;z-index:2147483646;pointer-events:none;border:2px solid #1A73E8;background:rgba(26,115,232,0.18);border-radius:6px;transition:all 90ms ease-out;display:none;box-sizing:border-box;';
 var hud=document.createElement('div');
 hud.id='__molly_picker_hud';
-hud.style.cssText='position:fixed;left:12px;right:12px;bottom:18px;z-index:2147483647;background:rgba(28,30,36,0.94);color:#FFF;border-radius:16px;padding:12px 14px;font-family:-apple-system,BlinkMacSystemFont,sans-serif;font-size:13px;box-shadow:0 8px 28px rgba(0,0,0,0.38);backdrop-filter:blur(12px);display:flex;flex-direction:column;gap:10px;max-width:440px;margin:0 auto;';
+hud.style.cssText='position:fixed;left:12px;right:12px;bottom:calc(env(safe-area-inset-bottom, 0px) + 28px);z-index:2147483647;background:rgba(28,30,36,0.94);color:#FFF;border-radius:16px;padding:12px 14px;font-family:-apple-system,BlinkMacSystemFont,sans-serif;font-size:13px;box-shadow:0 8px 28px rgba(0,0,0,0.38);backdrop-filter:blur(12px);display:flex;flex-direction:column;gap:10px;max-width:440px;margin:0 auto;';
 var info=document.createElement('div');
 info.style.cssText='display:flex;flex-direction:column;gap:2px;';
 var title=document.createElement('div');
-title.textContent='点按网页中要隐藏的广告或浮层';
+title.textContent=${pickerTitle};
 title.style.cssText='font-weight:600;font-size:13.5px;color:#FFF;';
 var selEl=document.createElement('div');
-selEl.textContent='可正常滑动滚屏，轻点目标后微调父级并确认隐藏';
+selEl.textContent=${pickerHint};
 selEl.style.cssText='font-size:11.5px;color:rgba(255,255,255,0.72);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;';
 info.appendChild(title);info.appendChild(selEl);
 var row=document.createElement('div');
@@ -1278,9 +1286,9 @@ function mkBtn(txt,bg,fg){
   b.style.cssText='border:none;border-radius:14px;padding:7px 13px;font-size:12.5px;font-weight:500;background:'+bg+';color:'+fg+';cursor:pointer;';
   return b;
 }
-var btnCancel=mkBtn('取消','rgba(255,255,255,0.14)','#FFF');
-var btnParent=mkBtn('选父级','rgba(255,255,255,0.14)','#FFF');
-var btnConfirm=mkBtn('隐藏此元素','#1A73E8','#FFF');
+var btnCancel=mkBtn(${cancelLabel},'rgba(255,255,255,0.14)','#FFF');
+var btnParent=mkBtn(${parentLabel},'rgba(255,255,255,0.14)','#FFF');
+var btnConfirm=mkBtn(${confirmLabel},'#1A73E8','#FFF');
 btnParent.disabled=true;btnParent.style.opacity='0.45';
 btnConfirm.disabled=true;btnConfirm.style.opacity='0.45';
 row.appendChild(btnCancel);row.appendChild(btnParent);row.appendChild(btnConfirm);
@@ -1365,7 +1373,7 @@ function selectEl(el){
   target=el;
   updateBox();
   var s=buildSel(el);
-  selEl.textContent=s?('规则：'+host+'##'+s):'无法生成有效规则';
+  selEl.textContent=s?(${rulePrefix}+host+'##'+s):${invalidRuleText};
   btnConfirm.disabled=!s;btnConfirm.style.opacity=s?'1':'0.45';
   var hasParent=!!(el.parentElement&&el.parentElement!==document.body&&el.parentElement!==document.documentElement);
   btnParent.disabled=!hasParent;btnParent.style.opacity=hasParent?'1':'0.45';

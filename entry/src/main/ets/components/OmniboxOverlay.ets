@@ -1,15 +1,18 @@
 import {
-  buildSearchUrl, HistoryItem, isValidCustomSearchTemplate, OmniboxRecentEntry, OmniboxSuggestion,
-  resolveSearchEngineOption, SEARCH_ENGINES, SearchEngineId, SearchEngineOption, ToolbarPosition
+  buildSearchUrl, CN_SEARCH_ENGINES, getSearchEngineLabel, GLOBAL_SEARCH_ENGINES, HistoryItem,
+  isValidCustomSearchTemplate, OmniboxRecentEntry, OmniboxSuggestion, resolveSearchEngineOption,
+  SearchEngineId, SearchEngineOption, ToolbarPosition
 } from '../model/BrowserTypes';
 import { createDefaultLayoutMetrics, createDefaultWindowSafeInsets, LayoutMetrics, WindowSafeInsets } from '../model/LayoutMetrics';
 import { BrowserPalette, fastMotion, fireHaptic, fullPageTransition, HAPTIC_TICK, MOTION_MICRO } from '../theme/BrowserTheme';
+import { I18n, trLang } from '../theme/I18n';
 import { UrlHelper } from '../engine/UrlHelper';
 import { CircleIconBtn, ConfirmDialog, EmptyStateView, SiteFavicon } from './OverlayPrimitives';
 
 @Component
 export struct OmniboxOverlay {
   @StorageProp('windowSafeInsets') windowSafeInsets: WindowSafeInsets = createDefaultWindowSafeInsets();
+  @StorageProp('appIsZh') @Watch('rebuildSuggestions') isZh: boolean = I18n.isZh();
   @Prop palette: BrowserPalette; @Prop toolbarPosition: ToolbarPosition = ToolbarPosition.BOTTOM;
   @Prop layout: LayoutMetrics = createDefaultLayoutMetrics(); @Prop initialUrl: string = ''; @Prop currentTitle: string = '';
   @Prop isIncognito: boolean = false; @Prop @Watch('onEngineChange') searchEngine: SearchEngineId = SearchEngineId.BAIDU;
@@ -49,6 +52,8 @@ export struct OmniboxOverlay {
     this.clearSuggestDebounce();
     if (this.focusTimerId !== -1) { clearTimeout(this.focusTimerId); this.focusTimerId = -1; }
   }
+
+  private t(zh: string, en: string): string { return trLang(this.isZh, zh, en); }
 
   private clearSuggestDebounce(): void {
     if (this.suggestTimerId !== -1) { clearTimeout(this.suggestTimerId); this.suggestTimerId = -1; }
@@ -94,13 +99,14 @@ export struct OmniboxOverlay {
 
     const list: OmniboxSuggestion[] = [];
     const engine = resolveSearchEngineOption(this.searchEngine, this.customSearchEngineName, this.customSearchEngineTemplate);
+    const engineLabel = getSearchEngineLabel(engine, this.isZh);
     if (isFiltering) {
       if (isUrl) {
         const resolved = UrlHelper.resolveInput(query, this.searchEngine, this.customSearchEngineName, this.customSearchEngineTemplate);
-        list.push({ kind: 'url', title: query, subtitle: `直接访问 ${resolved}`, targetUrl: resolved, fillText: query });
+        list.push({ kind: 'url', title: query, subtitle: this.t(`直接访问 ${resolved}`, `Go to ${resolved}`), targetUrl: resolved, fillText: query });
       }
       list.push({
-        kind: 'search', title: query, subtitle: `使用 ${engine.name} 搜索`,
+        kind: 'search', title: query, subtitle: this.t(`使用 ${engineLabel} 搜索`, `Search with ${engineLabel}`),
         targetUrl: buildSearchUrl(engine, query), fillText: query
       });
     }
@@ -121,7 +127,7 @@ export struct OmniboxOverlay {
         addedRecent++;
         if (rec.kind === 'search') {
           list.push({
-            id: rec.id, kind: 'recent_search', title: rec.query, subtitle: `最近搜索 · ${engine.name}`,
+            id: rec.id, kind: 'recent_search', title: rec.query, subtitle: this.t(`最近搜索 · ${engineLabel}`, `Recent search · ${engineLabel}`),
             targetUrl: buildSearchUrl(engine, rec.query), fillText: rec.query
           });
         } else {
@@ -162,7 +168,7 @@ export struct OmniboxOverlay {
       CircleIconBtn({ icon: $r('app.media.ic_back'), iconColor: this.palette.iconPrimary, btnSize: 36, iconSize: 20, onTap: () => this.onDismiss() })
       Row({ space: 6 }) {
         Image(this.inputLooksLikeUrl ? $r('app.media.ic_globe') : $r('app.media.ic_search')).width(16).height(16).fillColor(this.palette.accent).margin({ left: 10 })
-        TextInput({ text: this.inputText, placeholder: '搜索或输入网址', controller: this.inputController })
+        TextInput({ text: this.inputText, placeholder: this.t('搜索或输入网址', 'Search or enter URL'), controller: this.inputController })
           .id('molly_omnibox_input').defaultFocus(true).fontSize(15)
           .fontColor(this.palette.textPrimary).placeholderColor(this.palette.textSecondary).caretColor(this.palette.accent).backgroundColor(Color.Transparent)
           .enterKeyType(EnterKeyType.Go).layoutWeight(1).height(40).padding({ left: 2, right: 2 })
@@ -194,7 +200,7 @@ export struct OmniboxOverlay {
   }
 
   @Builder private EngineQuickChip(eng: SearchEngineOption) {
-    Text(eng.name)
+    Text(getSearchEngineLabel(eng, this.isZh))
       .fontSize(12.5)
       .fontWeight(this.searchEngine === eng.id ? FontWeight.Medium : FontWeight.Normal)
       .fontColor(this.searchEngine === eng.id ? this.palette.accent : this.palette.textPrimary)
@@ -207,7 +213,10 @@ export struct OmniboxOverlay {
 
   private quickEngines(): SearchEngineOption[] {
     const list: SearchEngineOption[] = [];
-    for (let i = 0; i < SEARCH_ENGINES.length; i++) { list.push(SEARCH_ENGINES[i]); }
+    const first = this.isZh ? CN_SEARCH_ENGINES : GLOBAL_SEARCH_ENGINES;
+    const second = this.isZh ? GLOBAL_SEARCH_ENGINES : CN_SEARCH_ENGINES;
+    for (let i = 0; i < first.length; i++) { list.push(first[i]); }
+    for (let i = 0; i < second.length; i++) { list.push(second[i]); }
     if (isValidCustomSearchTemplate(this.customSearchEngineTemplate)) {
       list.push(resolveSearchEngineOption(SearchEngineId.CUSTOM, this.customSearchEngineName, this.customSearchEngineTemplate));
     }
@@ -220,7 +229,7 @@ export struct OmniboxOverlay {
         Row({ space: 6 }) {
           ForEach(this.quickEngines(), (eng: SearchEngineOption) => {
             this.EngineQuickChip(eng)
-          }, (eng: SearchEngineOption) => eng.id)
+          }, (eng: SearchEngineOption) => `${eng.id}_${this.isZh ? 1 : 0}`)
         }.padding({ left: 14, right: 14, top: 7, bottom: 7 })
       }.scrollable(ScrollDirection.Horizontal).scrollBar(BarState.Off).width('100%').backgroundColor(this.palette.surfaceElevated)
         .border({ width: { bottom: 0.5 }, color: this.palette.divider }).transition(TransitionEffect.OPACITY.animation(fastMotion(MOTION_MICRO)))
@@ -265,15 +274,15 @@ export struct OmniboxOverlay {
       EmptyStateView({
         palette: this.palette,
         icon: $r('app.media.ic_search'),
-        title: '搜索或输入网址',
-        subtitle: '最近通过这里搜索或直接访问的页面将展示在此处'
+        title: this.t('搜索或输入网址', 'Search or enter URL'),
+        subtitle: this.t('最近通过这里搜索或直接访问的页面将展示在此处', 'Recent searches and visited sites will appear here')
       })
     } else {
       Column() {
         if (this.showingRecentHeader) {
           Row() {
-            Text('最近搜索与访问').fontSize(12).fontWeight(FontWeight.Medium).fontColor(this.palette.textSecondary).layoutWeight(1)
-            Text('清空').fontSize(12).fontWeight(FontWeight.Medium).fontColor(this.palette.danger)
+            Text(this.t('最近搜索与访问', 'Recent searches & visits')).fontSize(12).fontWeight(FontWeight.Medium).fontColor(this.palette.textSecondary).layoutWeight(1)
+            Text(this.t('清空', 'Clear')).fontSize(12).fontWeight(FontWeight.Medium).fontColor(this.palette.danger)
               .padding({ left: 8, right: 4, top: 4, bottom: 4 })
               .onClick(() => {
                 fireHaptic(HAPTIC_TICK);
@@ -291,8 +300,8 @@ export struct OmniboxOverlay {
               this.SuggestionRow(item)
             }
           }, (item: OmniboxSuggestion) => item.id
-            ? `${item.kind}_${item.id}_${this.searchEngine}`
-            : ((item.kind === 'search' || item.kind === 'url') ? `${item.kind}_${item.title}_${this.searchEngine}` : `${item.kind}_${item.targetUrl}`))
+            ? `${item.kind}_${item.id}_${this.searchEngine}_${this.isZh ? 1 : 0}`
+            : ((item.kind === 'search' || item.kind === 'url') ? `${item.kind}_${item.title}_${this.searchEngine}_${this.isZh ? 1 : 0}` : `${item.kind}_${item.targetUrl}_${this.isZh ? 1 : 0}`))
         }.width('100%').layoutWeight(1).edgeEffect(EdgeEffect.Spring).divider({ strokeWidth: 0.5, color: this.palette.divider, startMargin: 60, endMargin: 16 })
       }.width('100%').layoutWeight(1)
     }
@@ -313,9 +322,9 @@ export struct OmniboxOverlay {
       if (this.confirmingClearRecent) {
         ConfirmDialog({
           palette: this.palette,
-          title: '清空最近搜索与访问？',
-          message: `将清除全部 ${this.omniboxRecent.length} 条最近搜索与访问记录，清除后无法恢复。`,
-          confirmLabel: '确认清空',
+          title: this.t('清空最近搜索与访问？', 'Clear recent searches & visits?'),
+          message: this.t(`将清除全部 ${this.omniboxRecent.length} 条最近搜索与访问记录，清除后无法恢复。`, `This will permanently clear all ${this.omniboxRecent.length} recent items.`),
+          confirmLabel: this.t('确认清空', 'Clear'),
           danger: true,
           onCancel: () => { this.confirmingClearRecent = false; },
           onConfirm: () => { this.confirmingClearRecent = false; this.onClearRecent(); }

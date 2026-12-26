@@ -1,5 +1,5 @@
 // HarmonyOS responsive breakpoint, real-time window geometry & unified viewport/chrome insets model
-import { isBottomToolbar, ToolbarPosition } from './BrowserTypes';
+import { isBottomToolbar, SIDE_DOCK_RATIO_MAX, SIDE_DOCK_RATIO_MIN, ToolbarPosition } from './BrowserTypes';
 
 export type WidthBreakpoint = 'xs' | 'sm' | 'md' | 'lg';
 export type ScreenFormFactor = 'cover_square' | 'compact_phone' | 'wide_phone' | 'phone_landscape' | 'fold_expanded' | 'fold_half' | 'tablet_wide';
@@ -64,6 +64,17 @@ export interface ChromeViewportMetrics {
   sideDockLeftMargin: number;
   sideDockRightMargin: number;
   sideDockSafeVerticalInset: number;
+}
+
+export interface SnackbarLayoutMetrics {
+  alignContent: Alignment;
+  mirrorActionLeft: boolean;
+  widthVp: number;
+  marginLeft: number;
+  marginRight: number;
+  bottomMargin: number;
+  padLeft: number;
+  padRight: number;
 }
 
 interface FormFactorSpec {
@@ -195,14 +206,15 @@ export function resolveChromeViewportMetrics(
   activeIsNewTab: boolean,
   isFullScreenVideo: boolean,
   showFindBar: boolean,
-  sideFloatingToolbar: boolean = false
+  sideFloatingToolbar: boolean = false,
+  isElementPickerActive: boolean = false
 ): ChromeViewportMetrics {
   const effectiveToolbarPosition: ToolbarPosition =
     ((sideFloatingToolbar || toolbarPosition === ToolbarPosition.SIDE_FLOATING) && isSideFloatingSupported(layout.formFactor))
       ? ToolbarPosition.SIDE_FLOATING
       : (toolbarPosition === ToolbarPosition.SIDE_FLOATING ? ToolbarPosition.BOTTOM : toolbarPosition);
   const isSideDock = effectiveToolbarPosition === ToolbarPosition.SIDE_FLOATING;
-  const effectiveToolbarVisible = !isFullScreenVideo && !showFindBar && (isToolbarVisible || activeIsNewTab || !autoHideToolbar);
+  const effectiveToolbarVisible = !isFullScreenVideo && !showFindBar && !isElementPickerActive && (isToolbarVisible || activeIsNewTab || !autoHideToolbar);
   const fixedToolbarHeight = Math.max(46, layout.toolbarHeight - 4);
   const floatingCapHeight = layout.toolbarHeight + 6;
   const floatingBottomPad = insets.navMode === 'gesture' ? 4 : 8;
@@ -225,14 +237,14 @@ export function resolveChromeViewportMetrics(
     ? (shouldExpandWebBottom ? EDGES_TOP_BOTTOM : EDGES_TOP)
     : (shouldExpandWebBottom ? EDGES_BOTTOM : EDGES_NONE);
 
+  // FindInPageBar is a true floating glass pill overlaid on top of the webpage — never shrink/push the web viewport
   const findBarClearance = 58;
-  const webPadTop = (!isFullScreenVideo && effectiveToolbarPosition === ToolbarPosition.TOP)
-    ? (showFindBar ? findBarClearance : (effectiveToolbarVisible ? layout.toolbarHeight : 0))
+  const webPadTop = (!isFullScreenVideo && effectiveToolbarPosition === ToolbarPosition.TOP && effectiveToolbarVisible)
+    ? layout.toolbarHeight
     : 0;
 
-  const webPadBottom = (!isFullScreenVideo && !activeIsNewTab && effectiveToolbarPosition === ToolbarPosition.BOTTOM_FIXED)
-    ? (showFindBar ? findBarClearance : (effectiveToolbarVisible ? fixedToolbarHeight : 0))
-    : 0;
+  const webPadBottom = (!isFullScreenVideo && !activeIsNewTab && effectiveToolbarPosition === ToolbarPosition.BOTTOM_FIXED && effectiveToolbarVisible)
+    ? fixedToolbarHeight : 0;
 
   const chromeTopBelowSafe = isFullScreenVideo ? 0 : (effectiveToolbarPosition === ToolbarPosition.TOP
     ? (showFindBar ? findBarClearance : (effectiveToolbarVisible ? layout.toolbarHeight : 0))
@@ -302,6 +314,74 @@ export function resolveChromeViewportMetrics(
     sideDockLeftMargin,
     sideDockRightMargin,
     sideDockSafeVerticalInset
+  };
+}
+
+export function resolveSnackbarLayout(
+  layout: LayoutMetrics,
+  insets: WindowSafeInsets,
+  viewport: ChromeViewportMetrics,
+  smartAdaptiveLayout: boolean,
+  lockedHand: 'left' | 'right',
+  sideDockRatioY: number,
+  bottomMargin: number,
+  hasBlockingChrome: boolean,
+  sideDockVisible: boolean,
+  sideDockHeightVp: number = 212
+): SnackbarLayoutMetrics {
+  const mirrorActionLeft = smartAdaptiveLayout && lockedHand === 'left';
+  const isSideDock = viewport.effectiveToolbarPosition === ToolbarPosition.SIDE_FLOATING;
+
+  let anchor: 'left' | 'right' | 'center' = 'center';
+  if (isSideDock && !hasBlockingChrome) {
+    anchor = mirrorActionLeft ? 'left' : 'right';
+  } else if (layout.floatingBarSideAnchor && smartAdaptiveLayout) {
+    anchor = mirrorActionLeft ? 'left' : 'right';
+  }
+
+  let marginLeft = insets.safeLeft;
+  let marginRight = insets.safeRight;
+
+  if (anchor !== 'center') {
+    marginLeft = viewport.sideDockLeftMargin;
+    marginRight = viewport.sideDockRightMargin;
+  }
+
+  // In SIDE_FLOATING mode, avoid overlapping the vertical side dock when it sits near the bottom snackbar band
+  if (isSideDock && sideDockVisible && !hasBlockingChrome) {
+    const availH = Math.max(240, layout.heightVp - viewport.sideDockSafeVerticalInset);
+    const dockH = Math.max(126, sideDockHeightVp);
+    const dockBoxH = dockH + 6;
+    const minY = 16;
+    const maxY = Math.max(minY, availH - 24 - dockBoxH);
+    const clampedRatio = Math.max(SIDE_DOCK_RATIO_MIN, Math.min(SIDE_DOCK_RATIO_MAX, sideDockRatioY));
+    const dockTopY = Math.max(minY, Math.min(maxY, Math.round(minY + (maxY - minY) * clampedRatio)));
+    const dockBottomFromSafeBottom = availH - (dockTopY + dockH);
+    const snackbarTopClearance = bottomMargin + 48 + 10;
+    if (dockBottomFromSafeBottom < snackbarTopClearance) {
+      const sideDockClearance = 56; // 46vp dock width + 10vp breathing gap
+      if (mirrorActionLeft) {
+        marginLeft = viewport.sideDockLeftMargin + sideDockClearance;
+      } else {
+        marginRight = viewport.sideDockRightMargin + sideDockClearance;
+      }
+    }
+  }
+
+  const effectiveLeftGutter = anchor === 'center' ? Math.max(12, insets.safeLeft) : marginLeft;
+  const effectiveRightGutter = anchor === 'center' ? Math.max(12, insets.safeRight) : marginRight;
+  const availW = Math.max(200, Math.round(layout.widthVp - effectiveLeftGutter - effectiveRightGutter));
+  const widthVp = Math.min(Math.round(layout.widthVp * 0.92), layout.sheetMaxWidth, 440, availW);
+
+  return {
+    alignContent: anchor === 'left' ? Alignment.BottomStart : (anchor === 'right' ? Alignment.BottomEnd : Alignment.Bottom),
+    mirrorActionLeft,
+    widthVp,
+    marginLeft,
+    marginRight,
+    bottomMargin,
+    padLeft: mirrorActionLeft ? 10 : 16,
+    padRight: mirrorActionLeft ? 16 : 10
   };
 }
 

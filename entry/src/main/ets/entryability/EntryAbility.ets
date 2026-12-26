@@ -8,6 +8,7 @@ import { StorageService } from '../services/StorageService';
 import { ShortcutService } from '../services/ShortcutService';
 import { DownloadNotificationService } from '../services/DownloadNotificationService';
 import { applySystemBarStyle, resolvePalette, syncAppColorMode } from '../theme/BrowserTheme';
+import { I18n } from '../theme/I18n';
 import { ThemeMode } from '../model/BrowserTypes';
 import {
   buildWindowSafeInsets, createDefaultWindowSafeInsets, WindowSafeInsets, windowSafeInsetsEqual
@@ -29,6 +30,7 @@ export default class EntryAbility extends UIAbility {
   };
 
   onCreate(want: Want, _launchParam: AbilityConstant.LaunchParam): void {
+    I18n.init(this.context.config.language);
     const isDark = this.context.config.colorMode === ConfigurationConstant.ColorMode.COLOR_MODE_DARK;
     AppStorage.setOrCreate<boolean>('systemDarkMode', isDark);
     this.syncReducedMotion();
@@ -98,6 +100,8 @@ export default class EntryAbility extends UIAbility {
   }
 
   onConfigurationUpdate(cfg: Configuration): void {
+    const lang = cfg.language && cfg.language.length > 0 ? cfg.language : this.context.config.language;
+    I18n.updateFromLanguage(lang);
     const savedTheme = StorageService.loadSettings().themeMode;
     if (savedTheme === ThemeMode.SYSTEM &&
       cfg.colorMode !== undefined &&
@@ -135,10 +139,13 @@ export default class EntryAbility extends UIAbility {
   }
 
   onForeground(): void {
+    I18n.updateFromLanguage(this.context.config.language);
     AppStorage.setOrCreate<boolean>('appInForeground', true);
     this.syncReducedMotion();
     if (this.mainWindow) { this.updateWindowMetrics(this.mainWindow); }
-    KernelOptimizer.onAppForeground();
+    if (StorageService.isPrivacyAccepted()) {
+      KernelOptimizer.onAppForeground();
+    }
   }
 
   private syncReducedMotion(force: boolean = false): void {

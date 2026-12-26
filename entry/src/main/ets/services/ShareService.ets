@@ -2,6 +2,7 @@ import { systemShare } from '@kit.ShareKit';
 import { uniformTypeDescriptor as utd } from '@kit.ArkData';
 import { common, Want, wantConstant } from '@kit.AbilityKit';
 import { fileIo, fileUri } from '@kit.CoreFileKit';
+import { tr } from '../theme/I18n';
 
 // Known multi-handler file types whose exact MIME narrows HarmonyOS BMS skill scanning
 // so the system App Chooser pops up noticeably faster without hijacking unknown/package files.
@@ -124,7 +125,7 @@ export class ShareService {
         } catch (_err) {}
       }
       const data = new systemShare.SharedData({
-        utd: dataType, uri: uri, title: fileName.length > 0 ? fileName : '下载文件'
+        utd: dataType, uri: uri, title: fileName.length > 0 ? fileName : tr('下载文件', 'Downloaded File')
       });
       return ShareService.showShare(ctx, data, systemShare.SharePreviewMode.DETAIL);
     } catch (_e) {

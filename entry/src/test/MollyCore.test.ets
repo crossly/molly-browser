@@ -1,10 +1,13 @@
 import { describe, beforeEach, afterEach, it, expect } from '@ohos/hypium';
 import {
-  BookmarkItem, BrowserTab, buildSearchUrl, canCloseTab, countLockedTabsInGroup, evaluateRenderExitAction,
-  getSearchEngineOption, isValidCustomSearchTemplate, partitionTabsForGroupClear, RENDER_EXIT_LOOP_WINDOW_MS,
-  RenderModeSetting, resolveSearchEngineOption, SearchEngineId, shouldAutoCloseDownloadTab, SIDE_DOCK_RATIO_MAX,
-  SIDE_DOCK_RATIO_MIN, tabMountKey, tabNeedsWebRecovery, ThemeMode, ToolbarPosition, UserAgentPresetId, WebDavTombstone
+  BookmarkItem, BrowserTab, buildSearchUrl, canCloseTab, countLockedTabsInGroup, createDefaultSettings,
+  createDefaultWebDavConfig, DEFAULT_SHORTCUTS, DEFAULT_SHORTCUTS_GLOBAL, evaluateRenderExitAction, getDefaultShortcuts,
+  getSearchEngineLabel, getSearchEngineOption, isValidCustomSearchTemplate, partitionTabsForGroupClear,
+  RENDER_EXIT_LOOP_WINDOW_MS, RenderModeSetting, resolveSearchEngineOption, SearchEngineId, shouldAutoCloseDownloadTab,
+  SIDE_DOCK_RATIO_MAX, SIDE_DOCK_RATIO_MIN, tabMountKey, tabNeedsWebRecovery, ThemeMode, ToolbarPosition,
+  UserAgentPresetId, WebDavTombstone
 } from '../main/ets/model/BrowserTypes';
+import { I18n, tr, trLang } from '../main/ets/theme/I18n';
 import { resolvePalette } from '../main/ets/theme/BrowserTheme';
 import { GestureController } from '../main/ets/engine/GestureController';
 import { UrlHelper } from '../main/ets/engine/UrlHelper';
@@ -13,12 +16,11 @@ import { UserAgentManager } from '../main/ets/engine/UserAgentManager';
 import { AppVersion } from '../main/ets/model/AppVersion';
 import {
   buildWindowSafeInsets, classifyFormFactor, isSideFloatingSupported, layoutMetricsEqual, resolveChromeViewportMetrics,
-  resolveLayoutMetrics, resolveWidthBreakpoint, shouldImmersiveTopForFormFactor
+  resolveLayoutMetrics, resolveSnackbarLayout, resolveWidthBreakpoint, shouldImmersiveTopForFormFactor
 } from '../main/ets/model/LayoutMetrics';
 import { AdBlocker } from '../main/ets/engine/AdBlocker';
 import { AdBlockRuleEngine } from '../main/ets/engine/AdBlockRuleEngine';
 import { inferResourceTypeFromRequest, MollyAiNetShield, MollyNetModel } from '../main/ets/engine/MollyAiNetShield';
-import { PerformanceMonitor } from '../main/ets/engine/PerformanceMonitor';
 import { FaviconService } from '../main/ets/services/FaviconService';
 import { ShareService } from '../main/ets/services/ShareService';
 import { BookmarkPortabilityService } from '../main/ets/services/BookmarkPortabilityService';
@@ -26,6 +28,7 @@ import { WEBDAV_SCHEMA_V1, WebDavBookmarkPayload, WebDavSyncService } from '../m
 import { MediaSniffer } from '../main/ets/engine/MediaSniffer';
 import { SitePermissionManager } from '../main/ets/engine/SitePermissionManager';
 import { DownloadManager } from '../main/ets/services/DownloadManager';
+import { OfflineArchiveService } from '../main/ets/services/OfflineArchiveService';
 import { MOLLY_PTR_BRIDGE_NAME, PullRefreshGuard } from '../main/ets/engine/PullRefreshGuard';
 import { MOLLY_THEME_COLOR_BRIDGE, StatusBarColorEngine } from '../main/ets/engine/StatusBarColorEngine';
 
@@ -75,6 +78,10 @@ interface AiStatsBridgeTestObj {
 
 export default function mollyCoreTest(): void {
   describe('UrlHelperTest', () => {
+    beforeEach(() => {
+      I18n.setLocaleForTest('zh');
+    });
+
     it('resolvesExplicitUrlsAndDomains', 0, () => {
       expect(UrlHelper.resolveInput('https://github.com/harmony', SearchEngineId.BING))
         .assertEqual('https://github.com/harmony');
@@ -88,6 +95,8 @@ export default function mollyCoreTest(): void {
         .assertEqual('http://192.168.1.1:3000');
       expect(UrlHelper.resolveInput('about:blank', SearchEngineId.BING))
         .assertEqual('about:blank');
+      expect(UrlHelper.resolveInput('javascript://comment%0Aalert(1)', SearchEngineId.BING))
+        .assertContain('https://cn.bing.com/search?q=');
       expect(UrlHelper.resolveInput('   ', SearchEngineId.BING))
         .assertEqual('');
     });
@@ -152,14 +161,39 @@ export default function mollyCoreTest(): void {
       expect(ResourceAccelerator.isExternalAppScheme('https://t.me/mollybroswer')).assertFalse();
       expect(ResourceAccelerator.isExternalAppScheme('about:blank')).assertFalse();
       expect(ResourceAccelerator.isExternalAppScheme('javascript:void(0)')).assertFalse();
+      expect(ResourceAccelerator.isExternalAppScheme('file:/data/storage/el2/secret')).assertFalse();
+      expect(ResourceAccelerator.isExternalAppScheme('file:///etc/hosts')).assertFalse();
+      expect(ResourceAccelerator.isExternalAppScheme('content://media/external/file/1')).assertFalse();
+      expect(ResourceAccelerator.isExternalAppScheme('datashare:///com.example.data')).assertFalse();
+      expect(ResourceAccelerator.isExternalAppScheme('view-source:https://example.com')).assertFalse();
+      expect(ResourceAccelerator.isBlockedExternalLaunchScheme('file:/data/storage/el2/secret')).assertTrue();
+      expect(ResourceAccelerator.isBlockedExternalLaunchScheme('javascript://comment%0Aalert(1)')).assertTrue();
+      expect(ResourceAccelerator.isBlockedExternalLaunchScheme('tg://resolve?domain=mollybroswer')).assertFalse();
       expect(ResourceAccelerator.isExternalAppScheme('not a url')).assertFalse();
       expect(ResourceAccelerator.isExternalAppScheme('')).assertFalse();
+    });
+
+    it('detectsOfficialHarmonyAppLinks', 0, () => {
+      expect(ResourceAccelerator.isOfficialHarmonyAppLink('https://appgallery.huawei.com/apptest/4jtPjOjmZMi')).assertTrue();
+      expect(ResourceAccelerator.isOfficialHarmonyAppLink('https://appgallery.huawei.com/apptest/invite?personalInviteCode=ABC')).assertTrue();
+      expect(ResourceAccelerator.isOfficialHarmonyAppLink('https://appgallery.huawei.com/app/C100000001')).assertTrue();
+      expect(ResourceAccelerator.isOfficialHarmonyAppLink('https://appgallery.cloud.huawei.com/ag/n/app/C12345')).assertTrue();
+      expect(ResourceAccelerator.isOfficialHarmonyAppLink('https://APPGALLERY.HUAWEI.COM:443/apptest/4jtPjOjmZMi')).assertTrue();
+      expect(ResourceAccelerator.isOfficialHarmonyAppLink('http://appgallery.huawei.com/apptest/4jtPjOjmZMi')).assertFalse();
+      expect(ResourceAccelerator.isOfficialHarmonyAppLink('https://appgallery.huawei.com/apptest/')).assertFalse();
+      expect(ResourceAccelerator.isOfficialHarmonyAppLink('https://appgallery.huawei.com/privacy')).assertFalse();
+      expect(ResourceAccelerator.isOfficialHarmonyAppLink('https://appgallery.huawei.com.evil.com/apptest/4jtPjOjmZMi')).assertFalse();
+      expect(ResourceAccelerator.isOfficialHarmonyAppLink('https://appgallery.huawei.com@evil.com/apptest/4jtPjOjmZMi')).assertFalse();
+      expect(ResourceAccelerator.isOfficialHarmonyAppLink('https://example.com/apptest/4jtPjOjmZMi')).assertFalse();
+      const hmUa = UserAgentManager.resolveUserAgent(UserAgentPresetId.HARMONY_NATIVE, '', false);
+      expect(hmUa.indexOf('OpenHarmony') >= 0 && hmUa.indexOf('ArkWeb') >= 0 && hmUa.indexOf('Android') < 0).assertTrue();
     });
 
     it('detectsUrlLikeStringsAndFormatsHosts', 0, () => {
       expect(UrlHelper.looksLikeUrl('https://example.com')).assertTrue();
       expect(UrlHelper.looksLikeUrl('example.com/docs')).assertTrue();
       expect(UrlHelper.looksLikeUrl('localhost:5173')).assertTrue();
+      expect(UrlHelper.looksLikeUrl('javascript://comment%0Aalert(1)')).assertFalse();
       expect(UrlHelper.looksLikeUrl('hello world')).assertFalse();
       expect(UrlHelper.looksLikeUrl('')).assertFalse();
 
@@ -188,16 +222,25 @@ export default function mollyCoreTest(): void {
   });
 
   describe('UserAgentManagerTest', () => {
-    it('providesValidChromeMobileAndDesktopUserAgents', 0, () => {
+    it('providesValidHarmonyNativeAndChromeUserAgents', 0, () => {
       expect(UserAgentManager.CHROME_VERSION.startsWith('134.')).assertTrue();
 
-      const mobileUa = UserAgentManager.getUserAgent(false);
-      expect(mobileUa).assertEqual(UserAgentManager.CHROME_MOBILE_UA);
-      expect(mobileUa).assertContain('Chrome/134.');
-      expect(mobileUa).assertContain(AppVersion.UA_TOKEN);
-      expect(mobileUa).assertContain('Mobile');
-      expect(mobileUa).assertContain('Android');
-      expect(mobileUa).assertContain('AppleWebKit/537.36');
+      const defaultMobileUa = UserAgentManager.getUserAgent(false);
+      expect(defaultMobileUa).assertEqual(UserAgentManager.getHarmonyNativeUa());
+      expect(defaultMobileUa).assertContain('OpenHarmony');
+      expect(defaultMobileUa).assertContain('ArkWeb/');
+      expect(defaultMobileUa).assertContain('AppleWebKit/537.36');
+      expect(defaultMobileUa).assertContain('Mobile');
+      expect(defaultMobileUa).assertContain(AppVersion.UA_TOKEN);
+      expect(defaultMobileUa.indexOf('Android') >= 0).assertFalse();
+
+      const chromeMobileUa = UserAgentManager.resolveUserAgent(UserAgentPresetId.CHROME_MOBILE, '', false);
+      expect(chromeMobileUa).assertEqual(UserAgentManager.CHROME_MOBILE_UA);
+      expect(chromeMobileUa).assertContain('Chrome/134.');
+      expect(chromeMobileUa).assertContain(AppVersion.UA_TOKEN);
+      expect(chromeMobileUa).assertContain('Mobile');
+      expect(chromeMobileUa).assertContain('Android');
+      expect(chromeMobileUa).assertContain('AppleWebKit/537.36');
 
       const desktopUa = UserAgentManager.getUserAgent(true);
       expect(desktopUa).assertEqual(UserAgentManager.CHROME_DESKTOP_UA);
@@ -207,80 +250,11 @@ export default function mollyCoreTest(): void {
       expect(desktopUa.indexOf('Mobile') >= 0).assertFalse();
 
       const harmonyUa = UserAgentManager.resolveUserAgent(UserAgentPresetId.HARMONY_NATIVE, '', false);
-      expect(harmonyUa).assertContain('OpenHarmony 6.0');
-      expect(harmonyUa).assertContain('Android 14');
+      expect(harmonyUa).assertContain('OpenHarmony');
       expect(harmonyUa).assertContain('ArkWeb/');
-      expect(harmonyUa).assertContain('Chrome/134.');
-      expect(harmonyUa).assertContain('Mobile Safari/537.36');
+      expect(harmonyUa).assertContain('AppleWebKit/537.36');
       expect(harmonyUa).assertContain(AppVersion.UA_TOKEN);
-    });
-  });
-
-  describe('PerformanceMonitorTest', () => {
-    beforeEach(() => {
-      PerformanceMonitor.reset();
-    });
-
-    afterEach(() => {
-      PerformanceMonitor.reset();
-    });
-
-    it('recordsPageLoadDurationsAndRollingAverage', 0, () => {
-      expect(PerformanceMonitor.getAverageLoadMs()).assertEqual(0);
-      expect(PerformanceMonitor.getLastLoadMs()).assertEqual(0);
-      expect(PerformanceMonitor.recordPageEnd('missing_tab', 2000)).assertEqual(0);
-
-      PerformanceMonitor.recordPageStart('tab_1', 1000);
-      const firstDuration = PerformanceMonitor.recordPageEnd('tab_1', 1420);
-      expect(firstDuration).assertEqual(420);
-      expect(PerformanceMonitor.getLastLoadMs()).assertEqual(420);
-      expect(PerformanceMonitor.getAverageLoadMs()).assertEqual(420);
-
-      PerformanceMonitor.recordPageStart('tab_2', 2000);
-      const secondDuration = PerformanceMonitor.recordPageEnd('tab_2', 2180);
-      expect(secondDuration).assertEqual(180);
-      expect(PerformanceMonitor.getLastLoadMs()).assertEqual(180);
-      expect(PerformanceMonitor.getAverageLoadMs()).assertEqual(300);
-
-      // Re-ending the same tab without a new start should return 0.
-      expect(PerformanceMonitor.recordPageEnd('tab_2', 2500)).assertEqual(0);
-    });
-
-    it('estimatesMemorySavedAccurately', 0, () => {
-      expect(PerformanceMonitor.estimateMemorySavedMb(0, 0)).assertEqual(0);
-      expect(PerformanceMonitor.estimateMemorySavedMb(2, 0)).assertEqual(84);
-      expect(PerformanceMonitor.estimateMemorySavedMb(0, 10)).assertEqual(1.8);
-      expect(PerformanceMonitor.estimateMemorySavedMb(3, 50)).assertEqual(135);
-      expect(PerformanceMonitor.estimateMemorySavedMb(-2, -10)).assertEqual(0);
-    });
-
-    it('buildsPerformanceSnapshotFromTabsAndSettings', 0, () => {
-      PerformanceMonitor.recordPageStart('tab_active', 1000);
-      PerformanceMonitor.recordPageEnd('tab_active', 1350);
-
-      const activeTab = new BrowserTab('tab_active', 'https://github.com', false, false);
-      const sleepingTab = new BrowserTab('tab_sleep', 'https://developer.mozilla.org', false, false);
-      sleepingTab.isSleeping = true;
-      const incognitoTab = new BrowserTab('tab_incog', 'https://duckduckgo.com', true, false);
-      const newTab = new BrowserTab('tab_ntp', '', false, false);
-
-      const tabs: BrowserTab[] = [activeTab, sleepingTab, incognitoTab, newTab];
-      const snapshot = PerformanceMonitor.buildSnapshot(tabs, RenderModeSetting.BALANCED_SINGLE, 20);
-
-      expect(snapshot.totalTabs).assertEqual(4);
-      expect(snapshot.liveWebTabs).assertEqual(2);
-      expect(snapshot.sleepingTabs).assertEqual(1);
-      expect(snapshot.incognitoTabs).assertEqual(1);
-      expect(snapshot.avgLoadMs).assertEqual(350);
-      expect(snapshot.lastLoadMs).assertEqual(350);
-      expect(snapshot.totalBlockedRequests).assertEqual(20);
-      expect(snapshot.estimatedMemorySavedMb).assertEqual(45.6);
-      expect(snapshot.renderModeLabel).assertEqual('单进程省内存');
-      expect(snapshot.bfCacheEnabled).assertTrue();
-
-      const multiSnapshot = PerformanceMonitor.buildSnapshot(tabs, RenderModeSetting.ISOLATED_MULTI, 0);
-      expect(multiSnapshot.renderModeLabel).assertEqual('多进程隔离');
-      expect(multiSnapshot.estimatedMemorySavedMb).assertEqual(42);
+      expect(harmonyUa.indexOf('Android') >= 0).assertFalse();
     });
   });
 
@@ -1226,30 +1200,22 @@ export default function mollyCoreTest(): void {
       expect(AdBlocker.shouldBlockRequest('https://incognito-only.ads.test/x.js', 'https://news.site/', false, true)).assertFalse();
     });
 
-    it('enforcesExplicitSiteLockWhilePreservingMainstreamNavigationsAndOAuthPopups', 0, () => {
+    it('preservesMainstreamNavigationsAndOAuthPopupsByDefault', 0, () => {
       AdBlocker.setEnabled(true);
       AdBlocker.setPopupGuardEnabled(true);
       AdBlocker.resetTabCount('tab_m');
 
-      // 1. Main-frame navigation without Site Lock NEVER blocks OAuth/SSO multi-hop or async payment jumps
+      // Main-frame navigation NEVER guesses/blocks OAuth/SSO multi-hop or async payment jumps
       expect(AdBlocker.evaluateMainFrameRedirect('tab_m', 'https://auth.example.org/authorize').blocked).assertFalse();
       expect(AdBlocker.evaluateMainFrameRedirect('tab_m', 'https://pay.example.net/checkout').blocked).assertFalse();
 
-      // 2. Explicit user-enabled per-tab Site Lock blocks cross-site jumps & popups while preserving same-site
-      expect(AdBlocker.toggleTabSiteLock('tab_m', 'https://m.video.example.com/p/1')).assertEqual('example.com');
-      const lockMain = AdBlocker.evaluateMainFrameRedirect('tab_m', 'https://external.org/out');
-      expect(lockMain.blocked && lockMain.reason === 'site_lock').assertTrue();
-      const lockPop = AdBlocker.evaluatePopup('tab_m', 'https://external.org/out', 'https://m.video.example.com/p/1', true, false);
-      expect(lockPop.blocked && lockPop.reason === 'site_lock').assertTrue();
-      expect(AdBlocker.evaluateMainFrameRedirect('tab_m', 'https://video.example.com/p/2').blocked).assertFalse();
+      // Explicit $document ad redirect rule blocks hijack jump, and temporary allowance lets user proceed once
+      AdBlocker.addCustomRule('||hijack-ad.example.org^$document');
+      const docBlock = AdBlocker.evaluateMainFrameRedirect('tab_m', 'https://hijack-ad.example.org/landing', 'https://m.video.example.com/p/1');
+      expect(docBlock.blocked && docBlock.reason === 'ad_document').assertTrue();
 
-      // 3. Temporary one-time allowance works cleanly under Site Lock
-      AdBlocker.allowSiteTemporarily('tab_m', 'https://external.org/out');
-      expect(AdBlocker.evaluateMainFrameRedirect('tab_m', 'https://external.org/out').blocked).assertFalse();
-
-      AdBlocker.unlockTabSite('tab_m');
-      expect(AdBlocker.isTabSiteLocked('tab_m')).assertFalse();
-      expect(AdBlocker.evaluateMainFrameRedirect('tab_m', 'https://another-external.org/page').blocked).assertFalse();
+      AdBlocker.allowSiteTemporarily('tab_m', 'https://hijack-ad.example.org/landing');
+      expect(AdBlocker.evaluateMainFrameRedirect('tab_m', 'https://hijack-ad.example.org/landing', 'https://m.video.example.com/p/1').blocked).assertFalse();
     });
   });
 
@@ -1397,6 +1363,52 @@ export default function mollyCoreTest(): void {
       const compactFixed = resolveChromeViewportMetrics(compactLayout, gestureInsets, ToolbarPosition.BOTTOM_FIXED, true, true, false, false, false, true);
       expect(compactFixed.effectiveToolbarPosition).assertEqual(ToolbarPosition.BOTTOM_FIXED);
       expect(compactFixed.webPadBottom).assertLarger(0);
+
+      // Adaptive grip snackbar positioning: mirrors button on left hand, anchors to holding edge on wide/side-dock, avoids low side dock
+      const compactBottomVp = resolveChromeViewportMetrics(compactLayout, gestureInsets, ToolbarPosition.BOTTOM, true, true, false, false, false, false);
+      const compactLeftSb = resolveSnackbarLayout(compactLayout, gestureInsets, compactBottomVp, true, 'left', 0.72, compactBottomVp.snackbarBottomMargin, false, true, 206);
+      expect(compactLeftSb.mirrorActionLeft).assertTrue();
+      expect(compactLeftSb.alignContent).assertEqual(Alignment.Bottom);
+      expect(compactLeftSb.padLeft).assertEqual(10);
+      expect(compactLeftSb.padRight).assertEqual(16);
+
+      const compactDisabledSb = resolveSnackbarLayout(compactLayout, gestureInsets, compactBottomVp, false, 'left', 0.72, compactBottomVp.snackbarBottomMargin, false, true, 206);
+      expect(compactDisabledSb.mirrorActionLeft).assertFalse();
+      expect(compactDisabledSb.padLeft).assertEqual(16);
+      expect(compactDisabledSb.padRight).assertEqual(10);
+
+      // Fold expanded in SIDE_FLOATING: normal dock ratio sits above snackbar (flush to holding edge); low dock ratio adds 56vp clearance
+      const foldLeftNormal = resolveSnackbarLayout(foldLayout, cutoutInsets, foldVp, true, 'left', 0.72, foldVp.snackbarBottomMargin, false, true, 206);
+      expect(foldLeftNormal.mirrorActionLeft).assertTrue();
+      expect(foldLeftNormal.alignContent).assertEqual(Alignment.BottomStart);
+      expect(foldLeftNormal.marginLeft).assertEqual(42);
+      expect(foldLeftNormal.widthVp).assertEqual(440);
+
+      const foldLeftLowDock = resolveSnackbarLayout(foldLayout, cutoutInsets, foldVp, true, 'left', 0.92, foldVp.snackbarBottomMargin, false, true, 206);
+      expect(foldLeftLowDock.mirrorActionLeft).assertTrue();
+      expect(foldLeftLowDock.alignContent).assertEqual(Alignment.BottomStart);
+      expect(foldLeftLowDock.marginLeft).assertEqual(98); // 42 + 56 clearance
+      expect(foldLeftLowDock.marginLeft + foldLeftLowDock.widthVp + foldLeftLowDock.marginRight <= foldLayout.widthVp).assertTrue();
+
+      // Wide phone in SIDE_FLOATING with low right dock: shrinks width so snackbar never overflows left edge
+      const wideRightLowDock = resolveSnackbarLayout(wideLayout, gestureInsets, wideVp, true, 'right', 0.92, wideVp.snackbarBottomMargin, false, true, 206);
+      expect(wideRightLowDock.mirrorActionLeft).assertFalse();
+      expect(wideRightLowDock.alignContent).assertEqual(Alignment.BottomEnd);
+      expect(wideRightLowDock.marginRight).assertEqual(70); // 14 + 56 clearance
+      expect(wideRightLowDock.marginLeft + wideRightLowDock.widthVp + wideRightLowDock.marginRight <= wideLayout.widthVp).assertTrue();
+
+      // Find-in-page bar truly floats over the webpage without pushing up/down the web viewport in any toolbar mode
+      const findBottomVp = resolveChromeViewportMetrics(compactLayout, gestureInsets, ToolbarPosition.BOTTOM, true, true, false, false, true, false);
+      expect(findBottomVp.webPadBottom).assertEqual(0);
+      expect(findBottomVp.shouldExpandWebBottom).assertTrue();
+      expect(findBottomVp.chromeBottomAboveSafe).assertEqual(58);
+      const findSideVp = resolveChromeViewportMetrics(wideLayout, gestureInsets, ToolbarPosition.BOTTOM, true, true, false, false, true, true);
+      expect(findSideVp.webPadBottom).assertEqual(0);
+      expect(findSideVp.shouldExpandWebBottom).assertTrue();
+      expect(findSideVp.chromeBottomAboveSafe).assertEqual(58);
+      const findTopVp = resolveChromeViewportMetrics(compactLayout, gestureInsets, ToolbarPosition.TOP, true, true, false, false, true, false);
+      expect(findTopVp.webPadTop).assertEqual(0);
+      expect(findTopVp.chromeTopBelowSafe).assertEqual(58);
     });
   });
 
@@ -1830,6 +1842,53 @@ export default function mollyCoreTest(): void {
       AdBlocker.recordAiDomHit('tab_ai_cap', 1);
       expect(AdBlocker.getTotalAiBlockedCount()).assertEqual(201);
       AdBlocker.resetForTest();
+    });
+  });
+
+  describe('BilingualI18nAndOverseasDefaultsTest', () => {
+    afterEach(() => {
+      I18n.setLocaleForTest('zh');
+    });
+
+    it('switchesDefaultsAndLabelsBetweenEnglishAndChinese', 0, () => {
+      I18n.setLocaleForTest('en');
+      expect(I18n.isZh()).assertFalse();
+      expect(tr('中文', 'English')).assertEqual('English');
+      expect(trLang(false, '中文', 'English')).assertEqual('English');
+
+      const enSettings = createDefaultSettings();
+      expect(enSettings.searchEngine).assertEqual(SearchEngineId.GOOGLE);
+      expect(createDefaultWebDavConfig().preset).assertEqual('nextcloud');
+
+      const enShortcuts = getDefaultShortcuts();
+      expect(enShortcuts.length).assertEqual(DEFAULT_SHORTCUTS_GLOBAL.length);
+      expect(enShortcuts[0].url).assertEqual('https://www.google.com');
+
+      const baiduOpt = getSearchEngineOption(SearchEngineId.BAIDU);
+      expect(getSearchEngineLabel(baiduOpt, false)).assertEqual('Baidu');
+      expect(getSearchEngineLabel(baiduOpt, true)).assertEqual('百度');
+
+      expect(SitePermissionManager.getLabel('location')).assertEqual('Location');
+      expect(UserAgentManager.getPresetName(UserAgentPresetId.CHROME_DESKTOP)).assertEqual('Desktop Mode');
+      expect(WebDavSyncService.getPresetLabel('jianguoyun')).assertEqual('Jianguoyun');
+
+      I18n.setLocaleForTest('zh');
+      expect(I18n.isZh()).assertTrue();
+      expect(createDefaultSettings().searchEngine).assertEqual(SearchEngineId.BAIDU);
+      expect(createDefaultWebDavConfig().preset).assertEqual('jianguoyun');
+      expect(getDefaultShortcuts().length).assertEqual(DEFAULT_SHORTCUTS.length);
+      expect(getDefaultShortcuts()[0].url).assertEqual('https://www.baidu.com');
+      expect(SitePermissionManager.getLabel('location')).assertEqual('位置信息');
+      expect(UserAgentManager.getPresetName(UserAgentPresetId.CHROME_DESKTOP)).assertEqual('桌面电脑模式');
+      expect(WebDavSyncService.getPresetLabel('jianguoyun')).assertEqual('坚果云');
+
+      // Scoped offline archive file:// URL validation
+      const offlineDir = '/data/storage/el2/base/haps/entry/files/offline';
+      expect(OfflineArchiveService.isAllowedArchiveUrl(`file://${offlineDir}/off_123.mht`, offlineDir)).assertTrue();
+      expect(OfflineArchiveService.isAllowedArchiveUrl(`file://${offlineDir}/../preferences/molly_browser_store`, offlineDir)).assertFalse();
+      expect(OfflineArchiveService.isAllowedArchiveUrl(`file://${offlineDir}/off_123.mht?x=1`, offlineDir)).assertFalse();
+      expect(OfflineArchiveService.isAllowedArchiveUrl('file:///etc/hosts', offlineDir)).assertFalse();
+      expect(OfflineArchiveService.isAllowedArchiveUrl('https://example.com', offlineDir)).assertFalse();
     });
   });
 }

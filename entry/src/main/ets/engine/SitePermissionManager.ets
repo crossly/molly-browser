@@ -1,6 +1,7 @@
 import { webview } from '@kit.ArkWeb';
 import { StorageService } from '../services/StorageService';
 import { NavBlockReason } from './AdBlocker';
+import { tr } from '../theme/I18n';
 
 export type SitePermissionType =
   'location' |
@@ -198,47 +199,89 @@ export class SitePermissionManager {
   private static tabJsDialogSuppressed: Set<string> = new Set<string>();
   private static popupSeq: number = 0;
 
+  public static getLabel(type: SitePermissionType): string {
+    if (type === 'location') { return tr('位置信息', 'Location'); }
+    if (type === 'camera') { return tr('摄像头', 'Camera'); }
+    if (type === 'microphone') { return tr('麦克风', 'Microphone'); }
+    if (type === 'sensor') { return tr('运动传感器', 'Motion Sensors'); }
+    if (type === 'screen_capture') { return tr('屏幕共享', 'Screen Sharing'); }
+    if (type === 'popups') { return tr('弹出式窗口和重定向', 'Pop-ups & Redirects'); }
+    if (type === 'autoplay') { return tr('媒体有声自动播放', 'Media Autoplay'); }
+    if (type === 'app_launch') { return tr('唤起外部应用', 'Open External Apps'); }
+    return tr('MIDI 音频设备', 'MIDI Devices');
+  }
+
+  public static getDescription(type: SitePermissionType): string {
+    if (type === 'location') { return tr('允许网站获取您所在的大致或精确地理位置', 'Allow sites to access your approximate or precise location'); }
+    if (type === 'camera') { return tr('用于视频通话、扫码或网页拍照上传', 'Used for video calls, QR scanning, or photo uploads'); }
+    if (type === 'microphone') { return tr('用于语音输入、在线会议或网页录音', 'Used for voice input, online meetings, or recording'); }
+    if (type === 'sensor') { return tr('加速度与陀螺仪感应，部分广告页可能滥用', 'Accelerometer and gyroscope data; some ad pages may misuse it'); }
+    if (type === 'screen_capture') { return tr('共享屏幕画面，出于安全考虑仅支持单次授权', 'Share your screen; one-time approval only for security'); }
+    if (type === 'popups') { return tr('默认拦截无手势强弹与广告弹窗，可为常用站点放行', 'Blocks unsolicited and ad pop-ups by default; allow trusted sites as needed'); }
+    if (type === 'autoplay') { return tr('控制网页视频/音频未经点击是否可直接有声播放', 'Controls whether web video/audio can autoplay with sound'); }
+    if (type === 'app_launch') { return tr('控制网页是否可通过私有协议跳转打开其他 App', 'Controls whether pages can open other apps via custom URL schemes'); }
+    return tr('连接外部 MIDI 音乐控制器或合成器设备', 'Connect to external MIDI controllers or synthesizers');
+  }
+
   public static getMeta(type: SitePermissionType): SitePermissionMeta {
+    let base: SitePermissionMeta = SITE_PERMISSION_METAS[0];
     for (let i = 0; i < SITE_PERMISSION_METAS.length; i++) {
-      if (SITE_PERMISSION_METAS[i].type === type) { return SITE_PERMISSION_METAS[i]; }
+      if (SITE_PERMISSION_METAS[i].type === type) { base = SITE_PERMISSION_METAS[i]; break; }
     }
-    return SITE_PERMISSION_METAS[0];
+    return {
+      type: base.type,
+      label: SitePermissionManager.getLabel(base.type),
+      description: SitePermissionManager.getDescription(base.type),
+      defaultDecision: base.defaultDecision,
+      globalOptions: base.globalOptions,
+      siteOptions: base.siteOptions,
+      requiresSecureContext: base.requiresSecureContext,
+      allowPersistentGrant: base.allowPersistentGrant,
+      needsSystemGrant: base.needsSystemGrant
+    };
+  }
+
+  public static getMetas(): SitePermissionMeta[] {
+    const out: SitePermissionMeta[] = [];
+    for (let i = 0; i < SITE_PERMISSION_METAS.length; i++) {
+      out.push(SitePermissionManager.getMeta(SITE_PERMISSION_METAS[i].type));
+    }
+    return out;
   }
 
   public static decisionLabel(type: SitePermissionType, decision: SitePermissionDecision): string {
     if (type === 'popups') {
-      if (decision === 'allow') { return '始终允许'; }
-      return '默认拦截';
+      if (decision === 'allow') { return tr('始终允许', 'Always allow'); }
+      return tr('默认拦截', 'Block by default');
     }
     if (type === 'autoplay') {
-      return decision === 'allow' ? '允许自动播放' : '需点击播放';
+      return decision === 'allow' ? tr('允许自动播放', 'Allow autoplay') : tr('需点击播放', 'Tap to play');
     }
     if (type === 'app_launch') {
-      return decision === 'allow' ? '允许唤起' : '拦截唤起';
+      return decision === 'allow' ? tr('允许唤起', 'Allow') : tr('拦截唤起', 'Block');
     }
-    if (decision === 'allow') { return '始终允许'; }
-    if (decision === 'block') { return '禁止'; }
-    return '每次询问';
+    if (decision === 'allow') { return tr('始终允许', 'Always allow'); }
+    if (decision === 'block') { return tr('禁止', 'Block'); }
+    return tr('每次询问', 'Ask every time');
   }
 
   public static siteDecisionBadge(type: SitePermissionType, decision: SitePermissionDecision | null): string {
-    if (decision === null) { return '默认'; }
-    if (type === 'popups') { return decision === 'allow' ? '始终允许' : '严格禁止'; }
-    if (type === 'autoplay') { return decision === 'allow' ? '允许自动播放' : '需点击播放'; }
-    if (type === 'app_launch') { return decision === 'allow' ? '允许唤起' : '禁止唤起'; }
-    if (decision === 'allow') { return '已允许'; }
-    if (decision === 'block') { return '已禁止'; }
-    return '每次询问';
+    if (decision === null) { return tr('默认', 'Default'); }
+    if (type === 'popups') { return decision === 'allow' ? tr('始终允许', 'Always allow') : tr('严格禁止', 'Blocked'); }
+    if (type === 'autoplay') { return decision === 'allow' ? tr('允许自动播放', 'Autoplay allowed') : tr('需点击播放', 'Tap to play'); }
+    if (type === 'app_launch') { return decision === 'allow' ? tr('允许唤起', 'Allowed') : tr('禁止唤起', 'Blocked'); }
+    if (decision === 'allow') { return tr('已允许', 'Allowed'); }
+    if (decision === 'block') { return tr('已禁止', 'Blocked'); }
+    return tr('每次询问', 'Ask');
   }
 
   public static blockedPopupReasonLabel(reason: NavBlockReason | 'site_popup_block'): string {
-    if (reason === 'site_lock') { return '站点锁定拦截'; }
-    if (reason === 'site_popup_block') { return '此站点禁止弹窗'; }
-    if (reason === 'ad_popup') { return '广告弹窗规则拦截'; }
-    if (reason === 'burst_popup') { return '连续爆发弹窗拦截'; }
-    if (reason === 'untriggered_popup') { return '无用户手势脚本强弹'; }
-    if (reason === 'ad_document') { return '广告跳转规则拦截'; }
-    return '已拦截弹窗';
+    if (reason === 'site_popup_block') { return tr('此站点禁止弹窗', 'Pop-ups blocked for this site'); }
+    if (reason === 'ad_popup') { return tr('广告弹窗规则拦截', 'Blocked by ad pop-up filter'); }
+    if (reason === 'burst_popup') { return tr('连续爆发弹窗拦截', 'Blocked rapid pop-up burst'); }
+    if (reason === 'untriggered_popup') { return tr('无用户手势脚本强弹', 'Blocked unsolicited script pop-up'); }
+    if (reason === 'ad_document') { return tr('广告跳转规则拦截', 'Blocked by ad redirect filter'); }
+    return tr('已拦截弹窗', 'Pop-up blocked');
   }
 
   public static resetForTest(): void {
@@ -372,12 +415,12 @@ export class SitePermissionManager {
   }
 
   public static describePermissionTypes(types: SitePermissionType[]): string {
-    if (!types || types.length === 0) { return '网页设备能力'; }
+    if (!types || types.length === 0) { return tr('网页设备能力', 'site permissions'); }
     const labels: string[] = [];
     for (let i = 0; i < types.length; i++) {
-      labels.push(SitePermissionManager.getMeta(types[i]).label);
+      labels.push(SitePermissionManager.getLabel(types[i]));
     }
-    return labels.join('、');
+    return labels.join(tr('、', ', '));
   }
 
   private static entryKey(origin: string, type: SitePermissionType): string {

@@ -1,6 +1,7 @@
 import { ToolbarPosition } from '../model/BrowserTypes';
 import { createDefaultLayoutMetrics, LayoutMetrics } from '../model/LayoutMetrics';
 import { BrowserPalette, fastMotion, inlineRevealTransition, MOTION_MICRO } from '../theme/BrowserTheme';
+import { I18n, trLang } from '../theme/I18n';
 import { UrlHelper } from '../engine/UrlHelper';
 import { UserAgentManager } from '../engine/UserAgentManager';
 import {
@@ -50,6 +51,7 @@ struct SiteTogglePillRow {
 
 @Component
 export struct SiteInfoSheet {
+  @StorageProp('appIsZh') isZh: boolean = I18n.isZh();
   @StorageProp('windowWidthVp') windowWidthVp: number = 0;
   @StorageProp('reducedMotion') reducedMotion: boolean = false;
   @Prop palette: BrowserPalette;
@@ -64,8 +66,6 @@ export struct SiteInfoSheet {
   @Prop aiHiddenCount: number = 0;
   @Prop adBlockEnabled: boolean = true;
   @Prop isSiteWhitelisted: boolean = false;
-  @Prop isSiteLocked: boolean = false;
-  @Prop lockedSiteName: string = '';
   @Prop isReaderModeActive: boolean = false;
   @Prop isDesktopMode: boolean = false;
   @Prop isMuted: boolean = false;
@@ -83,7 +83,6 @@ export struct SiteInfoSheet {
   onDismiss: () => void = () => {};
   onRegisterBack: (handler: (() => boolean) | undefined) => void = () => {};
   onToggleSiteWhitelist: () => void = () => {};
-  onToggleSiteLock: () => void = () => {};
   onStartElementPicker: () => void = () => {};
   onRestoreAiHidden: () => void = () => {};
   onOpenAdBlockRules: () => void = () => {};
@@ -138,22 +137,36 @@ export struct SiteInfoSheet {
     action.dismiss();
   }
 
+  private t(zh: string, en: string): string {
+    return trLang(this.isZh, zh, en);
+  }
+
   private isSecure(): boolean { return UrlHelper.isSecureUrl(this.currentUrl); }
 
   private getHost(): string {
     const h = UrlHelper.formatDisplayHost(this.currentUrl);
-    return h.length > 0 ? h : (this.pageTitle.trim().length > 0 ? this.pageTitle.trim() : '当前页面');
+    return h.length > 0 ? h : (this.pageTitle.trim().length > 0 ? this.pageTitle.trim() : this.t('当前页面', 'Current page'));
   }
 
   private getShieldSub(): string {
-    if (!this.adBlockEnabled) { return '全局广告拦截已关闭 · 点右侧规则管理可开启'; }
-    if (this.isSiteWhitelisted) { return '已将此站点加入白名单 · 暂停防护'; }
+    if (!this.adBlockEnabled) {
+      return this.t('全局广告拦截已关闭 · 点右侧规则管理可开启', 'Global ad blocking is off · Open Rules to enable');
+    }
+    if (this.isSiteWhitelisted) {
+      return this.t('已将此站点加入白名单 · 暂停防护', 'Site whitelisted · Protection paused');
+    }
     if (this.blockedCount > 0) {
       return this.aiHiddenCount > 0
-        ? `本页已过滤 ${this.blockedCount} 次（含 AI 隐藏 ${this.aiHiddenCount} 处）`
-        : `本页已过滤 ${this.blockedCount} 次广告与干扰`;
+        ? this.t(
+            `本页已过滤 ${this.blockedCount} 次（含 AI 隐藏 ${this.aiHiddenCount} 处）`,
+            `Blocked ${this.blockedCount} on this page (${this.aiHiddenCount} hidden by AI)`
+          )
+        : this.t(
+            `本页已过滤 ${this.blockedCount} 次广告与干扰`,
+            `Blocked ${this.blockedCount} ads & trackers on this page`
+          );
     }
-    return '网页净化防护运行中 · 本地过滤广告与追踪';
+    return this.t('网页净化防护运行中 · 本地过滤广告与追踪', 'Web shield active · Blocking ads & trackers locally');
   }
 
   private resolveDialogWidth(): number {
@@ -242,7 +255,7 @@ export struct SiteInfoSheet {
 
         Column({ space: 3 }) {
           Row({ space: 6 }) {
-            Text(this.isSecure() ? '连接安全' : '连接未加密')
+            Text(this.isSecure() ? this.t('连接安全', 'Connection secure') : this.t('连接未加密', 'Not secure'))
               .fontSize(15).fontWeight(FontWeight.Medium).fontColor(this.isSecure() ? this.palette.success : this.palette.danger)
             Text(this.isSecure() ? 'HTTPS' : 'HTTP')
               .fontSize(10).fontWeight(FontWeight.Bold).fontColor(this.isSecure() ? this.palette.success : this.palette.danger)
@@ -265,7 +278,7 @@ export struct SiteInfoSheet {
             .maxLines(2).textOverflow({ overflow: TextOverflow.Ellipsis }).layoutWeight(1)
           Row({ space: 4 }) {
             SymbolGlyph($r('sys.symbol.rectangle_on_rectangle')).fontSize(13).fontColor([this.palette.accent])
-            Text('复制').fontSize(11).fontWeight(FontWeight.Medium).fontColor(this.palette.accent)
+            Text(this.t('复制', 'Copy')).fontSize(11).fontWeight(FontWeight.Medium).fontColor(this.palette.accent)
           }.padding({ left: 9, right: 9, top: 5, bottom: 5 }).borderRadius(12).backgroundColor(this.palette.accentSoftBg)
             .onClick(() => { if (!this.closing) { this.onCopyUrl(); } })
         }.width('100%').padding({ left: 16, right: 14, top: 0, bottom: 12 }).alignItems(VerticalAlign.Center)
@@ -283,7 +296,7 @@ export struct SiteInfoSheet {
 
         Column({ space: 2 }) {
           Row({ space: 6 }) {
-            Text('网页净化与广告拦截').fontSize(14).fontWeight(FontWeight.Medium).fontColor(this.palette.textPrimary)
+            Text(this.t('网页净化与广告拦截', 'Ad Blocker & Shield')).fontSize(14).fontWeight(FontWeight.Medium).fontColor(this.palette.textPrimary)
             if (this.adBlockEnabled && !this.isSiteWhitelisted && this.blockedCount > 0) {
               Text(`${this.blockedCount}`).fontSize(11).fontWeight(FontWeight.Bold).fontColor(this.palette.accent)
                 .padding({ left: 6, right: 6, top: 1, bottom: 1 }).borderRadius(9).backgroundColor(this.palette.accentSoftBg)
@@ -300,7 +313,7 @@ export struct SiteInfoSheet {
               }
             })
         } else {
-          Text('规则管理').fontSize(12).fontWeight(FontWeight.Medium).fontColor(this.palette.accent)
+          Text(this.t('规则管理', 'Rules')).fontSize(12).fontWeight(FontWeight.Medium).fontColor(this.palette.accent)
             .padding({ left: 12, right: 12, top: 6, bottom: 6 }).borderRadius(14).backgroundColor(this.palette.accentSoftBg)
             .onClick(() => this.closeAndRun(() => this.onOpenAdBlockRules()))
         }
@@ -309,18 +322,18 @@ export struct SiteInfoSheet {
       if (this.adBlockEnabled && !this.isSiteWhitelisted) {
         Column({ space: 8 }) {
           Row({ space: 8 }) {
-            Button('隐藏页面元素', { type: ButtonType.Capsule, stateEffect: true })
+            Button(this.t('隐藏页面元素', 'Hide Element'), { type: ButtonType.Capsule, stateEffect: true })
               .height(30).fontSize(12).fontWeight(FontWeight.Medium).fontColor(this.palette.accent)
               .backgroundColor(this.palette.accentSoftBg).padding({ left: 12, right: 12 })
               .onClick(() => this.closeAndRun(() => this.onStartElementPicker()))
-            Button('规则管理', { type: ButtonType.Capsule, stateEffect: true })
+            Button(this.t('规则管理', 'Manage Rules'), { type: ButtonType.Capsule, stateEffect: true })
               .height(30).fontSize(12).fontWeight(FontWeight.Medium).fontColor(this.palette.textPrimary)
               .backgroundColor(this.palette.chipBg).padding({ left: 12, right: 12 })
               .onClick(() => this.closeAndRun(() => this.onOpenAdBlockRules()))
           }.width('100%')
           if (this.aiHiddenCount > 0) {
             Row() {
-              Button(`撤销本页 AI 隐藏 (${this.aiHiddenCount})`, { type: ButtonType.Capsule, stateEffect: true })
+              Button(this.t(`撤销本页 AI 隐藏 (${this.aiHiddenCount})`, `Undo AI Hidden (${this.aiHiddenCount})`), { type: ButtonType.Capsule, stateEffect: true })
                 .height(30).fontSize(12).fontWeight(FontWeight.Medium).fontColor(this.palette.warning)
                 .backgroundColor(this.palette.warningSoftBg).padding({ left: 12, right: 12 })
                 .onClick(() => this.closeAndRun(() => this.onRestoreAiHidden()))
@@ -329,32 +342,22 @@ export struct SiteInfoSheet {
         }.width('100%').padding({ left: 64, right: 14, top: 0, bottom: 12 })
       }
 
-      if (this.adBlockEnabled) {
-        this.RowDivider()
-        SiteTogglePillRow({
-          palette: this.palette,
-          symbol: this.isSiteLocked ? $r('sys.symbol.lock_fill') : $r('sys.symbol.lock_open_fill'),
-          title: '锁定当前站点（禁止跳出）',
-          sub: this.isSiteLocked
-            ? `已锁定在 ${this.lockedSiteName || this.getHost()}，拦截一切跨站跳转与弹窗`
-            : '站内选集/翻页完全正常，彻底阻止广告带离当前网站',
-          pill: this.isSiteLocked ? '已锁定' : '开启',
-          active: this.isSiteLocked,
-          reducedMotion: this.reducedMotion,
-          onTap: () => { if (!this.closing) { this.onToggleSiteLock(); } }
-        })
-      }
-
       if (this.blockedPopupCount > 0 || this.sitePopupDecision !== null) {
         this.RowDivider()
         SiteTogglePillRow({
           palette: this.palette,
           symbol: $r('sys.symbol.checkmark_shield_fill'),
-          title: this.blockedPopupCount > 0 ? `已拦截弹出式窗口 (${this.blockedPopupCount})` : '弹出式窗口和重定向',
+          title: this.blockedPopupCount > 0
+            ? this.t(`已拦截弹出式窗口 (${this.blockedPopupCount})`, `Blocked pop-ups (${this.blockedPopupCount})`)
+            : this.t('弹出式窗口和重定向', 'Pop-ups & redirects'),
           sub: this.blockedPopupCount > 0
-            ? '点击查看被拦截的新窗口链接，支持单次打开或本站放行'
-            : (this.sitePopupDecision === 'allow' ? '已为此站点放行常规弹出式窗口' : '已严格禁止此站点的全部弹出式窗口'),
-          pill: this.blockedPopupCount > 0 ? '查看' : (this.sitePopupDecision === 'allow' ? '已允许' : '已禁止'),
+            ? this.t('点击查看被拦截的新窗口链接，支持单次打开或本站放行', 'Tap to view blocked pop-ups, open once, or allow for this site')
+            : (this.sitePopupDecision === 'allow'
+              ? this.t('已为此站点放行常规弹出式窗口', 'Regular pop-ups are allowed for this site')
+              : this.t('已严格禁止此站点的全部弹出式窗口', 'All pop-ups are blocked for this site')),
+          pill: this.blockedPopupCount > 0
+            ? this.t('查看', 'View')
+            : (this.sitePopupDecision === 'allow' ? this.t('已允许', 'Allowed') : this.t('已禁止', 'Blocked')),
           active: this.blockedPopupCount > 0 || this.sitePopupDecision === 'allow',
           reducedMotion: this.reducedMotion,
           onTap: () => this.closeAndRun(() => this.onOpenBlockedPopups())
@@ -371,13 +374,13 @@ export struct SiteInfoSheet {
             }.width(36).height(36).borderRadius(18)
               .backgroundColor(this.siteOverrideCount > 0 ? this.palette.accentSoftBg : this.palette.chipBg)
             Column({ space: 2 }) {
-              Text('网站权限').fontSize(14).fontWeight(FontWeight.Medium).fontColor(this.palette.textPrimary)
+              Text(this.t('网站权限', 'Site Permissions')).fontSize(14).fontWeight(FontWeight.Medium).fontColor(this.palette.textPrimary)
               Text(this.siteOverrideCount > 0
-                ? `已自定义 ${this.siteOverrideCount} 项权限 · 点击下方标签快捷切换`
-                : '管理此站的位置、摄像头、麦克风、传感器与自动播放')
+                ? this.t(`已自定义 ${this.siteOverrideCount} 项权限 · 点击下方标签快捷切换`, `${this.siteOverrideCount} customized · Tap chips below to toggle`)
+                : this.t('管理此站的位置、摄像头、麦克风、传感器与自动播放', 'Manage location, camera, mic, sensors & autoplay'))
                 .fontSize(12).lineHeight(16).fontColor(this.palette.textSecondary).maxLines(2).textOverflow({ overflow: TextOverflow.Ellipsis })
             }.alignItems(HorizontalAlign.Start).layoutWeight(1)
-            Text('全部').fontSize(12).fontWeight(FontWeight.Medium).fontColor(this.palette.accent)
+            Text(this.t('全部', 'All')).fontSize(12).fontWeight(FontWeight.Medium).fontColor(this.palette.accent)
               .padding({ left: 10, right: 10, top: 5, bottom: 5 }).borderRadius(12).backgroundColor(this.palette.accentSoftBg)
               .onClick(() => this.closeAndRun(() => this.onOpenSitePermissions()))
           }
@@ -398,9 +401,9 @@ export struct SiteInfoSheet {
                 .padding({ left: 10, right: 10, top: 5, bottom: 5 }).margin({ right: 6, bottom: 6 }).borderRadius(12)
                 .backgroundColor(entry.decision === 'allow' ? this.palette.successSoftBg : (entry.decision === 'block' ? this.palette.dangerSoftBg : this.palette.chipBg))
                 .onClick(() => { if (!this.closing) { this.onCycleSitePermission(entry.type); } })
-              }, (entry: SitePermissionEntry) => `${entry.type}_${entry.decision}_${entry.updatedAt}`)
+              }, (entry: SitePermissionEntry) => `${entry.type}_${entry.decision}_${entry.updatedAt}_${this.isZh ? 1 : 0}`)
               if (this.siteOverrideCount > 0) {
-                Text('重置权限')
+                Text(this.t('重置权限', 'Reset'))
                   .fontSize(11.5).fontWeight(FontWeight.Medium).fontColor(this.palette.danger)
                   .padding({ left: 10, right: 10, top: 5, bottom: 5 }).margin({ right: 6, bottom: 6 }).borderRadius(12)
                   .backgroundColor(this.palette.dangerSoftBg)
@@ -413,25 +416,29 @@ export struct SiteInfoSheet {
 
       this.RowDivider()
       SiteTogglePillRow({
-        palette: this.palette, symbol: $r('sys.symbol.book'), title: '阅读模式',
-        sub: this.isReaderModeActive ? '已开启纯净阅读排版，点击可退出' : '一键净化正文，屏蔽多余排版干扰',
-        pill: this.isReaderModeActive ? '已开启' : '开启', active: this.isReaderModeActive,
+        palette: this.palette, symbol: $r('sys.symbol.book'), title: this.t('阅读模式', 'Reader Mode'),
+        sub: this.isReaderModeActive
+          ? this.t('已开启纯净阅读排版，点击可退出', 'Clean reading layout active · Tap to exit')
+          : this.t('一键净化正文，屏蔽多余排版干扰', 'Distraction-free article reading view'),
+        pill: this.isReaderModeActive ? this.t('已开启', 'On') : this.t('开启', 'Open'), active: this.isReaderModeActive,
         reducedMotion: this.reducedMotion,
         onTap: () => this.closeAndRun(() => this.onToggleReaderMode())
       })
       this.RowDivider()
       SiteTogglePillRow({
-        palette: this.palette, icon: $r('app.media.ic_desktop'), title: '浏览器 User-Agent',
-        sub: `当前：${UserAgentManager.getActiveDisplayName(this.isDesktopMode)}`,
-        pill: this.isDesktopMode ? '切回移动版' : '切至桌面版', active: this.isDesktopMode,
+        palette: this.palette, icon: $r('app.media.ic_desktop'), title: this.t('浏览器 User-Agent', 'User-Agent'),
+        sub: this.t(`当前：${UserAgentManager.getActiveDisplayName(this.isDesktopMode)}`, `Current: ${UserAgentManager.getActiveDisplayName(this.isDesktopMode)}`),
+        pill: this.isDesktopMode ? this.t('切回移动版', 'Mobile') : this.t('切至桌面版', 'Desktop'), active: this.isDesktopMode,
         reducedMotion: this.reducedMotion,
         onTap: () => this.closeAndRun(() => this.onToggleDesktopMode())
       })
       this.RowDivider()
       SiteTogglePillRow({
-        palette: this.palette, symbol: $r('sys.symbol.speaker_slash'), title: '标签页静音',
-        sub: this.isMuted ? '已静音此标签页的所有音频与视频声音' : '点击可屏蔽此页面自动播放的声音',
-        pill: this.isMuted ? '已静音' : '静音', active: this.isMuted,
+        palette: this.palette, symbol: $r('sys.symbol.speaker_slash'), title: this.t('标签页静音', 'Mute Tab'),
+        sub: this.isMuted
+          ? this.t('已静音此标签页的所有音频与视频声音', 'Audio and video muted on this tab')
+          : this.t('点击可屏蔽此页面自动播放的声音', 'Mute all audio on this page'),
+        pill: this.isMuted ? this.t('已静音', 'Muted') : this.t('静音', 'Mute'), active: this.isMuted,
         reducedMotion: this.reducedMotion,
         onTap: () => { if (!this.closing) { this.onToggleMute(); } }
       })
@@ -446,8 +453,10 @@ export struct SiteInfoSheet {
           .animation(fastMotion(MOTION_MICRO, this.reducedMotion))
 
         Column({ space: 2 }) {
-          Text('网页文字缩放').fontSize(14).fontWeight(FontWeight.Medium).fontColor(this.palette.textPrimary)
-          Text(this.textZoom !== 100 ? '点击百分比可一键还原 100%' : '支持 75%–150% 精细缩放')
+          Text(this.t('网页文字缩放', 'Text Zoom')).fontSize(14).fontWeight(FontWeight.Medium).fontColor(this.palette.textPrimary)
+          Text(this.textZoom !== 100
+            ? this.t('点击百分比可一键还原 100%', 'Tap percentage to reset to 100%')
+            : this.t('支持 75%–150% 精细缩放', 'Adjustable from 75% to 150%'))
             .fontSize(12).fontColor(this.palette.textSecondary).maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
         }.alignItems(HorizontalAlign.Start).layoutWeight(1)
 
@@ -473,14 +482,14 @@ export struct SiteInfoSheet {
 
       if (this.confirmingClear) {
         Column({ space: 8 }) {
-          Text('清除此站点缓存？').fontSize(14).fontWeight(FontWeight.Bold).fontColor(this.palette.textPrimary).width('100%')
-          Text('将清理当前网页的本地缓存资源以修复加载异常。').fontSize(12).lineHeight(18).fontColor(this.palette.textSecondary).width('100%')
+          Text(this.t('清除此站点缓存？', 'Clear site cache?')).fontSize(14).fontWeight(FontWeight.Bold).fontColor(this.palette.textPrimary).width('100%')
+          Text(this.t('将清理当前网页的本地缓存资源以修复加载异常。', 'Clears cached resources for this site to fix loading issues.')).fontSize(12).lineHeight(18).fontColor(this.palette.textSecondary).width('100%')
           Row({ space: 8 }) {
             Blank()
-            Button('取消').height(34).fontSize(13).fontWeight(FontWeight.Medium).fontColor(this.palette.textPrimary)
+            Button(this.t('取消', 'Cancel')).height(34).fontSize(13).fontWeight(FontWeight.Medium).fontColor(this.palette.textPrimary)
               .backgroundColor(this.palette.chipBg).borderRadius(17).padding({ left: 16, right: 16 })
               .onClick(() => { this.confirmingClear = false; })
-            Button('确认清除').height(34).fontSize(13).fontWeight(FontWeight.Medium).fontColor(this.palette.onDanger)
+            Button(this.t('确认清除', 'Clear')).height(34).fontSize(13).fontWeight(FontWeight.Medium).fontColor(this.palette.onDanger)
               .backgroundColor(this.palette.danger).borderRadius(17).padding({ left: 16, right: 16 })
               .onClick(() => {
                 if (!this.closing) {
@@ -497,8 +506,8 @@ export struct SiteInfoSheet {
             SymbolGlyph($r('sys.symbol.trash')).fontSize(18).fontColor([this.palette.danger])
           }.width(36).height(36).borderRadius(18).backgroundColor(this.palette.dangerSoftBg)
           Column({ space: 2 }) {
-            Text('清除此站点缓存').fontSize(14).fontWeight(FontWeight.Medium).fontColor(this.palette.danger)
-            Text('清理当前网页的本地缓存资源以修复加载异常')
+            Text(this.t('清除此站点缓存', 'Clear Site Cache')).fontSize(14).fontWeight(FontWeight.Medium).fontColor(this.palette.danger)
+            Text(this.t('清理当前网页的本地缓存资源以修复加载异常', 'Clear cached resources to fix loading issues'))
               .fontSize(12).fontColor(this.palette.textSecondary).maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
           }.alignItems(HorizontalAlign.Start).layoutWeight(1)
         }.width('100%').padding({ left: 16, right: 14, top: 12, bottom: 14 }).alignItems(VerticalAlign.Center)

@@ -4,6 +4,7 @@ import { fileIo, fileUri, picker } from '@kit.CoreFileKit';
 import { common } from '@kit.AbilityKit';
 import { StorageService } from './StorageService';
 import { DownloadNotificationService } from './DownloadNotificationService';
+import { tr } from '../theme/I18n';
 
 export type DownloadState = 'downloading' | 'paused' | 'completed' | 'failed' | 'canceled';
 export type DownloadStateListener = (records: DownloadRecord[]) => void;
@@ -251,7 +252,11 @@ export class DownloadManager {
 
   public isUsingSystemDownloadDir(): boolean { return this.systemDownloadDir.length > 0; }
   public getEffectiveDownloadDir(): string { return this.systemDownloadDir.length > 0 ? this.systemDownloadDir : this.sandboxDir; }
-  public getDisplayDownloadDir(): string { return this.systemDownloadDir.length > 0 ? '系统「下载 / dev.ricky.molly」' : '应用目录（点此授权保存至系统「下载」）'; }
+  public getDisplayDownloadDir(): string {
+    return this.systemDownloadDir.length > 0
+      ? tr('系统「下载 / dev.ricky.molly」', 'System Downloads / dev.ricky.molly')
+      : tr('应用目录（点此授权保存至系统「下载」）', 'App folder (tap to grant System Downloads access)');
+  }
 
   public async requestSystemDownloadDir(ctx?: common.UIAbilityContext): Promise<string> {
     const targetCtx = ctx ?? this.hostContext;
@@ -584,7 +589,7 @@ export class DownloadManager {
         rec.state = 'failed';
         rec.speedBytesPerSec = 0;
         if (rec.failReason.length === 0) {
-          rec.failReason = '链接已过期或受防盗链限制，请回原网页刷新重嗅';
+          rec.failReason = tr('链接已过期或受防盗链限制，请回原网页刷新重嗅', 'Link expired or blocked by hotlink protection; refresh the page and retry');
         }
         this.lastNotifyAt.delete(guid);
         this.persistRecords();
@@ -658,7 +663,7 @@ export class DownloadManager {
             task.fileOpened = true;
           } catch (_e) {
             task.writeFailed = true;
-            rec.failReason = '存储空间不足或写入失败';
+            rec.failReason = tr('存储空间不足或写入失败', 'Insufficient storage or write failed');
             this.destroyStreamRequest(req);
             return;
           }
@@ -667,7 +672,7 @@ export class DownloadManager {
           await fileIo.write(task.file.fd, ab);
         } catch (_e) {
           task.writeFailed = true;
-          rec.failReason = '存储空间不足或写入失败';
+          rec.failReason = tr('存储空间不足或写入失败', 'Insufficient storage or write failed');
           this.destroyStreamRequest(req);
         }
       });
@@ -829,7 +834,7 @@ export class DownloadManager {
             this.closeStreamFile(task, resumeOffset === 0 ? rec.savePath : '');
             rec.state = 'failed';
             rec.speedBytesPerSec = 0;
-            rec.failReason = '存储空间不足或写入失败';
+            rec.failReason = tr('存储空间不足或写入失败', 'Insufficient storage or write failed');
             this.lastNotifyAt.delete(guid);
             this.persistRecords();
             this.emit();
@@ -876,13 +881,13 @@ export class DownloadManager {
         rec.state = 'failed';
         rec.speedBytesPerSec = 0;
         if (task.writeFailed) {
-          rec.failReason = '存储空间不足或写入失败';
+          rec.failReason = tr('存储空间不足或写入失败', 'Insufficient storage or write failed');
         } else if (idleTimedOut) {
-          rec.failReason = '下载连接超时，请检查网络后重试';
+          rec.failReason = tr('下载连接超时，请检查网络后重试', 'Download timed out; check your network and retry');
         } else if (statusCode === 401 || statusCode === 403 || statusCode === 404 || isErrorPage) {
-          rec.failReason = '链接已过期或受防盗链限制，请回原网页刷新重嗅';
+          rec.failReason = tr('链接已过期或受防盗链限制，请回原网页刷新重嗅', 'Link expired or blocked by hotlink protection; refresh the page and retry');
         } else {
-          rec.failReason = `下载失败（状态码 ${statusCode}），点击可重试`;
+          rec.failReason = tr(`下载失败（状态码 ${statusCode}），点击可重试`, `Download failed (HTTP ${statusCode}); tap to retry`);
         }
         this.lastNotifyAt.delete(guid);
         this.persistRecords();
@@ -918,13 +923,13 @@ export class DownloadManager {
         rec.state = 'failed';
         rec.speedBytesPerSec = 0;
         if (task.writeFailed) {
-          rec.failReason = '存储空间不足或写入失败';
+          rec.failReason = tr('存储空间不足或写入失败', 'Insufficient storage or write failed');
         } else if (idleTimedOut) {
-          rec.failReason = '下载连接超时，请检查网络后重试';
+          rec.failReason = tr('下载连接超时，请检查网络后重试', 'Download timed out; check your network and retry');
         } else if (expectedMedia && DownloadManager.isSuspiciousErrorMime(responseMime)) {
-          rec.failReason = '链接已过期或受防盗链限制，请回原网页刷新重嗅';
+          rec.failReason = tr('链接已过期或受防盗链限制，请回原网页刷新重嗅', 'Link expired or blocked by hotlink protection; refresh the page and retry');
         } else {
-          rec.failReason = '网络异常导致下载中断，点击可重试';
+          rec.failReason = tr('网络异常导致下载中断，点击可重试', 'Network error interrupted download; tap to retry');
         }
         this.lastNotifyAt.delete(guid);
         this.persistRecords();
@@ -1100,7 +1105,7 @@ export class DownloadManager {
           ? 'paused'
           : ((!r.state || r.state === 'downloading' || r.state === 'paused') ? 'failed' : r.state);
         const failReason = st === 'failed'
-          ? (r.failReason || (r.state === 'downloading' ? '应用退出中断，点击可重试' : ''))
+          ? (r.failReason || (r.state === 'downloading' ? tr('应用退出中断，点击可重试', 'Interrupted when app closed; tap to retry') : ''))
           : '';
         loaded.push(new DownloadRecord(
           r.guid, r.fileName, r.url || '', r.mimeType || '', savePath,

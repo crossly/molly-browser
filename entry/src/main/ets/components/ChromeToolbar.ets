@@ -1,3 +1,5 @@
+import { ENABLE_MEDIA_SNIFFER } from 'BuildProfile';
+import { mediaSnifferText } from 'entry/ets/channel/MediaChannel';
 import { deviceInfo } from '@kit.BasicServicesKit';
 import { SIDE_DOCK_RATIO_MAX, SIDE_DOCK_RATIO_MIN, ToolbarPosition } from '../model/BrowserTypes';
 import {
@@ -16,6 +18,7 @@ import {
 import { UrlHelper } from '../engine/UrlHelper';
 import { GestureController, VerticalGestureIntent } from '../engine/GestureController';
 import { GripHand } from '../services/GripAwarenessService';
+import { I18n, trLang } from '../theme/I18n';
 
 type GlassBarMode = 'bottom' | 'sideVertical';
 
@@ -28,6 +31,7 @@ const TOUCH_SHEEN_DARK: Array<[ResourceColor, number]> = [['#24FFFFFF', 0.0], ['
 @Component
 export struct ChromeToolbar {
   @StorageProp('windowSafeInsets') windowSafeInsets: WindowSafeInsets = createDefaultWindowSafeInsets();
+  @StorageProp('appIsZh') isZh: boolean = I18n.isZh();
   @Prop palette: BrowserPalette;
   @Prop @Watch('clearTouchSheen') toolbarPosition: ToolbarPosition = ToolbarPosition.BOTTOM;
   @Prop @Watch('clearTouchSheen') isVisible: boolean = true;
@@ -236,9 +240,12 @@ export struct ChromeToolbar {
   private sideDockTucked(): boolean { return !this.isVisible && !this.isDraggingSideDock; }
   private isSecure(): boolean { return !this.isNewTab && UrlHelper.isSecureUrl(this.currentUrl); }
   private isNarrowViewport(): boolean { return this.layout.widthBp === 'xs' || this.layout.widthVp < 360; }
+  private t(zh: string, en: string): string { return trLang(this.isZh, zh, en); }
   private getOmniboxLabel(): string {
+    const _zh = this.isZh;
     return (this.isNewTab || this.currentUrl.length === 0)
-      ? (this.isIncognito ? '无痕搜索或输入网址' : '搜索或输入网址') : UrlHelper.formatDisplayHost(this.currentUrl);
+      ? (this.isIncognito ? this.t('无痕搜索或输入网址', 'Search privately or enter URL') : this.t('搜索或输入网址', 'Search or enter URL'))
+      : UrlHelper.formatDisplayHost(this.currentUrl);
   }
   private getLeadingSymbol(): Resource {
     return this.isNewTab ? $r('sys.symbol.magnifyingglass')
@@ -343,9 +350,9 @@ export struct ChromeToolbar {
           ? $r('sys.symbol.chevron_down') : $r('sys.symbol.chevron_up'))
           .fontSize(14).fontWeight(FontWeight.Medium).fontColor([this.pullSwitcherReady ? this.palette.onAccent : this.palette.accent])
         Text(this.verticalIntent === 'collapse_toolbar'
-          ? (this.pullSwitcherReady ? '松手收起为胶囊' : '继续下滑收起为胶囊')
-          : (this.pullSwitcherReady ? `松手展开标签页 (${this.tabCount})`
-            : (this.toolbarPosition === ToolbarPosition.TOP ? '继续下滑展开标签页' : '继续上滑展开标签页')))
+          ? (this.pullSwitcherReady ? this.t('松手收起为胶囊', 'Release to collapse') : this.t('继续下滑收起为胶囊', 'Pull down to collapse'))
+          : (this.pullSwitcherReady ? this.t(`松手展开标签页 (${this.tabCount})`, `Release for tabs (${this.tabCount})`)
+            : (this.toolbarPosition === ToolbarPosition.TOP ? this.t('继续下滑展开标签页', 'Pull down for tabs') : this.t('继续上滑展开标签页', 'Pull up for tabs'))))
           .fontSize(12).fontWeight(FontWeight.Medium).fontColor(this.pullSwitcherReady ? this.palette.onAccent : this.palette.textPrimary)
       }
       .padding({ left: 13, right: 14, top: 6, bottom: 6 }).borderRadius(16)
@@ -475,7 +482,7 @@ export struct ChromeToolbar {
         .width(30).height(30).margin({ right: 4 })
         .backgroundColor(this.isScrollTopMorphActive() ? this.palette.accentSoftBg : Color.Transparent)
         .animation(fastMotion(MOTION_MICRO, this.reducedMotion))
-        .accessibilityText(this.isScrollTopMorphActive() ? '回到顶部' : (this.isLoading ? '停止加载' : '刷新'))
+        .accessibilityText(this.isScrollTopMorphActive() ? this.t('回到顶部', 'Scroll to top') : (this.isLoading ? this.t('停止加载', 'Stop loading') : this.t('刷新', 'Reload')))
         .onClick(() => {
           if (this.isPanClickBlocked()) { return; }
           if (this.isScrollTopMorphActive()) {
@@ -552,7 +559,7 @@ export struct ChromeToolbar {
       }.width(36).height(36)
     }
     .width(36).height(36).backgroundColor(this.palette.accentSoftBg)
-    .accessibilityText('嗅探到的媒体')
+    .accessibilityText(mediaSnifferText('dock_a11y', 0, this.isZh))
     .transition(inlineRevealTransition(this.reducedMotion))
     .onClick(() => { if (this.isPanClickBlocked()) { return; } fireHaptic(HAPTIC_TICK); this.onMediaSniffTap(); }, 8)
   }
@@ -580,7 +587,7 @@ export struct ChromeToolbar {
     }
     .width(36).height(36)
     .backgroundColor(this.blockedPopupCount > 0 ? this.palette.warningSoftBg : Color.Transparent)
-    .accessibilityText('站点信息与拦截状态')
+    .accessibilityText(this.t('站点信息与拦截状态', 'Site info & protection'))
     .onClick(() => { if (this.isPanClickBlocked()) { return; } fireHaptic(HAPTIC_TICK); this.onSiteInfoTap(); }, 8)
   }
   @Builder private SideDockSmartActionButton() {
@@ -605,7 +612,7 @@ export struct ChromeToolbar {
     .width(36).height(36)
     .backgroundColor(this.isScrollTopMorphActive() ? this.palette.accentSoftBg : Color.Transparent)
     .animation(fastMotion(MOTION_MICRO, this.reducedMotion))
-    .accessibilityText(this.isScrollTopMorphActive() ? '回到顶部' : (this.isLoading ? '停止加载' : '刷新'))
+    .accessibilityText(this.isScrollTopMorphActive() ? this.t('回到顶部', 'Scroll to top') : (this.isLoading ? this.t('停止加载', 'Stop loading') : this.t('刷新', 'Reload')))
     .onClick(() => {
       if (this.isPanClickBlocked()) { return; }
       fireHaptic(HAPTIC_TICK);
@@ -636,7 +643,7 @@ export struct ChromeToolbar {
           }.width(36).height(36)
         }
         .width(36).height(36).backgroundColor(this.palette.accentSoftBg)
-        .accessibilityText('搜索或输入网址')
+        .accessibilityText(this.t('搜索或输入网址', 'Search or enter URL'))
         .onClick(() => { if (this.isPanClickBlocked()) { return; } this.touchSheenActive = false; fireHaptic(HAPTIC_TICK); this.onOmniboxTap(); }, 8)
         .gesture(LongPressGesture({ repeat: false, duration: 380 }).onAction(() => {
           this.clearTouchSheen(); fireHaptic(HAPTIC_LONG_PRESS);
@@ -648,8 +655,10 @@ export struct ChromeToolbar {
           this.SideDockSmartActionButton()
           this.SideDockSiteShieldButton()
         }
-        if (!this.isNewTab && this.sniffedMediaCount > 0) {
-          this.SideDockMediaButton()
+        if (ENABLE_MEDIA_SNIFFER) {
+          if (!this.isNewTab && this.sniffedMediaCount > 0) {
+            this.SideDockMediaButton()
+          }
         }
 
         // 4 & 5. Persistent Tab Switcher & Overflow Menu
@@ -821,7 +830,7 @@ export struct ChromeToolbar {
           Column()
             .layoutWeight(1).height('100%')
             .backgroundColor(Color.Transparent)
-            .accessibilityText('展开工具栏')
+            .accessibilityText(this.t('展开工具栏', 'Expand toolbar'))
             .onTouch((e: TouchEvent) => this.handleCollapsedTouch(e))
             .onClick(() => {
               if (this.isCollapsedClickBlocked()) { return; }
@@ -834,7 +843,7 @@ export struct ChromeToolbar {
             Column()
               .layoutWeight(1).height('100%')
               .backgroundColor(Color.Transparent)
-              .accessibilityText('回到顶部')
+              .accessibilityText(this.t('回到顶部', 'Scroll to top'))
               .onTouch((e: TouchEvent) => this.handleCollapsedTouch(e))
               .onClick(() => {
                 if (this.isCollapsedClickBlocked()) { return; }

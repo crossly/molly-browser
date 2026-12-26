@@ -2,6 +2,7 @@ import { MediaSniffer, SniffedMediaItem } from '../engine/MediaSniffer';
 import { UrlHelper } from '../engine/UrlHelper';
 import { createDefaultLayoutMetrics, LayoutMetrics } from '../model/LayoutMetrics';
 import { BrowserPalette, fireHaptic, HAPTIC_TICK, RADIUS_CARD, RADIUS_ICON_BOX } from '../theme/BrowserTheme';
+import { I18n, trLang } from '../theme/I18n';
 import { BottomSheetShell, CircleIconBtn, EmptyStateView, FilterChipPill } from './OverlayPrimitives';
 
 type MediaFilterMode = 'all' | 'direct' | 'stream';
@@ -18,6 +19,7 @@ interface MediaCardEntry {
 
 @Component
 export struct MediaSniffSheet {
+  @StorageProp('appIsZh') @Watch('syncFilter') isZh: boolean = I18n.isZh();
   @Prop palette: BrowserPalette;
   @Prop layout: LayoutMetrics = createDefaultLayoutMetrics();
   @Prop @Watch('syncFilter') items: SniffedMediaItem[] = [];
@@ -91,18 +93,23 @@ export struct MediaSniffSheet {
     action(item);
   }
 
+  private t(zh: string, en: string): string { return trLang(this.isZh, zh, en); }
+
   private subtitleText(): string {
     if (this.items.length === 0) {
-      return '暂未检测到媒体，点播网页视频后将自动识别';
+      return this.t('暂未检测到媒体，点播网页视频后将自动识别', 'No media detected yet. Play a video on the page to detect it.');
     }
     const hostPrefix = this.currentPageHost.length > 0 ? `${this.currentPageHost} · ` : '';
-    return `${hostPrefix}已嗅探到 ${this.items.length} 个资源`;
+    return this.t(
+      `${hostPrefix}已嗅探到 ${this.items.length} 个资源`,
+      `${hostPrefix}${this.items.length} media ${this.items.length === 1 ? 'item' : 'items'} detected`
+    );
   }
 
   private filterChipLabel(mode: MediaFilterMode): string {
-    if (mode === 'direct') { return `直链可下载 (${this.directCount})`; }
-    if (mode === 'stream') { return `流媒体播放 (${this.streamCount})`; }
-    return `全部 (${this.items.length})`;
+    if (mode === 'direct') { return this.t(`直链可下载 (${this.directCount})`, `Direct (${this.directCount})`); }
+    if (mode === 'stream') { return this.t(`流媒体播放 (${this.streamCount})`, `Streams (${this.streamCount})`); }
+    return this.t(`全部 (${this.items.length})`, `All (${this.items.length})`);
   }
 
   @Builder private MediaCard(entry: MediaCardEntry) {
@@ -129,7 +136,7 @@ export struct MediaSniffSheet {
             .fontSize(11.5).fontColor(entry.item.isDrmProtected ? this.palette.textSecondary : this.palette.accent)
             .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis }).flexShrink(1)
           if (entry.expired) {
-            Text('链接可能已过期')
+            Text(this.t('链接可能已过期', 'Link may have expired'))
               .fontSize(10).fontWeight(FontWeight.Medium).fontColor(this.palette.warning)
               .padding({ left: 6, right: 6, top: 1, bottom: 1 }).borderRadius(6).backgroundColor(this.palette.warningSoftBg)
               .maxLines(1).flexShrink(0)
@@ -140,7 +147,7 @@ export struct MediaSniffSheet {
       }.alignItems(HorizontalAlign.Start).layoutWeight(1)
 
       if (entry.item.isDrmProtected) {
-        Text('受保护')
+        Text(this.t('受保护', 'Protected'))
           .fontSize(11).fontWeight(FontWeight.Medium).fontColor(this.palette.textSecondary)
           .padding({ left: 10, right: 10, top: 6, bottom: 6 }).borderRadius(14).backgroundColor(this.palette.chipBg)
       } else if (entry.directDownloadable) {
@@ -150,7 +157,7 @@ export struct MediaSniffSheet {
             btnBg: this.palette.accentSoftBg, btnSize: 34, iconSize: 16,
             onTap: () => this.triggerMediaAction(entry.item, (m: SniffedMediaItem) => this.onPlay(m))
           })
-          Button('下载')
+          Button(this.t('下载', 'Download'))
             .height(34).fontSize(12.5).fontWeight(FontWeight.Medium)
             .fontColor(this.palette.onAccent).backgroundColor(this.palette.accent)
             .borderRadius(17).padding({ left: 13, right: 13 })
@@ -163,7 +170,7 @@ export struct MediaSniffSheet {
         }.alignItems(VerticalAlign.Center)
       } else {
         Row({ space: 6 }) {
-          Button('播放')
+          Button(this.t('播放', 'Play'))
             .height(34).fontSize(12.5).fontWeight(FontWeight.Medium)
             .fontColor(this.palette.onAccent).backgroundColor(this.palette.accent)
             .borderRadius(17).padding({ left: 14, right: 14 })
@@ -188,7 +195,7 @@ export struct MediaSniffSheet {
     BottomSheetShell({
       palette: this.palette,
       maxWidth: this.layout.sheetMaxWidth,
-      title: '网页媒体嗅探',
+      title: this.t('网页媒体嗅探', 'Web Media Sniffer'),
       subtitle: this.subtitleText(),
       showCloseButton: true,
       closeSeq: this.closeSeq,
@@ -229,8 +236,8 @@ export struct MediaSniffSheet {
           EmptyStateView({
             palette: this.palette,
             icon: $r('app.media.ic_video'),
-            title: '当前页面暂未捕获到媒体资源',
-            subtitle: '请先在网页内点击播放视频，或点击下方「重新扫描」捕获动态加载的流媒体。',
+            title: this.t('当前页面暂未捕获到媒体资源', 'No media detected on this page'),
+            subtitle: this.t('请先在网页内点击播放视频，或点击下方「重新扫描」捕获动态加载的流媒体。', 'Play a video on the page first, or tap "Rescan" below to detect dynamically loaded streams.'),
             compact: true
           })
         } else {
@@ -242,12 +249,14 @@ export struct MediaSniffSheet {
         }
 
         Row({ space: 8 }) {
-          Text(this.items.length > 0 ? '播放时可一键切为悬浮小窗，边看边刷网页' : '直链一键下载，流媒体由内置极简播放器硬解播放')
+          Text(this.items.length > 0
+            ? this.t('播放时可一键切为悬浮小窗，边看边刷网页', 'Switch to a floating mini-player while browsing')
+            : this.t('直链一键下载，流媒体由内置极简播放器硬解播放', 'One-tap download for direct links; built-in player for streams'))
             .fontSize(11.5).fontColor(this.palette.textSecondary).layoutWeight(1).maxLines(2)
           Button({ type: ButtonType.Capsule, stateEffect: true }) {
             Row({ space: 5 }) {
               Image($r('app.media.ic_refresh')).width(13).height(13).fillColor(this.palette.accent)
-              Text('重新扫描').fontSize(12).fontWeight(FontWeight.Medium).fontColor(this.palette.accent)
+              Text(this.t('重新扫描', 'Rescan')).fontSize(12).fontWeight(FontWeight.Medium).fontColor(this.palette.accent)
             }
           }
           .height(32).padding({ left: 11, right: 12 }).backgroundColor(this.palette.accentSoftBg)

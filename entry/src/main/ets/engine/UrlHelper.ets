@@ -1,4 +1,5 @@
 import { buildSearchUrl, resolveSearchEngineOption, SearchEngineId } from '../model/BrowserTypes';
+import { tr } from '../theme/I18n';
 
 export class UrlHelper {
   private static readonly SCHEME_REGEX: RegExp = /^[a-zA-Z][a-zA-Z0-9+.-]*:\/\//;
@@ -9,9 +10,17 @@ export class UrlHelper {
     '#1A73E8', '#0F9D58', '#EA4335', '#E37400', '#9334E6', '#008373', '#3949AB', '#D81B60'
   ];
 
+  private static isExecutableScriptScheme(trimmed: string): boolean {
+    const low = trimmed.toLowerCase();
+    return low.startsWith('javascript:') || low.startsWith('vbscript:');
+  }
+
   public static resolveInput(rawInput: string, searchEngineId: SearchEngineId, customName: string = '', customTemplate: string = ''): string {
     const trimmed = rawInput.trim();
     if (trimmed.length === 0) { return ''; }
+    if (UrlHelper.isExecutableScriptScheme(trimmed)) {
+      return buildSearchUrl(resolveSearchEngineOption(searchEngineId, customName, customTemplate), trimmed);
+    }
     if (trimmed.startsWith('about:') || trimmed.startsWith('file://') || trimmed.startsWith('data:') ||
       UrlHelper.SCHEME_REGEX.test(trimmed)) {
       return trimmed;
@@ -29,7 +38,7 @@ export class UrlHelper {
 
   public static looksLikeUrl(rawInput: string): boolean {
     const trimmed = rawInput.trim();
-    if (trimmed.length === 0 || trimmed.indexOf(' ') >= 0) { return false; }
+    if (trimmed.length === 0 || trimmed.indexOf(' ') >= 0 || UrlHelper.isExecutableScriptScheme(trimmed)) { return false; }
     return UrlHelper.SCHEME_REGEX.test(trimmed) || UrlHelper.LOCALHOST_REGEX.test(trimmed) ||
       UrlHelper.IP_REGEX.test(trimmed) || UrlHelper.DOMAIN_REGEX.test(trimmed);
   }
@@ -61,7 +70,7 @@ export class UrlHelper {
 
   public static formatDisplayHost(url: string): string {
     if (!url || url.length === 0) { return ''; }
-    if (url.startsWith('file://')) { return '离线网页'; }
+    if (url.startsWith('file://')) { return tr('离线网页', 'Offline Page'); }
     let cleaned = url;
     if (cleaned.startsWith('https://')) { cleaned = cleaned.substring(8); }
     else if (cleaned.startsWith('http://')) { cleaned = cleaned.substring(7); }

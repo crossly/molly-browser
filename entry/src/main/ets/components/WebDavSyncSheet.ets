@@ -4,6 +4,7 @@ import {
   BrowserPalette, fastMotion, fireHaptic, fullPageTransition, HAPTIC_TICK, inlineRevealTransition, MOTION_MICRO,
   RADIUS_CARD, RADIUS_ICON_BOX, RADIUS_INPUT, RADIUS_SUBCARD
 } from '../theme/BrowserTheme';
+import { I18n, trLang } from '../theme/I18n';
 import {
   DEFAULT_WEBDAV_REMOTE_PATH, WEBDAV_PRESETS, WebDavPresetMeta, WebDavSyncMode, WebDavSyncService, WebDavTestResult
 } from '../services/WebDavSyncService';
@@ -11,6 +12,7 @@ import { OverlayHeader, SectionHeaderRow, SwitchSettingRow } from './OverlayPrim
 
 @Component
 export struct WebDavSyncSheet {
+  @StorageProp('appIsZh') isZh: boolean = I18n.isZh();
   @StorageProp('windowSafeInsets') windowSafeInsets: WindowSafeInsets = createDefaultWindowSafeInsets();
   @Prop palette: BrowserPalette;
   @Prop layout: LayoutMetrics = createDefaultLayoutMetrics();
@@ -101,6 +103,80 @@ export struct WebDavSyncSheet {
     this.onDismiss();
   }
 
+  private t(zh: string, en: string): string {
+    return trLang(this.isZh, zh, en);
+  }
+
+  private syncedSummaryLine(): string {
+    const raw = this.config.lastSummary.trim();
+    if (raw.length > 0) {
+      const hasZh = /[\u4e00-\u9fff]/.test(raw);
+      if (hasZh === this.isZh) { return raw; }
+    }
+    return this.t(`已同步至云端（共 ${this.bookmarkCount} 条书签）`, `Synced to cloud (${this.bookmarkCount} bookmarks)`);
+  }
+
+  private orderedPresets(): WebDavPresetMeta[] {
+    const order: WebDavPresetId[] = this.isZh
+      ? ['jianguoyun', 'nextcloud', 'alist', 'custom']
+      : ['nextcloud', 'alist', 'custom', 'jianguoyun'];
+    const result: WebDavPresetMeta[] = [];
+    for (let i = 0; i < order.length; i++) {
+      const id = order[i];
+      for (let j = 0; j < WEBDAV_PRESETS.length; j++) {
+        if (WEBDAV_PRESETS[j].id === id) {
+          result.push(WEBDAV_PRESETS[j]);
+          break;
+        }
+      }
+    }
+    return result.length > 0 ? result : WEBDAV_PRESETS;
+  }
+
+  private presetLabel(meta: WebDavPresetMeta): string {
+    if (meta.id === 'jianguoyun') { return this.t('坚果云', 'Jianguoyun'); }
+    if (meta.id === 'nextcloud') { return 'Nextcloud'; }
+    if (meta.id === 'alist') { return this.t('Alist / NAS', 'NAS / Alist'); }
+    return this.t('自定义', 'Custom');
+  }
+
+  private presetUrlPlaceholder(id: WebDavPresetId): string {
+    if (id === 'jianguoyun') { return 'https://dav.jianguoyun.com/dav/'; }
+    if (id === 'nextcloud') {
+      return this.t(
+        'https://cloud.example.com/remote.php/dav/files/用户名/',
+        'https://cloud.example.com/remote.php/dav/files/username/'
+      );
+    }
+    if (id === 'alist') { return 'https://nas.example.com/dav/'; }
+    return 'https://dav.example.com/path/';
+  }
+
+  private presetHint(id: WebDavPresetId): string {
+    if (id === 'jianguoyun') {
+      return this.t(
+        '账号填注册邮箱；密码请使用坚果云「安全选项 → 第三方应用管理」生成的 16 位应用密码',
+        'Use your Jianguoyun email and a 16-char app password from Security → Third-Party Apps.'
+      );
+    }
+    if (id === 'nextcloud') {
+      return this.t(
+        '建议在「安全 → 设备与会话」生成应用专用密码；路径以 /files/用户名/ 结尾',
+        'Create an app password in Security → Devices & sessions; end the URL with /files/username/.'
+      );
+    }
+    if (id === 'alist') {
+      return this.t(
+        '支持 Alist / OpenList、群晖 / 飞牛 / 威联通 NAS 等标准 WebDAV 服务（支持局域网地址）',
+        'Works with Alist / OpenList, Synology, QNAP, and other standard WebDAV NAS servers (LAN supported).'
+      );
+    }
+    return this.t(
+      '任意兼容 RFC 4918 的标准 WebDAV 服务器（支持 HTTPS 及局域网 HTTP）',
+      'Any RFC 4918-compliant WebDAV server (HTTPS or trusted LAN HTTP).'
+    );
+  }
+
   private cardShadow(): ShadowOptions {
     return { radius: 14, color: this.palette.isDark ? '#30000000' : '#0E141016', offsetX: 0, offsetY: 4 };
   }
@@ -148,8 +224,8 @@ export struct WebDavSyncSheet {
     if (err.length > 0) { return err; }
     if (this.effectivePassword().length === 0) {
       return this.preset === 'jianguoyun'
-        ? '请输入坚果云「应用专用密码」'
-        : '请输入 WebDAV 密码或应用专用密码';
+        ? this.t('请输入坚果云「应用专用密码」', 'Enter your Jianguoyun app password')
+        : this.t('请输入 WebDAV 密码或应用专用密码', 'Enter your WebDAV password or app password');
     }
     return '';
   }
@@ -179,7 +255,7 @@ export struct WebDavSyncSheet {
       if (this.disposed || seq !== this.testSeq) { return; }
       this.isTesting = false;
       this.feedbackKind = 'error';
-      this.feedbackText = '连接检测异常，请稍后重试';
+      this.feedbackText = this.t('连接检测异常，请稍后重试', 'Connection check failed. Please try again.');
     });
   }
 
@@ -221,7 +297,7 @@ export struct WebDavSyncSheet {
   }
 
   @Builder private PresetPill(meta: WebDavPresetMeta) {
-    Text(meta.label)
+    Text(this.presetLabel(meta))
       .fontSize(12.5)
       .fontWeight(this.preset === meta.id ? FontWeight.Medium : FontWeight.Normal)
       .fontColor(this.preset === meta.id ? this.palette.accent : this.palette.textPrimary)
@@ -238,8 +314,8 @@ export struct WebDavSyncSheet {
       Row({ space: 12 }) {
         LoadingProgress().width(20).height(20).color(this.palette.accent)
         Column({ space: 2 }) {
-          Text('正在与云端安全合并书签...').fontSize(14).fontWeight(FontWeight.Medium).fontColor(this.palette.accent)
-          Text('采用 ETag 增量检测 + 双向防冲突合并').fontSize(12).fontColor(this.palette.textSecondary)
+          Text(this.t('正在与云端安全合并书签...', 'Safely merging bookmarks with cloud...')).fontSize(14).fontWeight(FontWeight.Medium).fontColor(this.palette.accent)
+          Text(this.t('采用 ETag 增量检测 + 双向防冲突合并', 'ETag delta sync with conflict-safe two-way merge')).fontSize(12).fontColor(this.palette.textSecondary)
         }.alignItems(HorizontalAlign.Start).layoutWeight(1)
       }
       .width('100%').padding(14).borderRadius(RADIUS_CARD)
@@ -262,7 +338,10 @@ export struct WebDavSyncSheet {
       Row({ space: 10 }) {
         SymbolGlyph($r('sys.symbol.exclamationmark_circle_fill')).fontSize(18).fontColor([this.palette.danger])
         Column({ space: 2 }) {
-          Text(`${WebDavSyncService.getProviderDisplayName(this.config)} · 上次同步异常`)
+          Text(this.t(
+            `${WebDavSyncService.getProviderDisplayName(this.config)} · 上次同步异常`,
+            `${WebDavSyncService.getProviderDisplayName(this.config)} · Last sync failed`
+          ))
             .fontSize(13.5).fontWeight(FontWeight.Medium).fontColor(this.palette.danger)
           Text(this.config.lastError).fontSize(12).lineHeight(17).fontColor(this.palette.textSecondary)
         }.alignItems(HorizontalAlign.Start).layoutWeight(1)
@@ -277,9 +356,12 @@ export struct WebDavSyncSheet {
           SymbolGlyph($r('sys.symbol.checkmark_circle_fill')).fontSize(20).fontColor([this.palette.success])
         }.width(36).height(36).borderRadius(RADIUS_ICON_BOX).backgroundColor(this.palette.successSoftBg)
         Column({ space: 2 }) {
-          Text(this.config.lastSummary.length > 0 ? this.config.lastSummary : `已同步至云端（共 ${this.bookmarkCount} 条书签）`)
+          Text(this.syncedSummaryLine())
             .fontSize(14).fontWeight(FontWeight.Medium).fontColor(this.palette.textPrimary)
-          Text(`${WebDavSyncService.getProviderDisplayName(this.config)} · 上次同步 ${WebDavSyncService.formatRelativeSyncTime(this.config.lastSyncAt)}`)
+          Text(this.t(
+            `${WebDavSyncService.getProviderDisplayName(this.config)} · 上次同步 ${WebDavSyncService.formatRelativeSyncTime(this.config.lastSyncAt)}`,
+            `${WebDavSyncService.getProviderDisplayName(this.config)} · Last synced ${WebDavSyncService.formatRelativeSyncTime(this.config.lastSyncAt)}`
+          ))
             .fontSize(12).fontColor(this.palette.textSecondary).maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
         }.alignItems(HorizontalAlign.Start).layoutWeight(1)
       }
@@ -293,8 +375,8 @@ export struct WebDavSyncSheet {
           SymbolGlyph($r('sys.symbol.icloud_badge_arrow_2_circlepath')).fontSize(20).fontColor([this.palette.accent])
         }.width(36).height(36).borderRadius(RADIUS_ICON_BOX).backgroundColor(this.palette.accentSoftBg)
         Column({ space: 2 }) {
-          Text(`当前本机共有 ${this.bookmarkCount} 条书签`).fontSize(14).fontWeight(FontWeight.Medium).fontColor(this.palette.textPrimary)
-          Text('直连个人 WebDAV 云盘，单文件 ETag 增量同步，不经过任何第三方中转服务器')
+          Text(this.t(`当前本机共有 ${this.bookmarkCount} 条书签`, `${this.bookmarkCount} bookmarks on this device`)).fontSize(14).fontWeight(FontWeight.Medium).fontColor(this.palette.textPrimary)
+          Text(this.t('直连个人 WebDAV 云盘，单文件 ETag 增量同步，不经过任何第三方中转服务器', 'Connects directly to your WebDAV server with ETag delta sync—no third-party relay'))
             .fontSize(12).lineHeight(17).fontColor(this.palette.textSecondary)
         }.alignItems(HorizontalAlign.Start).layoutWeight(1)
       }
@@ -304,16 +386,16 @@ export struct WebDavSyncSheet {
     }
   }
 
-  @Builder private InlineConfirmCard(title: string, desc: string, confirmLabel: string, danger: boolean, onConfirm: () => void) {
+  @Builder private InlineConfirmCard(titleFn: () => string, descFn: () => string, confirmLabelFn: () => string, danger: boolean, onConfirm: () => void) {
     Column({ space: 10 }) {
-      Text(title).fontSize(14).fontWeight(FontWeight.Bold).fontColor(danger ? this.palette.danger : this.palette.warning).width('100%')
-      Text(desc).fontSize(12.5).lineHeight(18).fontColor(this.palette.textSecondary).width('100%')
+      Text(titleFn()).fontSize(14).fontWeight(FontWeight.Bold).fontColor(danger ? this.palette.danger : this.palette.warning).width('100%')
+      Text(descFn()).fontSize(12.5).lineHeight(18).fontColor(this.palette.textSecondary).width('100%')
       Row({ space: 10 }) {
-        Button('取消', { type: ButtonType.Capsule, stateEffect: true })
+        Button(this.t('取消', 'Cancel'), { type: ButtonType.Capsule, stateEffect: true })
           .layoutWeight(1).height(38).fontSize(13).fontWeight(FontWeight.Medium)
           .fontColor(this.palette.textPrimary).backgroundColor(this.palette.chipBg)
           .onClick(() => { this.pendingConfirm = ''; })
-        Button(confirmLabel, { type: ButtonType.Capsule, stateEffect: true })
+        Button(confirmLabelFn(), { type: ButtonType.Capsule, stateEffect: true })
           .layoutWeight(1).height(38).fontSize(13).fontWeight(FontWeight.Medium)
           .fontColor(danger ? this.palette.onDanger : this.palette.onAccent)
           .backgroundColor(danger ? this.palette.danger : this.palette.accent)
@@ -340,18 +422,18 @@ export struct WebDavSyncSheet {
             Column({ space: 0 }) {
               SectionHeaderRow({
                 palette: this.palette,
-                title: '服务商预设',
-                sub: '支持坚果云、Nextcloud、NAS 等标准 RFC 4918 WebDAV 服务',
+                title: this.t('服务商预设', 'Server Preset'),
+                sub: this.t('支持坚果云、Nextcloud、NAS 等标准 RFC 4918 WebDAV 服务', 'Supports Nextcloud, NAS, Jianguoyun, and any RFC 4918 WebDAV server'),
                 topPad: 14
               })
               Column({ space: 10 }) {
                 Row({ space: 4 }) {
-                  ForEach(WEBDAV_PRESETS, (meta: WebDavPresetMeta) => {
+                  ForEach(this.orderedPresets(), (meta: WebDavPresetMeta) => {
                     Column() { this.PresetPill(meta) }.layoutWeight(1)
-                  }, (meta: WebDavPresetMeta) => meta.id)
+                  }, (meta: WebDavPresetMeta) => `${meta.id}_${this.isZh ? 1 : 0}`)
                 }.width('100%').padding(3).borderRadius(20).backgroundColor(this.palette.pageBg)
 
-                Text(WebDavSyncService.getPresetMeta(this.preset).hint)
+                Text(this.presetHint(this.preset))
                   .fontSize(12).lineHeight(18).fontColor(this.palette.textSecondary).width('100%').padding({ left: 2, right: 2 })
               }
               .width('100%').padding(14).borderRadius(RADIUS_CARD)
@@ -365,27 +447,32 @@ export struct WebDavSyncSheet {
             Column({ space: 0 }) {
               SectionHeaderRow({
                 palette: this.palette,
-                title: '服务器与凭据',
-                sub: '密码由系统安全库（Asset Store）硬件级加密托管',
+                title: this.t('服务器与凭据', 'Server & Credentials'),
+                sub: this.t('密码由系统安全库（Asset Store）硬件级加密托管', 'Password is encrypted in the hardware-backed system Asset Store'),
                 topPad: 16
               })
               Column({ space: 12 }) {
                 Column({ space: 5 }) {
-                  Text('WebDAV 服务器地址').fontSize(12.5).fontColor(this.palette.textSecondary).width('100%')
-                  TextInput({ text: this.serverUrlDraft, placeholder: WebDavSyncService.getPresetMeta(this.preset).urlPlaceholder })
+                  Text(this.t('WebDAV 服务器地址', 'WebDAV Server URL')).fontSize(12.5).fontColor(this.palette.textSecondary).width('100%')
+                  TextInput({ text: this.serverUrlDraft, placeholder: this.presetUrlPlaceholder(this.preset) })
                     .type(InputType.URL).fontSize(14).fontColor(this.palette.textPrimary).placeholderColor(this.palette.textSecondary)
                     .caretColor(this.palette.accent)
                     .backgroundColor(this.palette.pageBg).borderRadius(RADIUS_INPUT).height(42).padding({ left: 12, right: 12 }).width('100%')
                     .onChange((v: string) => { this.serverUrlDraft = v; this.feedbackText = ''; })
                   if (WebDavSyncService.isInsecureHttpUrl(this.serverUrlDraft)) {
-                    Text('当前为明文 HTTP 连接，仅建议用于可信局域网 NAS；公网强烈建议使用 HTTPS。')
+                    Text(this.t('当前为明文 HTTP 连接，仅建议用于可信局域网 NAS；公网强烈建议使用 HTTPS。', 'Plain HTTP is only recommended on a trusted LAN NAS; use HTTPS over the internet.'))
                       .fontSize(11.5).lineHeight(16).fontColor(this.palette.warning).width('100%')
                   }
                 }.width('100%')
 
                 Column({ space: 5 }) {
-                  Text('账号 / 用户名').fontSize(12.5).fontColor(this.palette.textSecondary).width('100%')
-                  TextInput({ text: this.usernameDraft, placeholder: this.preset === 'jianguoyun' ? '坚果云注册邮箱' : '用户名或邮箱' })
+                  Text(this.t('账号 / 用户名', 'Username / Email')).fontSize(12.5).fontColor(this.palette.textSecondary).width('100%')
+                  TextInput({
+                    text: this.usernameDraft,
+                    placeholder: this.preset === 'jianguoyun'
+                      ? this.t('坚果云注册邮箱', 'Jianguoyun account email')
+                      : this.t('用户名或邮箱', 'Username or email')
+                  })
                     .fontSize(14).fontColor(this.palette.textPrimary).placeholderColor(this.palette.textSecondary)
                     .caretColor(this.palette.accent)
                     .backgroundColor(this.palette.pageBg).borderRadius(RADIUS_INPUT).height(42).padding({ left: 12, right: 12 }).width('100%')
@@ -394,15 +481,19 @@ export struct WebDavSyncSheet {
 
                 Column({ space: 5 }) {
                   Row() {
-                    Text('密码 / 应用专用密码').fontSize(12.5).fontColor(this.palette.textSecondary).layoutWeight(1)
+                    Text(this.t('密码 / 应用专用密码', 'Password / App Password')).fontSize(12.5).fontColor(this.palette.textSecondary).layoutWeight(1)
                     if (this.hasSavedPwd) {
-                      Text('系统安全库已加密托管').fontSize(11).fontColor(this.palette.success)
+                      Text(this.t('系统安全库已加密托管', 'Saved securely in Asset Store')).fontSize(11).fontColor(this.palette.success)
                     }
                   }.width('100%')
                   Row({ space: 6 }) {
                     TextInput({
                       text: this.passwordDraft,
-                      placeholder: this.hasSavedPwd ? '已安全保存，留空保持不变' : (this.preset === 'jianguoyun' ? '输入 16 位第三方应用密码' : '输入密码或应用专用密码')
+                      placeholder: this.hasSavedPwd
+                        ? this.t('已安全保存，留空保持不变', 'Saved securely; leave blank to keep')
+                        : (this.preset === 'jianguoyun'
+                          ? this.t('输入 16 位第三方应用密码', 'Enter 16-char app password')
+                          : this.t('输入密码或应用专用密码', 'Enter password or app password'))
                     })
                       .type(this.showPassword ? InputType.Normal : InputType.Password)
                       .showPasswordIcon(false)
@@ -416,7 +507,7 @@ export struct WebDavSyncSheet {
                           .fontSize(16).fontColor([this.palette.textSecondary])
                       }
                       .width(34).height(34).margin({ right: 4 }).backgroundColor(Color.Transparent)
-                      .accessibilityText(this.showPassword ? '隐藏密码' : '显示密码')
+                      .accessibilityText(this.showPassword ? this.t('隐藏密码', 'Hide password') : this.t('显示密码', 'Show password'))
                       .onClick(() => { this.showPassword = !this.showPassword; })
                     }
                   }
@@ -438,7 +529,7 @@ export struct WebDavSyncSheet {
                   if (this.isTesting) {
                     LoadingProgress().width(15).height(15).color(this.palette.textPrimary)
                   }
-                  Text(this.isTesting ? '检测中...' : '测试连接').fontSize(14).fontWeight(FontWeight.Medium).fontColor(this.palette.textPrimary)
+                  Text(this.isTesting ? this.t('检测中...', 'Testing...') : this.t('测试连接', 'Test Connection')).fontSize(14).fontWeight(FontWeight.Medium).fontColor(this.palette.textPrimary)
                 }.alignItems(VerticalAlign.Center)
               }
               .layoutWeight(1).height(44).backgroundColor(this.palette.chipBg)
@@ -450,7 +541,9 @@ export struct WebDavSyncSheet {
                   if (this.isSyncing) {
                     LoadingProgress().width(15).height(15).color(this.palette.onAccent)
                   }
-                  Text(this.isSyncing ? '同步中...' : (this.config.enabled ? '保存并同步' : '启用并同步'))
+                  Text(this.isSyncing
+                    ? this.t('同步中...', 'Syncing...')
+                    : (this.config.enabled ? this.t('保存并同步', 'Save & Sync') : this.t('启用并同步', 'Enable & Sync')))
                     .fontSize(14).fontWeight(FontWeight.Medium).fontColor(this.palette.onAccent)
                 }.alignItems(VerticalAlign.Center)
               }
@@ -465,16 +558,16 @@ export struct WebDavSyncSheet {
             Column({ space: 0 }) {
               SectionHeaderRow({
                 palette: this.palette,
-                title: '同步策略与高级选项',
-                sub: '防抖自动同步、远端文件路径与手动恢复',
+                title: this.t('同步策略与高级选项', 'Sync Policy & Advanced'),
+                sub: this.t('防抖自动同步、远端文件路径与手动恢复', 'Debounced auto-sync, remote path & manual recovery'),
                 topPad: 18
               })
               Column({ space: 0 }) {
                 SwitchSettingRow({
                   palette: this.palette,
                   icon: $r('app.media.ic_refresh'),
-                  title: '自动双向同步',
-                  sub: '书签增删改后自动防抖同步；前台恢复或打开书签时静默 ETag 增量检测',
+                  title: this.t('自动双向同步', 'Auto Two-Way Sync'),
+                  sub: this.t('书签增删改后自动防抖同步；前台恢复或打开书签时静默 ETag 增量检测', 'Auto-syncs after bookmark edits; silently checks ETag on resume or opening bookmarks'),
                   isOn: this.autoSyncDraft,
                   onToggle: (v: boolean) => {
                     this.autoSyncDraft = v;
@@ -491,7 +584,7 @@ export struct WebDavSyncSheet {
                     SymbolGlyph($r('sys.symbol.gearshape')).fontSize(18).fontColor([this.palette.accent])
                   }.width(36).height(36).borderRadius(RADIUS_ICON_BOX).backgroundColor(this.palette.accentSoftBg)
                   Column({ space: 2 }) {
-                    Text('路径与数据恢复').fontSize(15).fontWeight(FontWeight.Medium).fontColor(this.palette.textPrimary)
+                    Text(this.t('路径与数据恢复', 'Remote Path & Recovery')).fontSize(15).fontWeight(FontWeight.Medium).fontColor(this.palette.textPrimary)
                     Text(this.remotePathDraft.trim() || DEFAULT_WEBDAV_REMOTE_PATH)
                       .fontSize(12).fontColor(this.palette.textSecondary).maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
                   }.alignItems(HorizontalAlign.Start).layoutWeight(1)
@@ -512,26 +605,29 @@ export struct WebDavSyncSheet {
                   Column({ space: 12 }) {
                     Divider().strokeWidth(0.5).color(this.palette.divider).margin({ left: 14, right: 14 })
                     Column({ space: 5 }) {
-                      Text('云端文件路径（相对服务器根目录）').fontSize(12.5).fontColor(this.palette.textSecondary).width('100%')
+                      Text(this.t('云端文件路径（相对服务器根目录）', 'Remote File Path (relative to server root)')).fontSize(12.5).fontColor(this.palette.textSecondary).width('100%')
                       TextInput({ text: this.remotePathDraft, placeholder: DEFAULT_WEBDAV_REMOTE_PATH })
                         .fontSize(13.5).fontColor(this.palette.textPrimary).placeholderColor(this.palette.textSecondary)
                         .caretColor(this.palette.accent)
                         .backgroundColor(this.palette.pageBg).borderRadius(RADIUS_INPUT).height(40).padding({ left: 12, right: 12 }).width('100%')
                         .onChange((v: string) => { this.remotePathDraft = v; })
                       if (this.serverUrlDraft.trim().length > 8) {
-                        Text(`目标地址：${WebDavSyncService.resolveRemoteFileUrl(this.serverUrlDraft, this.remotePathDraft)}`)
+                        Text(this.t(
+                          `目标地址：${WebDavSyncService.resolveRemoteFileUrl(this.serverUrlDraft, this.remotePathDraft)}`,
+                          `Target URL: ${WebDavSyncService.resolveRemoteFileUrl(this.serverUrlDraft, this.remotePathDraft)}`
+                        ))
                           .fontSize(11).lineHeight(16).fontColor(this.palette.textSecondary)
                           .maxLines(2).textOverflow({ overflow: TextOverflow.Ellipsis }).width('100%')
                       }
                     }.width('100%').padding({ left: 14, right: 14 })
 
                     Row({ space: 10 }) {
-                      Button('本地覆盖云端', { type: ButtonType.Capsule, stateEffect: true })
+                      Button(this.t('本地覆盖云端', 'Overwrite Cloud'), { type: ButtonType.Capsule, stateEffect: true })
                         .layoutWeight(1).height(38).fontSize(13).fontWeight(FontWeight.Medium)
                         .fontColor(this.palette.textPrimary).backgroundColor(this.palette.chipBg)
                         .enabled(!this.isBusy())
                         .onClick(() => { this.pendingConfirm = this.pendingConfirm === 'force_push' ? '' : 'force_push'; })
-                      Button('云端覆盖本地', { type: ButtonType.Capsule, stateEffect: true })
+                      Button(this.t('云端覆盖本地', 'Overwrite Local'), { type: ButtonType.Capsule, stateEffect: true })
                         .layoutWeight(1).height(38).fontSize(13).fontWeight(FontWeight.Medium)
                         .fontColor(this.palette.warning).backgroundColor(this.palette.warningSoftBg)
                         .enabled(!this.isBusy())
@@ -541,9 +637,12 @@ export struct WebDavSyncSheet {
                     if (this.pendingConfirm === 'force_push') {
                       Column() {
                         this.InlineConfirmCard(
-                          '确认用本地书签覆盖云端？',
-                          `将直接以本机当前 ${this.bookmarkCount} 条书签覆盖云端备份文件，云端独有书签将被替换。`,
-                          '确认覆盖云端',
+                          () => this.t('确认用本地书签覆盖云端？', 'Overwrite cloud with local bookmarks?'),
+                          () => this.t(
+                            `将直接以本机当前 ${this.bookmarkCount} 条书签覆盖云端备份文件，云端独有书签将被替换。`,
+                            `Replaces the cloud backup with all ${this.bookmarkCount} bookmarks on this device. Cloud-only bookmarks will be overwritten.`
+                          ),
+                          () => this.t('确认覆盖云端', 'Overwrite Cloud'),
                           false,
                           () => this.triggerSaveAndSync('force_push')
                         )
@@ -551,9 +650,12 @@ export struct WebDavSyncSheet {
                     } else if (this.pendingConfirm === 'force_pull') {
                       Column() {
                         this.InlineConfirmCard(
-                          '确认用云端书签覆盖本机？',
-                          `将丢弃本机未上传的书签改动，完全以云端备份替换本机全部 ${this.bookmarkCount} 条书签。`,
-                          '确认覆盖本机',
+                          () => this.t('确认用云端书签覆盖本机？', 'Overwrite local with cloud bookmarks?'),
+                          () => this.t(
+                            `将丢弃本机未上传的书签改动，完全以云端备份替换本机全部 ${this.bookmarkCount} 条书签。`,
+                            `Discards unuploaded local changes and replaces all ${this.bookmarkCount} bookmarks on this device with the cloud backup.`
+                          ),
+                          () => this.t('确认覆盖本机', 'Overwrite Local'),
                           true,
                           () => this.triggerSaveAndSync('force_pull')
                         )
@@ -573,14 +675,14 @@ export struct WebDavSyncSheet {
             ListItem() {
               if (this.pendingConfirm === 'disconnect') {
                 this.InlineConfirmCard(
-                  '断开 WebDAV 并清除本地凭证？',
-                  '将停用书签云同步并从系统安全库删除已保存密码；本机与云端现有书签均不受影响。',
-                  '确认断开',
+                  () => this.t('断开 WebDAV 并清除本地凭证？', 'Disconnect WebDAV & clear credentials?'),
+                  () => this.t('将停用书签云同步并从系统安全库删除已保存密码；本机与云端现有书签均不受影响。', 'Disables cloud sync and deletes the saved password from Asset Store. Local and cloud bookmarks are kept.'),
+                  () => this.t('确认断开', 'Disconnect'),
                   true,
                   () => this.runDisconnect()
                 )
               } else {
-                Button('断开连接并清除本地凭证', { type: ButtonType.Capsule, stateEffect: true })
+                Button(this.t('断开连接并清除本地凭证', 'Disconnect & Clear Credentials'), { type: ButtonType.Capsule, stateEffect: true })
                   .width('100%').height(42).fontSize(13.5).fontWeight(FontWeight.Medium)
                   .fontColor(this.palette.danger).backgroundColor(this.palette.dangerSoftBg)
                   .enabled(!this.isBusy())
@@ -603,7 +705,7 @@ export struct WebDavSyncSheet {
 
       OverlayHeader({
         palette: this.palette,
-        title: 'WebDAV 书签同步',
+        title: this.t('WebDAV 书签同步', 'WebDAV Bookmark Sync'),
         maxWidth: this.layout.settingsMaxWidth,
         translucent: true,
         scrolled: this.isScrolled,

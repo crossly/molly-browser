@@ -1,4 +1,5 @@
 import { webview } from '@kit.ArkWeb';
+import { I18n, tr } from '../theme/I18n';
 
 export enum ToolbarPosition { TOP = 'top', BOTTOM = 'bottom', BOTTOM_FIXED = 'bottom_fixed', SIDE_FLOATING = 'side_floating' }
 export function isBottomToolbar(pos: ToolbarPosition): boolean {
@@ -35,6 +36,7 @@ export enum UserAgentPresetId {
 export interface SearchEngineOption {
   id: SearchEngineId;
   name: string;
+  nameEn: string;
   queryPrefix: string;
   origin: string;
   region: 'cn' | 'global';
@@ -42,18 +44,22 @@ export interface SearchEngineOption {
 }
 
 export const SEARCH_ENGINES: SearchEngineOption[] = [
-  { id: SearchEngineId.BAIDU, name: '百度', queryPrefix: 'https://www.baidu.com/s?wd=', origin: 'https://www.baidu.com', region: 'cn' },
-  { id: SearchEngineId.BING, name: '必应', queryPrefix: 'https://cn.bing.com/search?q=', origin: 'https://cn.bing.com', region: 'cn' },
-  { id: SearchEngineId.SOGOU, name: '搜狗', queryPrefix: 'https://m.sogou.com/web/searchList.jsp?keyword=', origin: 'https://m.sogou.com', region: 'cn' },
-  { id: SearchEngineId.SO360, name: '360', queryPrefix: 'https://m.so.com/s?q=', origin: 'https://m.so.com', region: 'cn' },
-  { id: SearchEngineId.QUARK, name: '夸克', queryPrefix: 'https://quark.sm.cn/s?q=', origin: 'https://quark.sm.cn', region: 'cn' },
-  { id: SearchEngineId.GOOGLE, name: 'Google', queryPrefix: 'https://www.google.com/search?q=', origin: 'https://www.google.com', region: 'global' },
-  { id: SearchEngineId.GOOGLE_HK, name: 'Google 香港', queryPrefix: 'https://www.google.com.hk/search?q=', origin: 'https://www.google.com.hk', region: 'global' },
-  { id: SearchEngineId.DUCKDUCKGO, name: 'DuckDuckGo', queryPrefix: 'https://duckduckgo.com/?q=', origin: 'https://duckduckgo.com', region: 'global' },
-  { id: SearchEngineId.YAHOO, name: 'Yahoo', queryPrefix: 'https://search.yahoo.com/search?p=', origin: 'https://search.yahoo.com', region: 'global' }
+  { id: SearchEngineId.BAIDU, name: '百度', nameEn: 'Baidu', queryPrefix: 'https://www.baidu.com/s?wd=', origin: 'https://www.baidu.com', region: 'cn' },
+  { id: SearchEngineId.BING, name: '必应', nameEn: 'Bing', queryPrefix: 'https://cn.bing.com/search?q=', origin: 'https://cn.bing.com', region: 'cn' },
+  { id: SearchEngineId.SOGOU, name: '搜狗', nameEn: 'Sogou', queryPrefix: 'https://m.sogou.com/web/searchList.jsp?keyword=', origin: 'https://m.sogou.com', region: 'cn' },
+  { id: SearchEngineId.SO360, name: '360', nameEn: '360', queryPrefix: 'https://m.so.com/s?q=', origin: 'https://m.so.com', region: 'cn' },
+  { id: SearchEngineId.QUARK, name: '夸克', nameEn: 'Quark', queryPrefix: 'https://quark.sm.cn/s?q=', origin: 'https://quark.sm.cn', region: 'cn' },
+  { id: SearchEngineId.GOOGLE, name: 'Google', nameEn: 'Google', queryPrefix: 'https://www.google.com/search?q=', origin: 'https://www.google.com', region: 'global' },
+  { id: SearchEngineId.GOOGLE_HK, name: 'Google 香港', nameEn: 'Google HK', queryPrefix: 'https://www.google.com.hk/search?q=', origin: 'https://www.google.com.hk', region: 'global' },
+  { id: SearchEngineId.DUCKDUCKGO, name: 'DuckDuckGo', nameEn: 'DuckDuckGo', queryPrefix: 'https://duckduckgo.com/?q=', origin: 'https://duckduckgo.com', region: 'global' },
+  { id: SearchEngineId.YAHOO, name: 'Yahoo', nameEn: 'Yahoo', queryPrefix: 'https://search.yahoo.com/search?p=', origin: 'https://search.yahoo.com', region: 'global' }
 ];
 export const CN_SEARCH_ENGINES: SearchEngineOption[] = SEARCH_ENGINES.filter((e: SearchEngineOption) => e.region === 'cn');
 export const GLOBAL_SEARCH_ENGINES: SearchEngineOption[] = SEARCH_ENGINES.filter((e: SearchEngineOption) => e.region === 'global');
+
+export function getSearchEngineLabel(opt: SearchEngineOption, isZh: boolean = I18n.isZh()): string {
+  return isZh ? opt.name : opt.nameEn;
+}
 
 export interface QuickShortcut {
   id: string;
@@ -73,6 +79,21 @@ export const DEFAULT_SHORTCUTS: QuickShortcut[] = [
   { id: 'sc_mdn', title: 'MDN', url: 'https://developer.mozilla.org', monogram: 'M', accentColor: '#1B1B1B' },
   { id: 'sc_ohos', title: 'HarmonyOS', url: 'https://developer.huawei.com', monogram: 'H', accentColor: '#0A59F7' }
 ];
+
+export const DEFAULT_SHORTCUTS_GLOBAL: QuickShortcut[] = [
+  { id: 'sc_google', title: 'Google', url: 'https://www.google.com', monogram: 'G', accentColor: '#4285F4' },
+  { id: 'sc_wiki', title: 'Wikipedia', url: 'https://en.wikipedia.org', monogram: 'W', accentColor: '#3366CC' },
+  { id: 'sc_github', title: 'GitHub', url: 'https://github.com', monogram: 'GH', accentColor: '#24292F' },
+  { id: 'sc_mdn', title: 'MDN', url: 'https://developer.mozilla.org', monogram: 'M', accentColor: '#1B1B1B' },
+  { id: 'sc_reddit', title: 'Reddit', url: 'https://www.reddit.com', monogram: 'R', accentColor: '#FF4500' },
+  { id: 'sc_youtube', title: 'YouTube', url: 'https://m.youtube.com', monogram: 'YT', accentColor: '#FF0000' },
+  { id: 'sc_hn', title: 'Hacker News', url: 'https://news.ycombinator.com', monogram: 'Y', accentColor: '#FF6600' },
+  { id: 'sc_ohos', title: 'HarmonyOS', url: 'https://developer.huawei.com', monogram: 'H', accentColor: '#0A59F7' }
+];
+
+export function getDefaultShortcuts(isZh: boolean = I18n.isZh()): QuickShortcut[] {
+  return isZh ? DEFAULT_SHORTCUTS : DEFAULT_SHORTCUTS_GLOBAL;
+}
 
 export type AdBlockAiMode = 'safe' | 'balanced' | 'aggressive';
 
@@ -125,7 +146,7 @@ export function createDefaultSettings(): BrowserSettings {
     autoHideToolbar: true,
     pullToRefreshEnabled: true,
     themeMode: ThemeMode.SYSTEM,
-    searchEngine: SearchEngineId.BAIDU,
+    searchEngine: I18n.isZh() ? SearchEngineId.BAIDU : SearchEngineId.GOOGLE,
     customSearchEngineName: '',
     customSearchEngineTemplate: '',
     renderMode: RenderModeSetting.BALANCED_SINGLE,
@@ -137,7 +158,7 @@ export function createDefaultSettings(): BrowserSettings {
     adBlockAiEnabled: true,
     adBlockAiMode: 'safe',
     blockAppSchemes: true,
-    userAgentPreset: UserAgentPresetId.CHROME_MOBILE,
+    userAgentPreset: UserAgentPresetId.HARMONY_NATIVE,
     customUserAgent: '',
     fabPositionMode: FabPositionMode.AUTO_GRIP,
     smartAdaptiveLayout: true,
@@ -204,10 +225,11 @@ export interface WebDavSyncConfig {
   lastSyncedFingerprint: string;
 }
 export function createDefaultWebDavConfig(): WebDavSyncConfig {
+  const zh = I18n.isZh();
   return {
     enabled: false,
-    preset: 'jianguoyun',
-    serverUrl: 'https://dav.jianguoyun.com/dav/',
+    preset: zh ? 'jianguoyun' : 'nextcloud',
+    serverUrl: zh ? 'https://dav.jianguoyun.com/dav/' : 'https://',
     remotePath: 'Molly/molly-bookmarks-v1.json',
     username: '',
     autoSync: true,
@@ -312,7 +334,7 @@ export class BrowserTab {
     this.id = id;
     this.url = url;
     this.isNewTab = url.length === 0;
-    this.title = this.isNewTab ? (isIncognito ? '无痕标签页' : '新标签页') : url;
+    this.title = this.isNewTab ? (isIncognito ? tr('无痕标签页', 'Incognito Tab') : tr('新标签页', 'New Tab')) : url;
     this.isIncognito = isIncognito;
     this.isDesktopMode = isDesktopMode;
   }
@@ -344,6 +366,7 @@ export function getCustomSearchEngineOption(name: string, template: string): Sea
   return {
     id: SearchEngineId.CUSTOM,
     name: n.length > 0 ? n : '自定义',
+    nameEn: n.length > 0 ? n : 'Custom',
     queryPrefix: t,
     queryTemplate: t,
     origin: customSearchOrigin(t),

@@ -4,6 +4,7 @@ import {
   BrowserPalette, fastMotion, fireHaptic, formatShortDateTime, fullPageTransition, HAPTIC_TICK,
   inlineRevealTransition, MOTION_MICRO, RADIUS_CARD, RADIUS_INPUT
 } from '../theme/BrowserTheme';
+import { I18n, trLang } from '../theme/I18n';
 import { AdBlockSummary } from '../engine/AdBlocker';
 import {
   CircleIconBtn, ConfirmDialog, OverlayHeader, SectionHeaderRow, SwitchSettingRow, TwoFieldDialog
@@ -13,6 +14,7 @@ const CUSTOM_RULE_COLLAPSE_LIMIT: number = 12;
 
 @Component
 export struct AdBlockRulesSheet {
+  @StorageProp('appIsZh') isZh: boolean = I18n.isZh();
   @StorageProp('windowSafeInsets') windowSafeInsets: WindowSafeInsets = createDefaultWindowSafeInsets();
   @Prop palette: BrowserPalette;
   @Prop settings: BrowserSettings = createDefaultSettings();
@@ -109,12 +111,16 @@ export struct AdBlockRulesSheet {
     }
   }
 
+  private t(zh: string, en: string): string {
+    return trLang(this.isZh, zh, en);
+  }
+
   private ruleKindLabel(rule: string): string {
-    if (rule.indexOf('#@#') >= 0) { return '元素例外'; }
-    if (rule.indexOf('##') >= 0) { return '元素隐藏'; }
-    if (rule.toLowerCase().indexOf('$popup') >= 0) { return '弹窗规则'; }
-    if (rule.startsWith('@@')) { return '放行规则'; }
-    return '网络拦截';
+    if (rule.indexOf('#@#') >= 0) { return this.t('元素例外', 'Exception'); }
+    if (rule.indexOf('##') >= 0) { return this.t('元素隐藏', 'Cosmetic'); }
+    if (rule.toLowerCase().indexOf('$popup') >= 0) { return this.t('弹窗规则', 'Pop-up'); }
+    if (rule.startsWith('@@')) { return this.t('放行规则', 'Allow'); }
+    return this.t('网络拦截', 'Network');
   }
 
   private hasAnyUpdating(): boolean {
@@ -138,26 +144,33 @@ export struct AdBlockRulesSheet {
   }
 
   private subStatusText(subId: string): string {
-    if (this.updatingSubIds.indexOf(subId) >= 0) { return '正在拉取最新规则...'; }
+    if (this.updatingSubIds.indexOf(subId) >= 0) { return this.t('正在拉取最新规则...', 'Updating rules...'); }
     const sub = this.findSub(subId);
     if (sub === null) { return ''; }
-    if (sub.lastError.length > 0) { return `更新失败：${sub.lastError}`; }
+    if (sub.lastError.length > 0) { return this.t(`更新失败：${sub.lastError}`, `Update failed: ${sub.lastError}`); }
     if (sub.updatedAt > 0) {
-      return `${sub.ruleCount} 条规则 · 更新于 ${formatShortDateTime(sub.updatedAt, false)}`;
+      return this.t(
+        `${sub.ruleCount} 条规则 · 更新于 ${formatShortDateTime(sub.updatedAt, false)}`,
+        `${sub.ruleCount} rules · Updated ${formatShortDateTime(sub.updatedAt, false)}`
+      );
     }
     return sub.url;
   }
 
   private aiModeLabel(mode: AdBlockAiMode): string {
-    if (mode === 'balanced') { return '均衡'; }
-    if (mode === 'aggressive') { return '强力'; }
-    return '精准';
+    if (mode === 'balanced') { return this.t('均衡', 'Balanced'); }
+    if (mode === 'aggressive') { return this.t('强力', 'Aggressive'); }
+    return this.t('精准', 'Precise');
   }
 
   private aiModeDesc(mode: AdBlockAiMode): string {
-    if (mode === 'balanced') { return '兼顾补拦率与页面兼容，适合资讯与社区站点'; }
-    if (mode === 'aggressive') { return '最大化识别伪装广告，如遇误隐可在地址栏一键撤销'; }
-    return '优先防误杀（推荐），高置信度补拦浮层、横幅与第三方广告';
+    if (mode === 'balanced') {
+      return this.t('兼顾补拦率与页面兼容，适合资讯与社区站点', 'Balances coverage and compatibility for news and forums');
+    }
+    if (mode === 'aggressive') {
+      return this.t('最大化识别伪装广告，如遇误隐可在地址栏一键撤销', 'Maximum detection of disguised ads; undo anytime from the address bar');
+    }
+    return this.t('优先防误杀（推荐），高置信度补拦浮层、横幅与第三方广告', 'Minimizes false positives (recommended); catches high-confidence overlays & banners');
   }
 
   @Builder private AiModePill(mode: AdBlockAiMode) {
@@ -233,13 +246,13 @@ export struct AdBlockRulesSheet {
   @Builder private CustomRulesListBody() {
     Column({ space: 8 }) {
       if (this.customRules.length > 6) {
-        TextInput({ text: this.customRuleFilter, placeholder: '按关键字过滤自定义规则...' })
+        TextInput({ text: this.customRuleFilter, placeholder: this.t('按关键字过滤自定义规则...', 'Filter custom rules...') })
           .height(34).fontSize(12.5).fontColor(this.palette.textPrimary).placeholderColor(this.palette.textSecondary)
           .backgroundColor(this.palette.pageBg).borderRadius(RADIUS_INPUT).padding({ left: 10, right: 10 }).width('100%')
           .onChange((v: string) => { this.customRuleFilter = v; })
       }
       if (this.filteredRules.length === 0) {
-        Text('未找到匹配的自定义规则')
+        Text(this.t('未找到匹配的自定义规则', 'No matching custom rules'))
           .fontSize(12).fontColor(this.palette.textSecondary).width('100%').padding({ top: 4, bottom: 4 })
       } else {
         Column() {
@@ -258,14 +271,14 @@ export struct AdBlockRulesSheet {
                 })
               }.width('100%').padding({ top: 8, bottom: 8 }).alignItems(VerticalAlign.Center)
             }
-          }, (rule: string) => rule)
+          }, (rule: string) => `${rule}_${this.isZh ? 1 : 0}`)
         }.width('100%')
 
         if (this.filteredRules.length > CUSTOM_RULE_COLLAPSE_LIMIT) {
           Row() {
             Text(this.customRulesExpanded
-              ? '收起列表'
-              : `展开全部 ${this.filteredRules.length} 条`)
+              ? this.t('收起列表', 'Show less')
+              : this.t(`展开全部 ${this.filteredRules.length} 条`, `Show all ${this.filteredRules.length}`))
               .fontSize(12.5).fontWeight(FontWeight.Medium).fontColor(this.palette.accent)
           }.width('100%').height(34).justifyContent(FlexAlign.Center).alignItems(VerticalAlign.Center)
             .borderRadius(10).backgroundColor(this.palette.pageBg)
@@ -290,11 +303,17 @@ export struct AdBlockRulesSheet {
                   .backgroundColor(this.settings.adBlockEnabled ? this.palette.accentSoftBg : this.palette.chipBg)
                   .animation(fastMotion(MOTION_MICRO))
                 Column({ space: 2 }) {
-                  Text(this.settings.adBlockEnabled ? 'EasyList 网页净化运行中' : '网页净化防护已暂停')
+                  Text(this.settings.adBlockEnabled
+                    ? this.t('EasyList 网页净化运行中', 'EasyList Ad Blocker Active')
+                    : this.t('网页净化防护已暂停', 'Ad Blocker Paused'))
                     .fontSize(15).fontWeight(FontWeight.Bold).fontColor(this.palette.textPrimary)
                   Text(this.summary.nativeEngineActive
-                    ? (this.settings.adBlockAiEnabled ? 'C++ EasyList 原生内核 · CSS 隐藏 · L4 AI 净盾' : 'C++ EasyList 原生内核 · CSS 隐藏 · 弹窗规则')
-                    : (this.settings.adBlockAiEnabled ? '标准 EasyList 过滤 · CSS 隐藏 · L4 AI 净盾' : '标准 EasyList 过滤 · CSS 隐藏 · 弹窗规则'))
+                    ? (this.settings.adBlockAiEnabled
+                      ? this.t('C++ EasyList 原生内核 · CSS 隐藏 · L4 AI 净盾', 'Native C++ EasyList · CSS Hiding · L4 AI Shield')
+                      : this.t('C++ EasyList 原生内核 · CSS 隐藏 · 弹窗规则', 'Native C++ EasyList · CSS Hiding · Pop-up Rules'))
+                    : (this.settings.adBlockAiEnabled
+                      ? this.t('标准 EasyList 过滤 · CSS 隐藏 · L4 AI 净盾', 'Standard EasyList · CSS Hiding · L4 AI Shield')
+                      : this.t('标准 EasyList 过滤 · CSS 隐藏 · 弹窗规则', 'Standard EasyList · CSS Hiding · Pop-up Rules')))
                     .fontSize(11.5).lineHeight(16).fontColor(this.palette.textSecondary).maxLines(2).textOverflow({ overflow: TextOverflow.Ellipsis })
                 }.alignItems(HorizontalAlign.Start).layoutWeight(1)
                 Toggle({ type: ToggleType.Switch, isOn: this.settings.adBlockEnabled }).selectedColor(this.palette.accent)
@@ -302,9 +321,9 @@ export struct AdBlockRulesSheet {
               }.width('100%').alignItems(VerticalAlign.Center)
 
               Row({ space: 8 }) {
-                this.StatPill(() => `${this.summary.totalBlockedCount}`, () => '本次已拦截', true)
-                this.StatPill(() => `${this.summary.totalRuleCount}`, () => this.settings.adBlockEnabled ? '生效规则数' : '已配置规则', false)
-                this.StatPill(() => `${this.customRules.length}`, () => this.isIncognito ? '无痕临时规则' : '自定义规则', false)
+                this.StatPill(() => `${this.summary.totalBlockedCount}`, () => this.t('本次已拦截', 'Blocked'), true)
+                this.StatPill(() => `${this.summary.totalRuleCount}`, () => this.settings.adBlockEnabled ? this.t('生效规则数', 'Active Rules') : this.t('已配置规则', 'Total Rules'), false)
+                this.StatPill(() => `${this.customRules.length}`, () => this.isIncognito ? this.t('无痕临时规则', 'Session Rules') : this.t('自定义规则', 'Custom Rules'), false)
               }.width('100%')
             }.width('100%').padding(14).margin({ top: 14 }).borderRadius(RADIUS_CARD)
               .backgroundColor(this.palette.cardBg).border({ width: 0.5, color: this.palette.cardBorder })
@@ -315,17 +334,23 @@ export struct AdBlockRulesSheet {
               Column() {
                 SectionHeaderRow({
                   palette: this.palette,
-                  title: 'AI 智能去广告（L4）',
-                  sub: '端侧 INT8 神经网络补漏规则未覆盖的浮层、信息流与第三方广告请求'
+                  title: this.t('AI 智能去广告（L4）', 'On-Device AI Ad Shield (L4)'),
+                  sub: this.t('端侧 INT8 神经网络补漏规则未覆盖的浮层、信息流与第三方广告请求', 'On-device INT8 neural model catches overlays, feed ads & trackers missed by lists')
                 })
                 Column({ space: 0 }) {
                   SwitchSettingRow({
                     palette: this.palette,
                     icon: $r('app.media.ic_bolt'),
-                    title: '启用 AI 智能去广告',
+                    title: this.t('启用 AI 智能去广告', 'Enable AI Ad Blocking'),
                     sub: this.summary.totalAiBlockedCount > 0
-                      ? `本地零上传推理 · 本次 AI 补拦 ${this.summary.totalAiBlockedCount} 次 · 支持一键撤销`
-                      : '本地零上传推理 · 仅补漏 L1~L3 规则未命中项 · 支持一键撤销',
+                      ? this.t(
+                          `本地零上传推理 · 本次 AI 补拦 ${this.summary.totalAiBlockedCount} 次 · 支持一键撤销`,
+                          `100% local inference · AI blocked ${this.summary.totalAiBlockedCount} this session · One-tap undo`
+                        )
+                      : this.t(
+                          '本地零上传推理 · 仅补漏 L1~L3 规则未命中项 · 支持一键撤销',
+                          '100% local inference · Supplements L1–L3 filter lists · One-tap undo'
+                        ),
                     isOn: this.settings.adBlockAiEnabled,
                     onToggle: (v: boolean) => {
                       this.patch((d: BrowserSettings) => { d.adBlockAiEnabled = v; });
@@ -335,8 +360,8 @@ export struct AdBlockRulesSheet {
                     Column({ space: 8 }) {
                       Divider().strokeWidth(0.5).color(this.palette.divider)
                       Row() {
-                        Text('检测灵敏度').fontSize(12.5).fontWeight(FontWeight.Medium).fontColor(this.palette.textPrimary).layoutWeight(1)
-                        Text(this.summary.aiNetReady || this.summary.aiDomReady ? '端侧模型已就绪' : '按需懒加载')
+                        Text(this.t('检测灵敏度', 'Detection Sensitivity')).fontSize(12.5).fontWeight(FontWeight.Medium).fontColor(this.palette.textPrimary).layoutWeight(1)
+                        Text(this.summary.aiNetReady || this.summary.aiDomReady ? this.t('端侧模型已就绪', 'Model ready') : this.t('按需懒加载', 'Loads on demand'))
                           .fontSize(11).fontColor(this.summary.aiNetReady || this.summary.aiDomReady ? this.palette.success : this.palette.textSecondary)
                       }.width('100%')
                       Row({ space: 4 }) {
@@ -359,15 +384,15 @@ export struct AdBlockRulesSheet {
               Column() {
                 SectionHeaderRow({
                   palette: this.palette,
-                  title: '弹窗防护',
-                  sub: '基于浏览器用户手势与 EasyList $popup 规则，不破坏正常登录与跳转'
+                  title: this.t('弹窗防护', 'Pop-up Guard'),
+                  sub: this.t('基于浏览器用户手势与 EasyList $popup 规则，不破坏正常登录与跳转', 'Uses user-gesture checks & EasyList $popup rules without breaking sign-ins')
                 })
                 Column() {
                   SwitchSettingRow({
                     palette: this.palette,
                     icon: $r('app.media.ic_lock'),
-                    title: '拦截广告与无手势弹窗',
-                    sub: '拦截非用户触发的脚本强弹及命中 EasyList $popup 规则的广告新窗口',
+                    title: this.t('拦截广告与无手势弹窗', 'Block Ad & Unrequested Pop-ups'),
+                    sub: this.t('拦截非用户触发的脚本强弹及命中 EasyList $popup 规则的广告新窗口', 'Blocks script-forced pop-ups and windows matching EasyList $popup rules'),
                     isOn: this.settings.adBlockBlockPopups,
                     onToggle: (v: boolean) => {
                       this.patch((d: BrowserSettings) => { d.adBlockBlockPopups = v; });
@@ -382,19 +407,21 @@ export struct AdBlockRulesSheet {
             // 3. Custom Rules (including Interactive Element Picker rules)
             SectionHeaderRow({
               palette: this.palette,
-              title: this.isIncognito ? `无痕临时规则（${this.customRules.length}）` : `自定义规则（${this.customRules.length}）`,
+              title: this.isIncognito
+                ? this.t(`无痕临时规则（${this.customRules.length}）`, `Incognito Rules (${this.customRules.length})`)
+                : this.t(`自定义规则（${this.customRules.length}）`, `Custom Rules (${this.customRules.length})`),
               sub: this.isIncognito
-                ? '仅保存在内存中，关闭全部无痕标签页后自动清除，不会写入本地存储'
-                : '支持标准 EasyList 网络、$popup 与 ## 元素隐藏语法，或点选「隐藏页面元素」'
+                ? this.t('仅保存在内存中，关闭全部无痕标签页后自动清除，不会写入本地存储', 'Kept in memory only and cleared when all incognito tabs close')
+                : this.t('支持标准 EasyList 网络、$popup 与 ## 元素隐藏语法，或点选「隐藏页面元素」', 'Supports EasyList network, $popup & ## cosmetic syntax, or use Hide Element')
             })
             Column({ space: 10 }) {
               Row({ space: 8 }) {
-                TextInput({ text: this.ruleDraft, placeholder: '如 ||ad.example.com^ 或 ##.ad' })
+                TextInput({ text: this.ruleDraft, placeholder: this.t('如 ||ad.example.com^ 或 ##.ad', 'e.g. ||ad.example.com^ or ##.ad') })
                   .height(40).fontSize(13).placeholderFont({ size: 13 }).fontColor(this.palette.textPrimary).placeholderColor(this.palette.textSecondary)
                   .backgroundColor(this.palette.pageBg).borderRadius(RADIUS_INPUT).padding({ left: 12, right: 12 }).layoutWeight(1)
                   .onChange((v: string) => { this.ruleDraft = v; })
                   .onSubmit(() => this.submitRule())
-                Button('添加', { type: ButtonType.Capsule, stateEffect: true })
+                Button(this.t('添加', 'Add'), { type: ButtonType.Capsule, stateEffect: true })
                   .height(36).fontSize(13).fontWeight(FontWeight.Medium)
                   .fontColor(this.palette.onAccent).backgroundColor(this.palette.accent)
                   .padding({ left: 14, right: 14 }).enabled(this.ruleDraft.trim().length > 0)
@@ -403,8 +430,8 @@ export struct AdBlockRulesSheet {
 
               if (this.customRules.length === 0) {
                 Text(this.isIncognito
-                  ? '当前无痕会话暂无临时规则。可在此添加规则或在网页菜单点选「隐藏页面元素」。'
-                  : '暂无自定义规则。浏览网页时可在「更多菜单 → 隐藏页面元素」直接点选顽固浮层自动生成规则。')
+                  ? this.t('当前无痕会话暂无临时规则。可在此添加规则或在网页菜单点选「隐藏页面元素」。', 'No temporary rules in this incognito session. Add one above or use Hide Element from the page menu.')
+                  : this.t('暂无自定义规则。浏览网页时可在「更多菜单 → 隐藏页面元素」直接点选顽固浮层自动生成规则。', 'No custom rules yet. Tap Menu → Hide Element while browsing to pick stubborn overlays.'))
                   .fontSize(12).lineHeight(18).fontColor(this.palette.textSecondary).width('100%').padding({ top: 2, bottom: 2 })
               } else {
                 this.CustomRulesListBody()
@@ -418,8 +445,8 @@ export struct AdBlockRulesSheet {
               Column() {
                 SectionHeaderRow({
                   palette: this.palette,
-                  title: `规则订阅（${this.subscriptions.length}）`,
-                  sub: `内置基础规则 ${this.summary.builtinRuleCount} 条 · 可自由添加外部 EasyList 规则源`,
+                  title: this.t(`规则订阅（${this.subscriptions.length}）`, `Filter Subscriptions (${this.subscriptions.length})`),
+                  sub: this.t(`内置基础规则 ${this.summary.builtinRuleCount} 条 · 可自由添加外部 EasyList 规则源`, `${this.summary.builtinRuleCount} built-in rules · Add external EasyList sources`),
                   topPad: 0
                 })
               }.layoutWeight(1)
@@ -428,7 +455,9 @@ export struct AdBlockRulesSheet {
                   if (this.subscriptions.length > 0 && this.hasAnyUpdating()) {
                     LoadingProgress().width(14).height(14).color(this.palette.accent)
                   }
-                  Text(this.subscriptions.length > 0 ? (this.hasAnyUpdating() ? '更新中...' : '全部更新') : '添加订阅')
+                  Text(this.subscriptions.length > 0
+                    ? (this.hasAnyUpdating() ? this.t('更新中...', 'Updating...') : this.t('全部更新', 'Update All'))
+                    : this.t('添加订阅', 'Add List'))
                     .fontSize(12).fontWeight(FontWeight.Medium).fontColor(this.palette.accent)
                 }.alignItems(VerticalAlign.Center)
               }
@@ -446,19 +475,19 @@ export struct AdBlockRulesSheet {
               if (this.subscriptions.length === 0) {
                 Row({ space: 12 }) {
                   Column({ space: 2 }) {
-                    Text('暂未添加外部规则订阅').fontSize(14).fontWeight(FontWeight.Medium).fontColor(this.palette.textPrimary)
-                    Text('支持粘贴任意标准 EasyList / AdGuard 纯文本规则链接，离线缓存并交由内核加速')
+                    Text(this.t('暂未添加外部规则订阅', 'No external filter lists')).fontSize(14).fontWeight(FontWeight.Medium).fontColor(this.palette.textPrimary)
+                    Text(this.t('支持粘贴任意标准 EasyList / AdGuard 纯文本规则链接，离线缓存并交由内核加速', 'Paste any EasyList / AdGuard plain-text filter URL; cached offline for native-speed matching'))
                       .fontSize(12).lineHeight(17).fontColor(this.palette.textSecondary)
                   }.alignItems(HorizontalAlign.Start).layoutWeight(1)
                 }.width('100%').padding(14)
               } else {
                 ForEach(this.subscriptions, (sub: AdBlockSubscription) => {
                   this.SubscriptionRow(sub.id)
-                }, (sub: AdBlockSubscription) => sub.id)
+                }, (sub: AdBlockSubscription) => `${sub.id}_${this.isZh ? 1 : 0}`)
                 Divider().strokeWidth(0.5).color(this.palette.divider).margin({ left: 14, right: 14 })
                 Row({ space: 6 }) {
                   SymbolGlyph($r('sys.symbol.plus')).fontSize(15).fontColor([this.palette.accent])
-                  Text('添加新规则订阅').fontSize(13.5).fontWeight(FontWeight.Medium).fontColor(this.palette.accent)
+                  Text(this.t('添加新规则订阅', 'Add Filter Subscription')).fontSize(13.5).fontWeight(FontWeight.Medium).fontColor(this.palette.accent)
                 }.width('100%').height(44).justifyContent(FlexAlign.Center).alignItems(VerticalAlign.Center)
                   .onClick(() => { this.showAddSubDialog = true; })
               }
@@ -471,8 +500,12 @@ export struct AdBlockRulesSheet {
               Column() {
                 SectionHeaderRow({
                   palette: this.palette,
-                  title: this.isIncognito ? `无痕临时白名单（${this.whitelistHosts.length}）` : `站点白名单（${this.whitelistHosts.length}）`,
-                  sub: this.isIncognito ? '仅本次无痕会话暂停防护，关闭无痕标签后自动清除' : '以下站点将暂停网络与元素净化防护'
+                  title: this.isIncognito
+                    ? this.t(`无痕临时白名单（${this.whitelistHosts.length}）`, `Incognito Whitelist (${this.whitelistHosts.length})`)
+                    : this.t(`站点白名单（${this.whitelistHosts.length}）`, `Whitelisted Sites (${this.whitelistHosts.length})`),
+                  sub: this.isIncognito
+                    ? this.t('仅本次无痕会话暂停防护，关闭无痕标签后自动清除', 'Protection paused for this incognito session only')
+                    : this.t('以下站点将暂停网络与元素净化防护', 'Network and cosmetic filtering are paused on these sites')
                 })
                 Column() {
                   ForEach(this.whitelistHosts, (host: string, idx: number) => {
@@ -482,14 +515,14 @@ export struct AdBlockRulesSheet {
                         Image($r('app.media.ic_globe')).width(16).height(16).fillColor(this.palette.textSecondary)
                         Text(host).fontSize(14).fontColor(this.palette.textPrimary).layoutWeight(1)
                           .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
-                        Button('恢复防护', { type: ButtonType.Capsule, stateEffect: true })
+                        Button(this.t('恢复防护', 'Resume'), { type: ButtonType.Capsule, stateEffect: true })
                           .height(28).fontSize(12).fontWeight(FontWeight.Medium)
                           .fontColor(this.palette.accent).backgroundColor(this.palette.accentSoftBg)
                           .padding({ left: 11, right: 11 })
                           .onClick(() => this.onRemoveWhitelistHost(host))
                       }.width('100%').padding({ left: 14, right: 12, top: 10, bottom: 10 }).alignItems(VerticalAlign.Center)
                     }
-                  }, (host: string) => host)
+                  }, (host: string) => `${host}_${this.isZh ? 1 : 0}`)
                 }.width('100%').borderRadius(RADIUS_CARD).backgroundColor(this.palette.cardBg).clip(true)
                   .border({ width: 0.5, color: this.palette.cardBorder })
                   .shadow({ radius: 14, color: this.palette.isDark ? '#30000000' : '#0E141016', offsetX: 0, offsetY: 4 })
@@ -510,12 +543,12 @@ export struct AdBlockRulesSheet {
 
         OverlayHeader({
           palette: this.palette,
-          title: '广告拦截与规则管理',
+          title: this.t('广告拦截与规则管理', 'Ad Blocker & Rules'),
           badgeText: this.isIncognito
-            ? '无痕会话隔离'
+            ? this.t('无痕会话隔离', 'Incognito')
             : (this.settings.adBlockEnabled
-              ? (this.summary.nativeEngineActive ? '原生内核加速' : '高速本地引擎')
-              : '已暂停'),
+              ? (this.summary.nativeEngineActive ? this.t('原生内核加速', 'Native Engine') : this.t('高速本地引擎', 'Local Engine'))
+              : this.t('已暂停', 'Paused')),
           maxWidth: this.layout.settingsMaxWidth,
           translucent: true,
           scrolled: this.isScrolled,
@@ -526,11 +559,11 @@ export struct AdBlockRulesSheet {
       if (this.showAddSubDialog) {
         TwoFieldDialog({
           palette: this.palette,
-          title: '添加规则订阅',
-          firstPlaceholder: '订阅名称（可选，留空自动识别）',
-          secondPlaceholder: '规则文件 URL（https://...）',
-          confirmLabel: '添加并拉取',
-          httpWarningHint: '提示：建议优先使用 HTTPS 链接，防止规则在传输途中被篡改',
+          title: this.t('添加规则订阅', 'Add Filter Subscription'),
+          firstPlaceholder: this.t('订阅名称（可选，留空自动识别）', 'List name (optional)'),
+          secondPlaceholder: this.t('规则文件 URL（https://...）', 'Filter list URL (https://...)'),
+          confirmLabel: this.t('添加并拉取', 'Add & Fetch'),
+          httpWarningHint: this.t('提示：建议优先使用 HTTPS 链接，防止规则在传输途中被篡改', 'Tip: Prefer HTTPS URLs to prevent tampering in transit'),
           onCancel: () => { this.showAddSubDialog = false; },
           onSubmit: (name: string, url: string) => {
             const u = url.trim();
@@ -544,9 +577,12 @@ export struct AdBlockRulesSheet {
       if (this.pendingDeleteSubId.length > 0) {
         ConfirmDialog({
           palette: this.palette,
-          title: '移除规则订阅？',
-          message: `将移除订阅「${this.pendingDeleteSubName}」并清理本地缓存规则文件。`,
-          confirmLabel: '确认移除',
+          title: this.t('移除规则订阅？', 'Remove subscription?'),
+          message: this.t(
+            `将移除订阅「${this.pendingDeleteSubName}」并清理本地缓存规则文件。`,
+            `Removes "${this.pendingDeleteSubName}" and clears its cached rules.`
+          ),
+          confirmLabel: this.t('确认移除', 'Remove'),
           danger: true,
           onCancel: () => { this.pendingDeleteSubId = ''; this.pendingDeleteSubName = ''; },
           onConfirm: () => {

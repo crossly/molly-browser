@@ -19,7 +19,6 @@
     ],
     "requestPermissions": [
       { "name": "ohos.permission.INTERNET" },
-      { "name": "ohos.permission.GET_NETWORK_INFO" },
       { "name": "ohos.permission.ACCELEROMETER" },
       { "name": "ohos.permission.DETECT_GESTURE" },
       { "name": "ohos.permission.VIBRATE" },
@@ -45,13 +44,15 @@
       }
     ],
     "querySchemes": [
-      "tg", "mailto", "tel", "sms",
+      "tg", "whatsapp", "twitter", "x", "instagram", "youtube", "reddit", "discord",
+      "mailto", "tel", "sms",
       "weixin", "wechat", "mqq", "qq", "wemeet",
       "alipay", "taobao", "tmall", "tbopen", "openapp.jdmobile", "pinduoduo",
       "bilibili", "weibo", "sinaweibo", "douyin", "snssdk1128", "xhsdiscover", "xhslink", "zhihu",
       "baiduboxapp", "amapuri", "iosamap", "baidumap",
       "ctrip", "youku", "iqiyi", "qqmusic", "cloudmusic", "kugou", "ximalaya",
-      "meituan", "dianping"
+      "meituan", "dianping",
+      "store", "apptest", "hiapplink", "hiapp", "appmarket"
     ],
     "abilities": [
       {
@@ -67,11 +68,17 @@
         "skills": [
           {
             "entities": [
-              "entity.system.home",
+              "entity.system.home"
+            ],
+            "actions": [
+              "ohos.want.action.home"
+            ]
+          },
+          {
+            "entities": [
               "entity.system.browsable"
             ],
             "actions": [
-              "action.system.home",
               "ohos.want.action.viewData"
             ],
             "uris": [

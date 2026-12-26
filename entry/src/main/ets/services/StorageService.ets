@@ -7,7 +7,9 @@ import {
   SIDE_DOCK_RATIO_MAX, SIDE_DOCK_RATIO_MIN, ThemeMode, ToolbarPosition, WebDavPresetId, WebDavSyncConfig,
   WebDavTombstone
 } from '../model/BrowserTypes';
+import { ENABLE_MEDIA_SNIFFER } from 'BuildProfile';
 import { UserAgentManager, UserAgentPreset } from '../engine/UserAgentManager';
+import { I18n } from '../theme/I18n';
 
 export class PrefStore {
   private readonly storeName: string;
@@ -130,20 +132,29 @@ export class StorageService {
       textZoom: typeof p.textZoom === 'number' ? Math.max(75, Math.min(150, Math.round(p.textZoom))) : d.textZoom,
       forceWebDark: StorageService.pickBool(p.forceWebDark, d.forceWebDark),
       noImageMode: StorageService.pickBool(p.noImageMode, d.noImageMode),
-      mediaSnifferEnabled: StorageService.pickBool(p.mediaSnifferEnabled, d.mediaSnifferEnabled)
+      mediaSnifferEnabled: ENABLE_MEDIA_SNIFFER ? StorageService.pickBool(p.mediaSnifferEnabled, d.mediaSnifferEnabled) : false
     };
     StorageService.cachedSettings = cloneSettings(loaded);
     return loaded;
   }
 
   public static saveSettings(s: BrowserSettings): void {
-    const snap = cloneSettings(s); StorageService.cachedSettings = snap;
+    const snap = cloneSettings(s);
+    if (!ENABLE_MEDIA_SNIFFER) { snap.mediaSnifferEnabled = false; }
+    StorageService.cachedSettings = snap;
     StorageService.store.writeLazyJson(K_SET, () => JSON.stringify(snap));
   }
   public static loadBookmarks(): BookmarkItem[] {
     const list = StorageService.store.readJson<BookmarkItem[]>(K_BM);
     if (Array.isArray(list)) { return list; }
     const now = Date.now();
+    if (!I18n.isZh()) {
+      return [
+        { id: 'bm_1', title: 'HarmonyOS Developers', url: 'https://developer.huawei.com', createdAt: now - 3000 },
+        { id: 'bm_2', title: 'MDN Web Docs', url: 'https://developer.mozilla.org', createdAt: now - 2000 },
+        { id: 'bm_3', title: 'Google Search', url: 'https://www.google.com', createdAt: now - 1000 }
+      ];
+    }
     return [
       { id: 'bm_1', title: 'HarmonyOS 开发者官网', url: 'https://developer.huawei.com', createdAt: now - 3000 },
       { id: 'bm_2', title: 'MDN Web Docs', url: 'https://developer.mozilla.org', createdAt: now - 2000 },

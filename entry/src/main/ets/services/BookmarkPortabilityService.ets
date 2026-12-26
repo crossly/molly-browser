@@ -3,6 +3,7 @@ import { fileIo, picker } from '@kit.CoreFileKit';
 import { util } from '@kit.ArkTS';
 import { BookmarkItem } from '../model/BrowserTypes';
 import { UrlHelper } from '../engine/UrlHelper';
+import { tr } from '../theme/I18n';
 
 export interface ParsedBookmark {
   title: string;
@@ -274,7 +275,7 @@ export class BookmarkPortabilityService {
       '<TITLE>Bookmarks</TITLE>',
       '<H1>Bookmarks</H1>',
       '<DL><p>',
-      `    <DT><H3 ADD_DATE="${nowSec}" LAST_MODIFIED="${nowSec}" PERSONAL_TOOLBAR_FOLDER="true">书签栏</H3>`,
+      `    <DT><H3 ADD_DATE="${nowSec}" LAST_MODIFIED="${nowSec}" PERSONAL_TOOLBAR_FOLDER="true">${tr('书签栏', 'Bookmarks Bar')}</H3>`,
       '    <DL><p>'
     ];
 
@@ -597,14 +598,14 @@ export class BookmarkPortabilityService {
 
   public static async exportWithPicker(ctx: common.UIAbilityContext | undefined, bookmarks: BookmarkItem[]): Promise<BookmarkExportResult> {
     if (bookmarks.length === 0) {
-      return { status: 'error', count: 0, fileName: '', message: '暂无可导出的书签' };
+      return { status: 'error', count: 0, fileName: '', message: tr('暂无可导出的书签', 'No bookmarks to export') };
     }
     const fileName = BookmarkPortabilityService.defaultExportFileName();
     try {
       const docPicker = ctx ? new picker.DocumentViewPicker(ctx) : new picker.DocumentViewPicker();
       const opts = new picker.DocumentSaveOptions();
       opts.newFileNames = [fileName];
-      opts.fileSuffixChoices = ['HTML 书签文件|.html'];
+      opts.fileSuffixChoices = [tr('HTML 书签文件|.html', 'HTML Bookmarks|.html')];
       const uris = await docPicker.save(opts);
       if (!uris || uris.length === 0 || !uris[0]) {
         return { status: 'cancelled', count: 0, fileName: '', message: '' };
@@ -620,7 +621,7 @@ export class BookmarkPortabilityService {
       }
       return { status: 'ok', count: bookmarks.length, fileName, message: '' };
     } catch (_e) {
-      return { status: 'error', count: 0, fileName: '', message: '导出失败，请检查文件保存权限' };
+      return { status: 'error', count: 0, fileName: '', message: tr('导出失败，请检查文件保存权限', 'Export failed; check file save permissions') };
     }
   }
 
@@ -629,7 +630,10 @@ export class BookmarkPortabilityService {
       const docPicker = ctx ? new picker.DocumentViewPicker(ctx) : new picker.DocumentViewPicker();
       const opts = new picker.DocumentSelectOptions();
       opts.maxSelectNumber = 1;
-      opts.fileSuffixFilters = ['书签文件 (.html, .htm, .json)|.html,.htm,.json', 'HTML 文件|.html,.htm'];
+      opts.fileSuffixFilters = [
+        tr('书签文件 (.html, .htm, .json)|.html,.htm,.json', 'Bookmark Files (.html, .htm, .json)|.html,.htm,.json'),
+        tr('HTML 文件|.html,.htm', 'HTML Files|.html,.htm')
+      ];
       const uris = await docPicker.select(opts);
       if (!uris || uris.length === 0 || !uris[0]) {
         return { status: 'cancelled', items: [], message: '' };
@@ -639,10 +643,10 @@ export class BookmarkPortabilityService {
       try {
         const stat = fileIo.statSync(file.fd);
         if (stat.size <= 0) {
-          return { status: 'error', items: [], message: '所选文件为空' };
+          return { status: 'error', items: [], message: tr('所选文件为空', 'Selected file is empty') };
         }
         if (stat.size > MAX_IMPORT_BYTES) {
-          return { status: 'error', items: [], message: '书签文件过大（超过 16 MB）' };
+          return { status: 'error', items: [], message: tr('书签文件过大（超过 16 MB）', 'Bookmark file is too large (over 16 MB)') };
         }
         const buf = new ArrayBuffer(stat.size);
         const readLen = fileIo.readSync(file.fd, buf);
@@ -653,11 +657,11 @@ export class BookmarkPortabilityService {
       }
       const items = BookmarkPortabilityService.parseBookmarks(content);
       if (items.length === 0) {
-        return { status: 'error', items: [], message: '未识别到有效书签，请选择标准 HTML 或 JSON 书签文件' };
+        return { status: 'error', items: [], message: tr('未识别到有效书签，请选择标准 HTML 或 JSON 书签文件', 'No valid bookmarks found; select a standard HTML or JSON file') };
       }
       return { status: 'ok', items, message: '' };
     } catch (_e) {
-      return { status: 'error', items: [], message: '读取书签文件失败' };
+      return { status: 'error', items: [], message: tr('读取书签文件失败', 'Failed to read bookmark file') };
     }
   }
 }

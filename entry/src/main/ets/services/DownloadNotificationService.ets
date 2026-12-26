@@ -1,6 +1,7 @@
 import { notificationManager } from '@kit.NotificationKit';
 import { common, wantAgent, WantAgent } from '@kit.AbilityKit';
 import { DownloadRecord, formatBytes, formatSpeed } from './DownloadManager';
+import { tr } from '../theme/I18n';
 
 export class DownloadNotificationService {
   private static readonly NOTIFICATION_ID: number = 10086;
@@ -53,10 +54,13 @@ export class DownloadNotificationService {
   public static onDownloadCompleted(rec: DownloadRecord, rem: DownloadRecord | null, remCount: number): void {
     const fileName = rec.fileName; const guid = rec.guid;
     const sizeText = formatBytes(rec.totalBytes > 0 ? rec.totalBytes : rec.receivedBytes);
+    const doneTitle = tr('下载完成', 'Download complete');
+    const doneText = tr(`${fileName}（${sizeText}）`, `${fileName} (${sizeText})`);
+    const doneHint = tr('点击查看或打开', 'Tap to view or open');
     DownloadNotificationService.handleStateEnded(rem, remCount, (mySeq: number) => {
-      const req = DownloadNotificationService.buildRequest('下载完成', `${fileName}（${sizeText}）`, '点击查看或打开', false, false, true);
+      const req = DownloadNotificationService.buildRequest(doneTitle, doneText, doneHint, false, false, true);
       if (DownloadNotificationService.templateSupported) {
-        req.template = { name: 'downloadTemplate', data: { title: '下载完成', fileName: `${fileName}（${sizeText}）`, progressValue: 100 } };
+        req.template = { name: 'downloadTemplate', data: { title: doneTitle, fileName: doneText, progressValue: 100 } };
       }
       DownloadNotificationService.lastPercent = 100; DownloadNotificationService.lastGuid = guid;
       DownloadNotificationService.publishTerminal(mySeq, req, 0);
@@ -64,16 +68,20 @@ export class DownloadNotificationService {
   }
 
   public static onDownloadPaused(rec: DownloadRecord, rem: DownloadRecord | null, remCount: number): void {
-    const fileName = rec.fileName; const extra = rec.totalBytes > 0 ? `已下载 ${rec.percent}%` : formatBytes(rec.receivedBytes);
+    const fileName = rec.fileName;
+    const extra = rec.totalBytes > 0 ? tr(`已下载 ${rec.percent}%`, `${rec.percent}% downloaded`) : formatBytes(rec.receivedBytes);
+    const pausedTitle = tr('下载已暂停', 'Download paused');
     DownloadNotificationService.handleStateEnded(rem, remCount, (mySeq: number) => {
-      DownloadNotificationService.publishTerminal(mySeq, DownloadNotificationService.buildRequest('下载已暂停', fileName, extra, false, true, true), 0);
+      DownloadNotificationService.publishTerminal(mySeq, DownloadNotificationService.buildRequest(pausedTitle, fileName, extra, false, true, true), 0);
     });
   }
 
   public static onDownloadFailed(rec: DownloadRecord, rem: DownloadRecord | null, remCount: number): void {
     const fileName = rec.fileName;
+    const failTitle = tr('下载失败', 'Download failed');
+    const failHint = tr('点击查看或重试', 'Tap to view or retry');
     DownloadNotificationService.handleStateEnded(rem, remCount, (mySeq: number) => {
-      DownloadNotificationService.publishTerminal(mySeq, DownloadNotificationService.buildRequest('下载失败', fileName, '点击查看或重试', false, false, true), 0);
+      DownloadNotificationService.publishTerminal(mySeq, DownloadNotificationService.buildRequest(failTitle, fileName, failHint, false, false, true), 0);
     });
   }
 
@@ -135,7 +143,9 @@ export class DownloadNotificationService {
 
   private static publishProgress(mySeq: number, guid: string, fileName: string, pct: number, recv: number, total: number, speedBps: number, activeCount: number, isInitial: boolean): void {
     if (mySeq !== DownloadNotificationService.seq) { return; }
-    const title = activeCount > 1 ? `正在下载 ${activeCount} 个文件` : '正在下载';
+    const title = activeCount > 1
+      ? tr(`正在下载 ${activeCount} 个文件`, `Downloading ${activeCount} files`)
+      : tr('正在下载', 'Downloading');
     const speed = speedBps > 0 ? ` · ${formatSpeed(speedBps)}` : '';
     const extra = total > 0 ? `${pct}%${speed}` : `${formatBytes(recv)}${speed}`;
     const req = DownloadNotificationService.buildRequest(title, fileName, extra, true, !isInitial, false);

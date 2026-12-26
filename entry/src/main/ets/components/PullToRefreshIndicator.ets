@@ -1,14 +1,17 @@
 import { BrowserPalette, fastMotion, MOTION_MICRO } from '../theme/BrowserTheme';
 import { GLASS_SPECULAR_ARC_DARK, GLASS_SPECULAR_ARC_LIGHT, GlassSurface, glassSurface } from '../theme/GlassMaterial';
+import { I18n, trLang } from '../theme/I18n';
 
 @Component
 export struct PullToRefreshIndicator {
+  @StorageProp('appIsZh') isZh: boolean = I18n.isZh();
   @Prop palette: BrowserPalette;
   @Prop pullDistanceVp: number = 0;
   @Prop thresholdVp: number = 152;
   @Prop isRefreshing: boolean = false;
   @Prop topBaseOffset: number = 12;
 
+  private t(zh: string, en: string): string { return trLang(this.isZh, zh, en); }
   private isReached(): boolean { return this.pullDistanceVp >= this.thresholdVp; }
   private getPuckScale(): number { return this.isReached() ? 1.08 : (this.pullDistanceVp > 16 || this.isRefreshing ? 1.0 : 0.72); }
 
@@ -60,7 +63,7 @@ export struct PullToRefreshIndicator {
       .animation(fastMotion(MOTION_MICRO))
 
       if (this.pullDistanceVp > 48 || this.isRefreshing) {
-        Text(this.isRefreshing ? '正在刷新...' : (this.isReached() ? '松手刷新页面' : '继续下拉刷新'))
+        Text(this.isRefreshing ? this.t('正在刷新...', 'Refreshing...') : (this.isReached() ? this.t('松手刷新页面', 'Release to reload') : this.t('继续下拉刷新', 'Pull to reload')))
           .fontSize(11).fontWeight(FontWeight.Medium)
           .fontColor(this.isReached() || this.isRefreshing ? this.palette.accent : this.palette.textSecondary)
           .padding({ left: 10, right: 10, top: 4, bottom: 4 }).borderRadius(12)

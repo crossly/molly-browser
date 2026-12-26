@@ -1,13 +1,14 @@
 import { webview } from '@kit.ArkWeb';
 import { BrowserTab, RenderModeSetting } from '../model/BrowserTypes';
 import { UserAgentManager } from './UserAgentManager';
-import { PerformanceMonitor } from './PerformanceMonitor';
+import { I18n } from '../theme/I18n';
 
 export class KernelOptimizer {
   private static initialized: boolean = false;
   private static readonly PRECONNECT_TTL_MS: number = 30000;
   private static readonly preconnectedOrigins: Map<string, number> = new Map<string, number>();
-  private static readonly DEFAULT_ORIGINS: string[] = ['https://www.baidu.com', 'https://cn.bing.com'];
+  private static readonly DEFAULT_ORIGINS_ZH: string[] = ['https://www.baidu.com', 'https://cn.bing.com'];
+  private static readonly DEFAULT_ORIGINS_GLOBAL: string[] = ['https://www.google.com', 'https://duckduckgo.com'];
 
   private static runSafe(fn: () => void): void { try { fn(); } catch (_e) {} }
 
@@ -34,7 +35,8 @@ export class KernelOptimizer {
   }
 
   public static preconnectDefaultOrigins(): void {
-    for (let i = 0; i < KernelOptimizer.DEFAULT_ORIGINS.length; i++) { KernelOptimizer.preconnectUrl(KernelOptimizer.DEFAULT_ORIGINS[i]); }
+    const origins = I18n.isZh() ? KernelOptimizer.DEFAULT_ORIGINS_ZH : KernelOptimizer.DEFAULT_ORIGINS_GLOBAL;
+    for (let i = 0; i < origins.length; i++) { KernelOptimizer.preconnectUrl(origins[i]); }
   }
 
   public static configureTabController(controller: webview.WebviewController, isDesktopMode: boolean): void {
@@ -89,7 +91,6 @@ export class KernelOptimizer {
     tab.isRenderUnresponsive = false;
     tab.isLoading = false;
     tab.webGeneration++;
-    PerformanceMonitor.clearTabTiming(tab.id);
     tab.controller = new webview.WebviewController();
   }
 
@@ -117,7 +118,6 @@ export class KernelOptimizer {
     tab.progress = tab.isLoading ? 15 : 0;
     tab.webGeneration++;
     tab.lastActiveTime = Date.now();
-    PerformanceMonitor.clearTabTiming(tab.id);
     tab.controller = new webview.WebviewController();
   }
 

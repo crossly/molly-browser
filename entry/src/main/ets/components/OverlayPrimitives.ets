@@ -7,6 +7,7 @@ import {
   RADIUS_DIALOG, RADIUS_ICON_BOX, RADIUS_INPUT, RADIUS_POPOVER, resolveHostBadgeColor, springSnappy
 } from '../theme/BrowserTheme';
 import { applyNativeDialogMaterial, applyNativeSheetMaterial, GlassSurface, glassSurface } from '../theme/GlassMaterial';
+import { I18n, trLang } from '../theme/I18n';
 import { UrlHelper } from '../engine/UrlHelper';
 import { FaviconService } from '../services/FaviconService';
 import { TabPreviewCache } from '../services/TabPreviewCache';
@@ -266,14 +267,17 @@ export struct OverlayHeader {
 
 @Component
 export struct SearchFilterBar {
-  @Prop palette: BrowserPalette; @Prop value: string = ''; @Prop placeholder: string = '搜索...'; @Prop maxWidth: number = 820;
+  @StorageProp('appIsZh') isZh: boolean = I18n.isZh();
+  @Prop palette: BrowserPalette; @Prop value: string = ''; @Prop placeholder: string = ''; @Prop maxWidth: number = 820;
   onChange: (val: string) => void = () => {};
+
+  private t(zh: string, en: string): string { return trLang(this.isZh, zh, en); }
 
   build() {
     Column() {
       Row({ space: 8 }) {
         SymbolGlyph($r('sys.symbol.magnifyingglass')).fontSize(16).fontColor([this.palette.textSecondary])
-        TextInput({ text: this.value, placeholder: this.placeholder }).layoutWeight(1).height(38).fontSize(14).fontColor(this.palette.textPrimary)
+        TextInput({ text: this.value, placeholder: this.placeholder.length > 0 ? this.placeholder : this.t('搜索...', 'Search...') }).layoutWeight(1).height(38).fontSize(14).fontColor(this.palette.textPrimary)
           .placeholderColor(this.palette.textSecondary).caretColor(this.palette.accent).backgroundColor(Color.Transparent).padding(0).onChange((v: string) => this.onChange(v))
         if (this.value.length > 0) {
           CircleIconBtn({ symbol: $r('sys.symbol.xmark'), iconColor: this.palette.textSecondary, btnSize: 34, iconSize: 15, onTap: () => this.onChange('') })
@@ -667,12 +671,14 @@ export struct AnchoredPopoverShell {
 
 @Component
 export struct ConfirmDialog {
+  @StorageProp('appIsZh') isZh: boolean = I18n.isZh();
   @Prop palette: BrowserPalette; @Prop title: string = ''; @Prop message: string = '';
-  @Prop confirmLabel: string = '确定'; @Prop cancelLabel: string = '取消'; @Prop danger: boolean = false; @Prop maxWidth: number = 380;
+  @Prop confirmLabel: string = ''; @Prop cancelLabel: string = ''; @Prop danger: boolean = false; @Prop maxWidth: number = 380;
   onCancel: () => void = () => {}; onConfirm: () => void = () => {};
   private acted: boolean = false;
 
   aboutToAppear(): void { this.acted = false; }
+  private t(zh: string, en: string): string { return trLang(this.isZh, zh, en); }
   private runOnce(fn: () => void): void { if (this.acted) { return; } this.acted = true; fn(); }
 
   build() {
@@ -681,9 +687,9 @@ export struct ConfirmDialog {
         Text(this.title).fontSize(17).fontWeight(FontWeight.Bold).fontColor(this.palette.textPrimary).width('100%')
         if (this.message.length > 0) { Text(this.message).fontSize(14).fontColor(this.palette.textSecondary).lineHeight(21).width('100%') }
         Row({ space: 10 }) {
-          Button(this.cancelLabel).layoutWeight(1).height(40).fontSize(14).fontWeight(FontWeight.Medium)
+          Button(this.cancelLabel.length > 0 ? this.cancelLabel : this.t('取消', 'Cancel')).layoutWeight(1).height(40).fontSize(14).fontWeight(FontWeight.Medium)
             .fontColor(this.palette.textPrimary).backgroundColor(this.palette.chipBg).borderRadius(20).onClick(() => this.runOnce(() => this.onCancel()))
-          Button(this.confirmLabel).layoutWeight(1).height(40).fontSize(14).fontWeight(FontWeight.Medium)
+          Button(this.confirmLabel.length > 0 ? this.confirmLabel : this.t('确定', 'OK')).layoutWeight(1).height(40).fontSize(14).fontWeight(FontWeight.Medium)
             .fontColor(this.danger ? this.palette.onDanger : this.palette.onAccent)
             .backgroundColor(this.danger ? this.palette.danger : this.palette.accent).borderRadius(20).onClick(() => this.runOnce(() => this.onConfirm()))
         }.width('100%').margin({ top: 4 })
@@ -694,12 +700,14 @@ export struct ConfirmDialog {
 
 @Component
 export struct ActionChoiceDialog {
+  @StorageProp('appIsZh') isZh: boolean = I18n.isZh();
   @Prop palette: BrowserPalette; @Prop title: string = ''; @Prop message: string = '';
-  @Prop cancelLabel: string = '取消'; @Prop maxWidth: number = 380;
-  options: ActionChoiceOption[] = []; onCancel: () => void = () => {};
+  @Prop cancelLabel: string = ''; @Prop maxWidth: number = 380;
+  @Prop options: ActionChoiceOption[] = []; onCancel: () => void = () => {};
   private acted: boolean = false;
 
   aboutToAppear(): void { this.acted = false; }
+  private t(zh: string, en: string): string { return trLang(this.isZh, zh, en); }
   private runOnce(fn: () => void): void { if (this.acted) { return; } this.acted = true; fn(); }
 
   build() {
@@ -713,7 +721,7 @@ export struct ActionChoiceDialog {
               .fontColor(opt.danger ? this.palette.onDanger : this.palette.textPrimary)
               .backgroundColor(opt.danger ? this.palette.danger : this.palette.chipBg).borderRadius(20).onClick(() => this.runOnce(() => opt.onTap()))
           }, (opt: ActionChoiceOption) => opt.label)
-          Button(this.cancelLabel).width('100%').height(38).fontSize(14).fontColor(this.palette.textSecondary)
+          Button(this.cancelLabel.length > 0 ? this.cancelLabel : this.t('取消', 'Cancel')).width('100%').height(38).fontSize(14).fontColor(this.palette.textSecondary)
             .backgroundColor(Color.Transparent).onClick(() => this.runOnce(() => this.onCancel()))
         }.width('100%')
       }.width('100%').alignItems(HorizontalAlign.Start)
@@ -723,8 +731,9 @@ export struct ActionChoiceDialog {
 
 @Component
 export struct TwoFieldDialog {
-  @Prop palette: BrowserPalette; @Prop title: string = ''; @Prop firstPlaceholder: string = '名称';
-  @Prop secondPlaceholder: string = '网址（如 example.com）'; @Prop confirmLabel: string = '保存';
+  @StorageProp('appIsZh') isZh: boolean = I18n.isZh();
+  @Prop palette: BrowserPalette; @Prop title: string = ''; @Prop firstPlaceholder: string = '';
+  @Prop secondPlaceholder: string = ''; @Prop confirmLabel: string = '';
   @Prop initialFirst: string = ''; @Prop initialSecond: string = ''; @Prop maxWidth: number = 380;
   @Prop httpWarningHint: string = '';
   onCancel: () => void = () => {}; onSubmit: (first: string, second: string) => void = () => {};
@@ -732,16 +741,17 @@ export struct TwoFieldDialog {
   private acted: boolean = false;
 
   aboutToAppear(): void { this.acted = false; this.firstVal = this.initialFirst; this.secondVal = this.initialSecond; }
+  private t(zh: string, en: string): string { return trLang(this.isZh, zh, en); }
   private runOnce(fn: () => void): void { if (this.acted) { return; } this.acted = true; fn(); }
 
   build() {
     ModalDialogShell({ palette: this.palette, maxWidth: this.maxWidth, onDismiss: () => this.runOnce(() => this.onCancel()) }) {
       Column({ space: 12 }) {
         Text(this.title).fontSize(17).fontWeight(FontWeight.Bold).fontColor(this.palette.textPrimary).width('100%')
-        TextInput({ text: this.firstVal, placeholder: this.firstPlaceholder }).height(42).fontSize(14)
+        TextInput({ text: this.firstVal, placeholder: this.firstPlaceholder.length > 0 ? this.firstPlaceholder : this.t('名称', 'Name') }).height(42).fontSize(14)
           .fontColor(this.palette.textPrimary).placeholderColor(this.palette.textSecondary)
           .backgroundColor(this.palette.omniboxBg).borderRadius(RADIUS_INPUT).padding({ left: 12, right: 12 }).onChange((v: string) => { this.firstVal = v; })
-        TextInput({ text: this.secondVal, placeholder: this.secondPlaceholder }).height(42).fontSize(14)
+        TextInput({ text: this.secondVal, placeholder: this.secondPlaceholder.length > 0 ? this.secondPlaceholder : this.t('网址（如 example.com）', 'URL (e.g. example.com)') }).height(42).fontSize(14)
           .fontColor(this.palette.textPrimary).placeholderColor(this.palette.textSecondary)
           .backgroundColor(this.palette.omniboxBg).borderRadius(RADIUS_INPUT).padding({ left: 12, right: 12 })
           .onChange((v: string) => { this.secondVal = v; }).onSubmit(() => {
@@ -751,9 +761,9 @@ export struct TwoFieldDialog {
           Text(this.httpWarningHint).fontSize(11.5).lineHeight(16).fontColor(this.palette.warning).width('100%')
         }
         Row({ space: 10 }) {
-          Button('取消').layoutWeight(1).height(40).fontSize(14).fontWeight(FontWeight.Medium)
+          Button(this.t('取消', 'Cancel')).layoutWeight(1).height(40).fontSize(14).fontWeight(FontWeight.Medium)
             .fontColor(this.palette.textPrimary).backgroundColor(this.palette.chipBg).borderRadius(20).onClick(() => this.runOnce(() => this.onCancel()))
-          Button(this.confirmLabel).layoutWeight(1).height(40).fontSize(14).fontWeight(FontWeight.Medium)
+          Button(this.confirmLabel.length > 0 ? this.confirmLabel : this.t('保存', 'Save')).layoutWeight(1).height(40).fontSize(14).fontWeight(FontWeight.Medium)
             .fontColor(this.palette.onAccent).backgroundColor(this.palette.accent).borderRadius(20).onClick(() => {
               if (this.secondVal.trim().length > 0) { this.runOnce(() => this.onSubmit(this.firstVal, this.secondVal)); }
             })

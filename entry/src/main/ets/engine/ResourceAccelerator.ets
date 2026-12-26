@@ -43,13 +43,27 @@ export class ResourceAccelerator {
     return null;
   }
 
+  private static readonly BLOCKED_EXTERNAL_SCHEMES: ReadonlySet<string> = new Set<string>([
+    'javascript', 'vbscript', 'data', 'blob', 'file', 'about',
+    'content', 'datashare', 'internal', 'resource', 'arkweb',
+    'chrome', 'devtools', 'view-source'
+  ]);
+
+  public static isBlockedExternalLaunchScheme(url: string): boolean {
+    if (!url || url.length === 0) { return true; }
+    const low = url.trim().toLowerCase();
+    const colon = low.indexOf(':');
+    if (colon <= 0) { return false; }
+    return ResourceAccelerator.BLOCKED_EXTERNAL_SCHEMES.has(low.slice(0, colon));
+  }
+
   public static isSafeNavigationScheme(url: string): boolean {
     if (!url || url.length === 0) { return false; }
     if (url.startsWith('https://') || url.startsWith('http://')) { return true; }
     const lower = url.trim().toLowerCase();
     return lower.startsWith('http://') || lower.startsWith('https://') ||
       lower.startsWith('about:') || lower.startsWith('data:') ||
-      lower.startsWith('blob:') || lower.startsWith('file://');
+      lower.startsWith('blob:') || lower.startsWith('file:');
   }
 
   /**
@@ -62,16 +76,56 @@ export class ResourceAccelerator {
     const t = url.trim();
     if (t.length === 0 || ResourceAccelerator.isSafeNavigationScheme(t)) { return false; }
     const low = t.toLowerCase();
-    if (low.startsWith('javascript:')) { return false; }
     const colon = low.indexOf(':');
     if (colon <= 0) { return false; }
-    const first = low.charAt(0);
+    const scheme = low.slice(0, colon);
+    if (ResourceAccelerator.BLOCKED_EXTERNAL_SCHEMES.has(scheme)) { return false; }
+    const first = scheme.charAt(0);
     if (!(first >= 'a' && first <= 'z')) { return false; }
-    for (let i = 1; i < colon; i++) {
-      const c = low.charAt(i);
+    for (let i = 1; i < scheme.length; i++) {
+      const c = scheme.charAt(i);
       const ok = (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c === '+' || c === '-' || c === '.';
       if (!ok) { return false; }
     }
     return true;
+  }
+
+  /**
+   * True for official Huawei AppGallery / AppTest HarmonyOS App Linking HTTPS URLs
+   * (e.g. https://appgallery.huawei.com/apptest/<id> or /app/<id>).
+   * Their web pages only render an install-guide fallback and rely on HarmonyOS App Linking
+   * (`openLink(url, { appLinkingOnly: true })`) to launch AppTest / AppGallery natively.
+   */
+  public static isOfficialHarmonyAppLink(url: string): boolean {
+    if (!url || url.length < 16) { return false; }
+    const low = url.trim().toLowerCase();
+    if (!low.startsWith('https://')) { return false; }
+    const afterScheme = low.slice(8);
+    const slashIdx = afterScheme.indexOf('/');
+    if (slashIdx <= 0) { return false; }
+    const authority = afterScheme.slice(0, slashIdx);
+    if (authority.indexOf('@') >= 0) { return false; }
+    const colonIdx = authority.indexOf(':');
+    const host = colonIdx >= 0 ? authority.slice(0, colonIdx) : authority;
+    if (colonIdx >= 0 && authority.slice(colonIdx + 1) !== '443') { return false; }
+    if (
+      host !== 'appgallery.huawei.com' &&
+      host !== 'appgallery.cloud.huawei.com' &&
+      host !== 'appgallery1.huawei.com'
+    ) {
+      return false;
+    }
+    const pathAndQuery = afterScheme.slice(slashIdx);
+    const qIdx = pathAndQuery.indexOf('?');
+    const hIdx = pathAndQuery.indexOf('#');
+    let pathEnd = pathAndQuery.length;
+    if (qIdx >= 0 && qIdx < pathEnd) { pathEnd = qIdx; }
+    if (hIdx >= 0 && hIdx < pathEnd) { pathEnd = hIdx; }
+    const path = pathAndQuery.slice(0, pathEnd);
+    return (
+      (path.startsWith('/apptest/') && path.length > '/apptest/'.length) ||
+      (path.startsWith('/app/') && path.length > '/app/'.length) ||
+      (path.startsWith('/ag/') && path.length > '/ag/'.length)
+    );
   }
 }

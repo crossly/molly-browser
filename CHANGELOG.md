@@ -3,6 +3,24 @@
 版本编码规范：`versionCode = MAJOR * 1_000_000 + MINOR * 10_000 + PATCH * 100 + BUILD`  
 后续迭代可通过 `node scripts/bump-version.mjs [build|patch|minor|major]` 自动同步更新 `AppScope/app.json5` 与 `AppVersion.ets`。
 
+## v1.6.1 · Build 1 (`versionCode: 1060101`)
+### 新增功能与体验升级
+- **全量中英双语国际化 & 华为海外应用市场渠道构建（`appgallery`）**：
+  - 全界面接入动态双语引擎（`I18n`），跟随系统语言自动切换简体中文 / English，海外英文环境自动启用 Google 搜索、全球常用快捷方式与 Nextcloud 优先的 WebDAV 预设；
+  - 拆分 `default`（全功能版）与 `appgallery`（海外应用市场纯净版，编译期零媒体嗅探残留）双渠道构建，完善离线完整隐私政策、首次启动同意门禁与一键撤回同意。
+- **L4 端侧 AI 智能去广告净盾升级至 v9（纯 Mean-Pooling + 内容哈希归一化）**：
+  - 升级内置网络模型 `molly-net-v1.mollybin` 至 `9.0.0-distilled-compact`（`341.6 KB`，双模型总计 `840 KB`），消除 Webpack/Vite 哈希分片与主流静态 CDN / 伴生云 API 的单桶碰撞误报（Top-50 CDN 与 15 类企业业务域 0 误杀，广告召回率反向提升）。
+- **纯正鸿蒙原生默认 User-Agent & HarmonyOS App Linking 直达**：
+  - 将全局默认 UA 升级为系统原生 `WebviewController.getDefaultUserAgent()`（自动对齐设备形态与 HarmonyOS / ArkWeb 版本，不混入冲突的 Android 标识），开箱完美兼容华为应用市场 / AppTest 等鸿蒙生态站点；
+  - 接入官方 `https://` App Linking 直达（`openLink(..., { appLinkingOnly: true })`）与 `store://` / `apptest://` 协议声明，被拦截的外部应用唤起升级为带一键「仍要打开」的操作提示条。
+- **交互与细节打磨**：
+  - **操作提示条（Snackbar）全局握持自适应**：开启全局握持自适应时按握持手镜像按钮位置（左手在左、右手在右），弹出瞬间锁定方向防中途跳动，阔屏/折叠屏/侧边悬浮模式下同步靠握持侧停靠并自动避让低位侧边胶囊；
+  - **真悬浮页内查找栏**：打开「在页面中查找」时毛玻璃搜索胶囊直接悬浮在网页之上，不再顶起/裁切网页底部或顶部视口，同时保留上方提示条避让与点击防穿透；
+  - **设置页瘦身与修复**：默认折叠「自定义搜索引擎」输入区（释放约 `185vp` 高度）并完善放弃编辑草稿回滚；修复元素选点器底部遮挡、设置页境外搜索引擎文字截断与中文 WebDAV 未同步文案重复；移除低频性能监控弹窗保持界面克制。
+
+### 安全加固
+- **外部协议与地址栏协议纵深防御**：全链路收紧单斜杠 `file:` 本地文件拦截，显式禁止 `javascript:` / `vbscript:` / `data:` / `blob:` / `file:` / `content:` / `datashare:` / `internal:` / `view-source:` 等协议经由外部唤起或地址栏执行；为 `.mollybin` 模型加载增加 `fc1` 维度与张量字节边界防御校验。
+
 ## v1.6.0 · Build 1 (`versionCode: 1060001`)
 ### 新增功能
 - **WebDAV 书签跨设备云同步（原生全屏内页）**：

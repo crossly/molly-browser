@@ -3,6 +3,7 @@ import {
   BrowserPalette, fastMotion, fireHaptic, fullPageTransition, HAPTIC_TICK, inlineRevealTransition,
   MOTION_MICRO, RADIUS_CARD, RADIUS_ICON_BOX, RADIUS_INPUT
 } from '../theme/BrowserTheme';
+import { I18n, trLang } from '../theme/I18n';
 import {
   BlockedPopupRecord, SITE_PERMISSION_METAS, SitePermissionDecision, SitePermissionEntry,
   SitePermissionManager, SitePermissionMeta, SitePermissionType, SiteSummaryItem
@@ -28,6 +29,7 @@ function permissionIcon(type: SitePermissionType): Resource {
 
 @Component
 export struct BlockedPopupsSheet {
+  @StorageProp('appIsZh') isZh: boolean = I18n.isZh();
   @Prop palette: BrowserPalette;
   @Prop layout: LayoutMetrics = createDefaultLayoutMetrics();
   @Prop @Watch('syncSnapshot') sourceUrl: string = '';
@@ -56,15 +58,19 @@ export struct BlockedPopupsSheet {
     this.displayDecision = this.sitePopupDecision;
   }
 
+  private t(zh: string, en: string): string {
+    return trLang(this.isZh, zh, en);
+  }
+
   private hostLabel(): string {
-    return SitePermissionManager.extractDisplayHost(this.displaySourceUrl) || '当前网站';
+    return SitePermissionManager.extractDisplayHost(this.displaySourceUrl) || this.t('当前网站', 'Current site');
   }
 
   @Builder private BlockedPopupItemRow(rec: BlockedPopupRecord) {
     Row({ space: 10 }) {
       Column({ space: 3 }) {
         Row({ space: 6 }) {
-          Text(rec.targetHost || '新窗口')
+          Text(rec.targetHost || this.t('新窗口', 'New window'))
             .fontSize(14).fontWeight(FontWeight.Medium).fontColor(this.palette.textPrimary)
             .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis }).layoutWeight(1)
           Text(SitePermissionManager.blockedPopupReasonLabel(rec.reason))
@@ -77,7 +83,7 @@ export struct BlockedPopupsSheet {
           .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis }).width('100%')
       }.alignItems(HorizontalAlign.Start).layoutWeight(1)
 
-      Button('打开', { type: ButtonType.Capsule, stateEffect: true })
+      Button(this.t('打开', 'Open'), { type: ButtonType.Capsule, stateEffect: true })
         .height(30).fontSize(12).fontWeight(FontWeight.Medium)
         .fontColor(this.palette.accent).backgroundColor(this.palette.accentSoftBg)
         .padding({ left: 12, right: 12 })
@@ -95,7 +101,7 @@ export struct BlockedPopupsSheet {
     BottomSheetShell({
       palette: this.palette,
       maxWidth: this.layout.sheetMaxWidth,
-      title: `已拦截弹出式窗口 (${this.displayRecords.length})`,
+      title: this.t(`已拦截弹出式窗口 (${this.displayRecords.length})`, `Blocked pop-ups (${this.displayRecords.length})`),
       subtitle: this.hostLabel(),
       showCloseButton: true,
       closeSeq: this.closeSeq,
@@ -107,10 +113,12 @@ export struct BlockedPopupsSheet {
           SwitchSettingRow({
             palette: this.palette,
             icon: $r('app.media.ic_shield'),
-            title: this.displayIsIncognito ? '本次无痕允许此站弹窗' : '始终允许此站弹出式窗口',
+            title: this.displayIsIncognito
+              ? this.t('本次无痕允许此站弹窗', 'Allow pop-ups for this incognito session')
+              : this.t('始终允许此站弹出式窗口', 'Always allow pop-ups on this site'),
             sub: this.displayDecision === 'allow'
-              ? '已放行此站常规弹窗与重定向（仍受广告规则保护）'
-              : '若此站为登录授权或网银页面，可在此为本站放行',
+              ? this.t('已放行此站常规弹窗与重定向（仍受广告规则保护）', 'Regular pop-ups & redirects allowed (ad rules still active)')
+              : this.t('若此站为登录授权或网银页面，可在此为本站放行', 'Allow pop-ups if needed for sign-in or banking pages'),
             isOn: this.displayDecision === 'allow',
             onToggle: (isOn: boolean) => {
               if (this.closeSeq > 0) { return; }
@@ -125,8 +133,8 @@ export struct BlockedPopupsSheet {
           EmptyStateView({
             palette: this.palette,
             icon: $r('app.media.ic_shield'),
-            title: '本页暂无待查看的被拦截弹窗',
-            subtitle: '当网页尝试弹出新窗口被拦截时，会在此处列出，方便按需单次放行。',
+            title: this.t('本页暂无待查看的被拦截弹窗', 'No blocked pop-ups on this page'),
+            subtitle: this.t('当网页尝试弹出新窗口被拦截时，会在此处列出，方便按需单次放行。', 'Blocked pop-up windows will appear here so you can open them once if needed.'),
             compact: true
           })
         } else {
@@ -138,13 +146,13 @@ export struct BlockedPopupsSheet {
                 }
                 this.BlockedPopupItemRow(rec)
               }.width('100%')
-            }, (rec: BlockedPopupRecord) => rec.id)
+            }, (rec: BlockedPopupRecord) => `${rec.id}_${this.isZh ? 1 : 0}`)
           }.width('100%')
         }
 
         Divider().strokeWidth(0.5).color(this.palette.divider)
         Row() {
-          Text('前往「网站设置」管理所有站点弹窗规则')
+          Text(this.t('前往「网站设置」管理所有站点弹窗规则', 'Manage all pop-up rules in Site Settings'))
             .fontSize(13).fontWeight(FontWeight.Medium).fontColor(this.palette.accent)
         }
         .width('100%').justifyContent(FlexAlign.Center).padding({ top: 13, bottom: 6 })
@@ -156,6 +164,7 @@ export struct BlockedPopupsSheet {
 
 @Component
 export struct SiteSettingsOverlay {
+  @StorageProp('appIsZh') @Watch('syncSnapshots') isZh: boolean = I18n.isZh();
   @StorageProp('windowSafeInsets') windowSafeInsets: WindowSafeInsets = createDefaultWindowSafeInsets();
   @Prop palette: BrowserPalette;
   @Prop layout: LayoutMetrics = createDefaultLayoutMetrics();
@@ -251,10 +260,15 @@ export struct SiteSettingsOverlay {
     }
   }
 
+  private t(zh: string, en: string): string {
+    return trLang(this.isZh, zh, en);
+  }
+
   private currentTitle(): string {
-    if (this.selectedPerm !== '') { return SitePermissionManager.getMeta(this.selectedPerm).label; }
+    const _zh = this.isZh;
+    if (this.selectedPerm !== '') { return SitePermissionManager.getLabel(this.selectedPerm); }
     if (this.selectedOrigin.length > 0) { return SitePermissionManager.extractDisplayHost(this.selectedOrigin); }
-    return '网站设置与权限';
+    return this.t('网站设置与权限', 'Site Settings & Permissions');
   }
 
   private handleBack(): void {
@@ -285,7 +299,9 @@ export struct SiteSettingsOverlay {
     const _r = this.revision;
     const defText = SitePermissionManager.decisionLabel(permType, SitePermissionManager.getGlobalDefault(permType));
     const n = SitePermissionManager.getOverrideCountForType(permType);
-    return n > 0 ? `${defText} · ${n} 个站点例外` : defText;
+    return n > 0
+      ? this.t(`${defText} · ${n} 个站点例外`, `${defText} · ${n} ${n === 1 ? 'exception' : 'exceptions'}`)
+      : defText;
   }
 
   private currentSiteOverride(origin: string, permType: SitePermissionType): SitePermissionDecision | null {
@@ -312,9 +328,13 @@ export struct SiteSettingsOverlay {
   private siteDetailSubLabel(permType: SitePermissionType): string {
     const ov = this.currentSiteOverride(this.selectedOrigin, permType);
     if (ov !== null) {
-      return `已自定义：${SitePermissionManager.siteDecisionBadge(permType, ov)}`;
+      return this.t(
+        `已自定义：${SitePermissionManager.siteDecisionBadge(permType, ov)}`,
+        `Custom: ${SitePermissionManager.siteDecisionBadge(permType, ov)}`
+      );
     }
-    return `跟随默认（${SitePermissionManager.decisionLabel(permType, SitePermissionManager.getGlobalDefault(permType))}）`;
+    const defLabel = SitePermissionManager.decisionLabel(permType, SitePermissionManager.getGlobalDefault(permType));
+    return this.t(`跟随默认（${defLabel}）`, `Default (${defLabel})`);
   }
 
   private cycleSiteDetailPerm(permType: SitePermissionType): void {
@@ -333,8 +353,9 @@ export struct SiteSettingsOverlay {
   }
 
   private siteSummaryEntriesText(site: SiteSummaryItem): string {
+    const sep = this.isZh ? ':' : ': ';
     return site.entries.map((e: SitePermissionEntry) =>
-      `${SitePermissionManager.getMeta(e.type).label}:${SitePermissionManager.siteDecisionBadge(e.type, e.decision)}`
+      `${SitePermissionManager.getMeta(e.type).label}${sep}${SitePermissionManager.siteDecisionBadge(e.type, e.decision)}`
     ).join(' · ');
   }
 
@@ -349,7 +370,7 @@ export struct SiteSettingsOverlay {
       }.width(36).height(36).borderRadius(RADIUS_ICON_BOX).backgroundColor(this.palette.accentSoftBg)
 
       Column({ space: 2 }) {
-        Text(meta.label).fontSize(15).fontWeight(FontWeight.Medium).fontColor(this.palette.textPrimary)
+        Text(SitePermissionManager.getLabel(meta.type)).fontSize(15).fontWeight(FontWeight.Medium).fontColor(this.palette.textPrimary)
         Text(this.permCategorySubtitle(meta.type))
           .fontSize(12).fontColor(this.palette.textSecondary).maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
       }.alignItems(HorizontalAlign.Start).layoutWeight(1)
@@ -374,7 +395,7 @@ export struct SiteSettingsOverlay {
           .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
       }.alignItems(HorizontalAlign.Start).layoutWeight(1)
 
-      Text(SitePermissionManager.siteDecisionBadge(permType, this.currentSiteOverride(entryOrigin, permType)))
+      Text(this.isZh || !this.isZh ? SitePermissionManager.siteDecisionBadge(permType, this.currentSiteOverride(entryOrigin, permType)) : '')
         .fontSize(12).fontWeight(FontWeight.Medium)
         .fontColor(this.currentSiteOverride(entryOrigin, permType) === 'allow' ? this.palette.success : (this.currentSiteOverride(entryOrigin, permType) === 'block' ? this.palette.danger : this.palette.accent))
         .padding({ left: 10, right: 10, top: 5, bottom: 5 }).borderRadius(12)
@@ -402,13 +423,13 @@ export struct SiteSettingsOverlay {
         }
       }.width(34).height(34).borderRadius(RADIUS_ICON_BOX).backgroundColor(this.palette.accentSoftBg)
       Column({ space: 2 }) {
-        Text(meta.label).fontSize(14).fontWeight(FontWeight.Medium).fontColor(this.palette.textPrimary)
+        Text(SitePermissionManager.getLabel(meta.type)).fontSize(14).fontWeight(FontWeight.Medium).fontColor(this.palette.textPrimary)
         Text(this.siteDetailSubLabel(meta.type)).fontSize(11.5).fontColor(this.palette.textSecondary)
       }.alignItems(HorizontalAlign.Start).layoutWeight(1)
 
       Text(this.currentSiteOverride(this.selectedOrigin, meta.type) !== null
         ? SitePermissionManager.siteDecisionBadge(meta.type, this.currentSiteOverride(this.selectedOrigin, meta.type))
-        : '默认')
+        : this.t('默认', 'Default'))
         .fontSize(12).fontWeight(FontWeight.Medium)
         .fontColor(this.currentSiteOverride(this.selectedOrigin, meta.type) === 'allow'
           ? this.palette.success
@@ -448,12 +469,12 @@ export struct SiteSettingsOverlay {
             // 1. Global default policy card
             ListItem() {
               Column({ space: 10 }) {
-                Text('全局默认策略').fontSize(13).fontWeight(FontWeight.Medium).fontColor(this.palette.accent).width('100%')
-                Text(SitePermissionManager.getMeta(this.activePerm()).description)
+                Text(this.t('全局默认策略', 'Global Default')).fontSize(13).fontWeight(FontWeight.Medium).fontColor(this.palette.accent).width('100%')
+                Text(this.isZh || !this.isZh ? SitePermissionManager.getDescription(this.activePerm()) : '')
                   .fontSize(12.5).lineHeight(18).fontColor(this.palette.textSecondary).width('100%')
                 Row({ space: 8 }) {
                   ForEach(SitePermissionManager.getMeta(this.activePerm()).globalOptions, (opt: SitePermissionDecision) => {
-                    Button(SitePermissionManager.decisionLabel(this.activePerm(), opt), { type: ButtonType.Capsule, stateEffect: true })
+                    Button(this.isZh || !this.isZh ? SitePermissionManager.decisionLabel(this.activePerm(), opt) : '', { type: ButtonType.Capsule, stateEffect: true })
                       .layoutWeight(1).height(38).fontSize(13).fontWeight(FontWeight.Medium)
                       .fontColor(this.selectedPermDefault === opt ? this.palette.onAccent : this.palette.textPrimary)
                       .backgroundColor(this.selectedPermDefault === opt ? this.palette.accent : this.palette.chipBg)
@@ -464,7 +485,7 @@ export struct SiteSettingsOverlay {
                           this.onGlobalDefaultChanged(this.selectedPerm, opt);
                         }
                       })
-                  }, (opt: SitePermissionDecision) => `${this.selectedPerm}_${opt}`)
+                  }, (opt: SitePermissionDecision) => `${this.selectedPerm}_${opt}_${this.isZh ? 1 : 0}`)
                 }.width('100%')
               }
               .width('100%').padding(16).backgroundColor(this.palette.cardBg).borderRadius(RADIUS_CARD)
@@ -475,20 +496,20 @@ export struct SiteSettingsOverlay {
             // 2. Add site exception card
             ListItem() {
               Column({ space: 10 }) {
-                Text('添加网站例外').fontSize(13).fontWeight(FontWeight.Medium).fontColor(this.palette.textPrimary).width('100%')
-                TextInput({ text: this.addHostDraft, placeholder: '输入域名，如 example.com 或 https://...' })
+                Text(this.t('添加网站例外', 'Add Site Exception')).fontSize(13).fontWeight(FontWeight.Medium).fontColor(this.palette.textPrimary).width('100%')
+                TextInput({ text: this.addHostDraft, placeholder: this.t('输入域名，如 example.com 或 https://...', 'Enter domain, e.g. example.com or https://...') })
                   .height(40).fontSize(13.5).fontColor(this.palette.textPrimary).placeholderColor(this.palette.textSecondary)
                   .backgroundColor(this.palette.pageBg).borderRadius(RADIUS_INPUT).padding({ left: 12, right: 12 })
                   .onChange((v: string) => { this.addHostDraft = v; })
                 Row({ space: 8 }) {
                   if (SitePermissionManager.getMeta(this.activePerm()).allowPersistentGrant) {
-                    Button('添加到允许', { type: ButtonType.Capsule, stateEffect: true })
+                    Button(this.t('添加到允许', 'Allow Site'), { type: ButtonType.Capsule, stateEffect: true })
                       .layoutWeight(1).height(36).fontSize(12.5).fontWeight(FontWeight.Medium)
                       .fontColor(this.palette.success).backgroundColor(this.palette.successSoftBg)
                       .enabled(this.addHostDraft.trim().length > 0)
                       .onClick(() => this.submitAddSiteException('allow'))
                   }
-                  Button('添加到禁止', { type: ButtonType.Capsule, stateEffect: true })
+                  Button(this.t('添加到禁止', 'Block Site'), { type: ButtonType.Capsule, stateEffect: true })
                     .layoutWeight(1).height(36).fontSize(12.5).fontWeight(FontWeight.Medium)
                     .fontColor(this.palette.danger).backgroundColor(this.palette.dangerSoftBg)
                     .enabled(this.addHostDraft.trim().length > 0)
@@ -502,7 +523,7 @@ export struct SiteSettingsOverlay {
 
             // 3. Existing exceptions list
             ListItem() {
-              Text(`已配置的网站例外 (${this.selectedPermEntriesCount})`)
+              Text(this.t(`已配置的网站例外 (${this.selectedPermEntriesCount})`, `Site Exceptions (${this.selectedPermEntriesCount})`))
                 .fontSize(13).fontWeight(FontWeight.Medium).fontColor(this.palette.textSecondary).width('100%').padding({ left: 4 })
             }.margin({ top: 14 })
 
@@ -512,8 +533,8 @@ export struct SiteSettingsOverlay {
                   EmptyStateView({
                     palette: this.palette,
                     icon: $r('app.media.ic_lock'),
-                    title: '暂无单站例外',
-                    subtitle: '当你在浏览网页时选择「始终允许」或「禁止」，或上方手动添加后，将在此处集中管理。',
+                    title: this.t('暂无单站例外', 'No site exceptions'),
+                    subtitle: this.t('当你在浏览网页时选择「始终允许」或「禁止」，或上方手动添加后，将在此处集中管理。', 'Sites you allow or block while browsing—or add above—will appear here.'),
                     compact: true
                   })
                 }
@@ -527,7 +548,7 @@ export struct SiteSettingsOverlay {
                   ListItem() {
                     this.PermissionSiteOverrideRow(entry.origin, this.activePerm())
                   }
-                }, (entry: SitePermissionEntry) => `${this.selectedPerm}_${entry.origin}`)
+                }, (entry: SitePermissionEntry) => `${this.selectedPerm}_${entry.origin}_${this.isZh ? 1 : 0}`)
               }
               .margin({ top: 6 })
               .divider({ strokeWidth: 0.5, color: this.palette.divider, startMargin: 56, endMargin: 14 })
@@ -559,7 +580,7 @@ export struct SiteSettingsOverlay {
                     if (idx > 0) { Divider().strokeWidth(0.5).color(this.palette.divider).margin({ left: 60, right: 14 }) }
                     this.SiteDetailPermissionRow(meta)
                   }.width('100%')
-                }, (meta: SitePermissionMeta) => meta.type)
+                }, (meta: SitePermissionMeta) => `${meta.type}_${this.isZh ? 1 : 0}`)
               }
               .width('100%').backgroundColor(this.palette.cardBg).borderRadius(RADIUS_CARD).clip(true)
               .border({ width: 0.5, color: this.palette.cardBorder })
@@ -568,7 +589,7 @@ export struct SiteSettingsOverlay {
 
             if (this.selectedOriginOverrideCount > 0) {
               ListItem() {
-                Button('重置此站所有权限为默认', { type: ButtonType.Capsule, stateEffect: true })
+                Button(this.t('重置此站所有权限为默认', 'Reset All Permissions for This Site'), { type: ButtonType.Capsule, stateEffect: true })
                   .width('100%').height(42).fontSize(14).fontWeight(FontWeight.Medium)
                   .fontColor(this.palette.danger).backgroundColor(this.palette.dangerSoftBg)
                   .onClick(() => {
@@ -578,17 +599,17 @@ export struct SiteSettingsOverlay {
               }.margin({ top: 14 })
             }
           } else {
-            // Segment Switcher: 按权限管理 / 按网站管理
+            // Segment Switcher: By Permission / By Site
             ListItem() {
               Row({ space: 6 }) {
-                Button('按权限管理', { type: ButtonType.Capsule, stateEffect: true })
+                Button(this.t('按权限管理', 'By Permission'), { type: ButtonType.Capsule, stateEffect: true })
                   .layoutWeight(1).height(36).fontSize(13.5).fontWeight(FontWeight.Medium)
                   .fontColor(this.activeTab === 'by_perm' ? this.palette.accent : this.palette.textPrimary)
                   .backgroundColor(this.activeTab === 'by_perm' ? this.palette.accentSoftBg : Color.Transparent)
                   .border({ width: this.activeTab === 'by_perm' ? 1 : 0, color: this.palette.accent })
                   .animation(fastMotion(MOTION_MICRO, this.reducedMotion))
                   .onClick(() => { this.activeTab = 'by_perm'; })
-                Button(`按网站管理 (${this.siteSummariesCount})`, { type: ButtonType.Capsule, stateEffect: true })
+                Button(this.t(`按网站管理 (${this.siteSummariesCount})`, `By Site (${this.siteSummariesCount})`), { type: ButtonType.Capsule, stateEffect: true })
                   .layoutWeight(1).height(36).fontSize(13.5).fontWeight(FontWeight.Medium)
                   .fontColor(this.activeTab === 'by_site' ? this.palette.accent : this.palette.textPrimary)
                   .backgroundColor(this.activeTab === 'by_site' ? this.palette.accentSoftBg : Color.Transparent)
@@ -609,7 +630,7 @@ export struct SiteSettingsOverlay {
                       if (idx > 0) { Divider().strokeWidth(0.5).color(this.palette.divider).margin({ left: 62, right: 14 }) }
                       this.PermissionCategoryRow(meta)
                     }.width('100%')
-                  }, (meta: SitePermissionMeta) => meta.type)
+                  }, (meta: SitePermissionMeta) => `${meta.type}_${this.isZh ? 1 : 0}`)
                 }
                 .width('100%').backgroundColor(this.palette.cardBg).borderRadius(RADIUS_CARD).clip(true)
                 .border({ width: 0.5, color: this.palette.cardBorder })
@@ -622,8 +643,8 @@ export struct SiteSettingsOverlay {
                     EmptyStateView({
                       palette: this.palette,
                       icon: $r('app.media.ic_globe'),
-                      title: '尚未保存任何单站权限',
-                      subtitle: '当你为某个网站选择「始终允许 / 禁止」权限，或放行弹出式窗口后，网站会出现在这里方便随时修改。',
+                      title: this.t('尚未保存任何单站权限', 'No site permissions saved'),
+                      subtitle: this.t('当你为某个网站选择「始终允许 / 禁止」权限，或放行弹出式窗口后，网站会出现在这里方便随时修改。', 'Sites where you allow/block permissions or pop-ups will appear here for easy management.'),
                       compact: true
                     })
                   }
@@ -637,7 +658,7 @@ export struct SiteSettingsOverlay {
                     ListItem() {
                       this.SiteSummaryRow(site)
                     }
-                  }, (site: SiteSummaryItem) => `${site.origin}_${this.revision}`)
+                  }, (site: SiteSummaryItem) => `${site.origin}_${this.revision}_${this.isZh ? 1 : 0}`)
                 }
                 .margin({ top: 14 })
                 .divider({ strokeWidth: 0.5, color: this.palette.divider, startMargin: 60, endMargin: 14 })
@@ -652,14 +673,17 @@ export struct SiteSettingsOverlay {
               ListItem() {
                 if (this.confirmingResetAll) {
                   Column({ space: 10 }) {
-                    Text('重置所有网站权限？').fontSize(14.5).fontWeight(FontWeight.Bold).fontColor(this.palette.textPrimary).width('100%')
-                    Text(`将清除已保存的 ${this.totalOverrideCount} 条单站权限与弹窗例外，恢复跟随全局默认设置。`)
+                    Text(this.t('重置所有网站权限？', 'Reset all site permissions?')).fontSize(14.5).fontWeight(FontWeight.Bold).fontColor(this.palette.textPrimary).width('100%')
+                    Text(this.t(
+                      `将清除已保存的 ${this.totalOverrideCount} 条单站权限与弹窗例外，恢复跟随全局默认设置。`,
+                      `Clears ${this.totalOverrideCount} saved site permission & pop-up overrides and restores global defaults.`
+                    ))
                       .fontSize(12.5).lineHeight(18).fontColor(this.palette.textSecondary).width('100%')
                     Row({ space: 10 }) {
-                      Button('取消', { type: ButtonType.Capsule, stateEffect: true })
+                      Button(this.t('取消', 'Cancel'), { type: ButtonType.Capsule, stateEffect: true })
                         .layoutWeight(1).height(38).fontSize(13.5).fontColor(this.palette.textPrimary).backgroundColor(this.palette.chipBg)
                         .onClick(() => { this.confirmingResetAll = false; })
-                      Button('确认重置', { type: ButtonType.Capsule, stateEffect: true })
+                      Button(this.t('确认重置', 'Reset All'), { type: ButtonType.Capsule, stateEffect: true })
                         .layoutWeight(1).height(38).fontSize(13.5).fontWeight(FontWeight.Medium)
                         .fontColor(this.palette.onDanger).backgroundColor(this.palette.danger)
                         .onClick(() => { this.confirmingResetAll = false; fireHaptic(HAPTIC_TICK); this.onResetAll(); })
@@ -670,7 +694,7 @@ export struct SiteSettingsOverlay {
                   .shadow({ radius: 14, color: this.palette.isDark ? '#30000000' : '#0E141016', offsetX: 0, offsetY: 4 })
                   .transition(inlineRevealTransition(this.reducedMotion))
                 } else {
-                  Button(`重置所有网站权限 (${this.totalOverrideCount})`, { type: ButtonType.Capsule, stateEffect: true })
+                  Button(this.t(`重置所有网站权限 (${this.totalOverrideCount})`, `Reset All Site Permissions (${this.totalOverrideCount})`), { type: ButtonType.Capsule, stateEffect: true })
                     .width('100%').height(42).fontSize(13.5).fontWeight(FontWeight.Medium)
                     .fontColor(this.palette.danger).backgroundColor(this.palette.dangerSoftBg)
                     .onClick(() => { this.confirmingResetAll = true; })

@@ -33,6 +33,13 @@ isMaster
 audioOnly
 variants
 audioVariants
+ok
+x
+y
+w
+h
+vw
+vh
 # L4 AI Shield bridge payloads & .mollybin binary header metadata
 uid
 probability
@@ -159,7 +166,6 @@ children
 
 # 5. ArkUI @Watch string-referenced callbacks
 clearTouchSheen
-emitConfirming
 onAppForegroundChanged
 onCloseSeqChange
 onCollapsedChanged
@@ -172,6 +178,7 @@ onGeometryChange
 onHostConfigChanged
 onIncomingUrl
 onLayoutChanged
+onLocaleChanged
 onMediaSourceChanged
 onOpenDownloadsRequest
 onPanelTypeChange
@@ -188,20 +195,16 @@ rebuildLists
 rebuildSuggestions
 resetScrollPosition
 syncCustomRules
-syncDialogState
 syncDraft
 syncFilter
-syncItem
 syncLockState
 syncMonogram
 syncPalette
-syncProvidedSubs
 syncProvides
-syncRecord
 syncRevision
-syncRow
 syncShortcuts
 syncSnapshot
+syncSnapshots
 syncSource
 syncSystemStatusBar
 syncTabs

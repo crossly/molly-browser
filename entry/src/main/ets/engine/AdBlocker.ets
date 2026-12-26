@@ -29,7 +29,7 @@ export interface AdBlockBridgeEvent {
   lastPassMs: number;
 }
 
-export type NavBlockReason = '' | 'site_lock' | 'ad_popup' | 'untriggered_popup' | 'burst_popup' | 'ad_document';
+export type NavBlockReason = '' | 'ad_popup' | 'untriggered_popup' | 'burst_popup' | 'ad_document';
 
 export interface NavBlockDecision {
   blocked: boolean;
@@ -96,7 +96,6 @@ export class AdBlocker {
   private static readonly tabAiDomHitCounts: Map<string, number> = new Map<string, number>();
   private static readonly tabAiNetCounts: Map<string, number> = new Map<string, number>();
   private static readonly tabLastPopupMs: Map<string, number> = new Map<string, number>();
-  private static readonly tabLockedSites: Map<string, string> = new Map<string, string>();
   private static readonly tabUserAllowedSites: Map<string, Map<string, number>> = new Map<string, Map<string, number>>();
 
   private static customRules: string[] = [];
@@ -141,7 +140,6 @@ export class AdBlocker {
     AdBlocker.tabAiDomHitCounts.clear();
     AdBlocker.tabAiNetCounts.clear();
     AdBlocker.tabLastPopupMs.clear();
-    AdBlocker.tabLockedSites.clear();
     AdBlocker.tabUserAllowedSites.clear();
     AdBlocker.customRules = [];
     AdBlocker.subscriptions = [];
@@ -900,34 +898,7 @@ export class AdBlocker {
     AdBlocker.tabAiDomHitCounts.delete(tabId);
     AdBlocker.tabAiNetCounts.delete(tabId);
     AdBlocker.tabLastPopupMs.delete(tabId);
-    AdBlocker.tabLockedSites.delete(tabId);
     AdBlocker.tabUserAllowedSites.delete(tabId);
-  }
-
-  public static isTabSiteLocked(tabId: string): boolean {
-    return tabId.length > 0 && AdBlocker.tabLockedSites.has(tabId);
-  }
-
-  public static getTabLockedSite(tabId: string): string {
-    return AdBlocker.tabLockedSites.get(tabId) ?? '';
-  }
-
-  public static toggleTabSiteLock(tabId: string, currentUrl: string): string {
-    if (tabId.length === 0) { return ''; }
-    if (AdBlocker.tabLockedSites.has(tabId)) {
-      AdBlocker.tabLockedSites.delete(tabId);
-      return '';
-    }
-    const host = AdBlockRuleEngine.extractHost(currentUrl);
-    if (host.length === 0) { return ''; }
-    const site = AdBlockRuleEngine.extractRegistrableDomain(host);
-    if (site.length === 0) { return ''; }
-    AdBlocker.tabLockedSites.set(tabId, site);
-    return site;
-  }
-
-  public static unlockTabSite(tabId: string): void {
-    if (tabId.length > 0) { AdBlocker.tabLockedSites.delete(tabId); }
   }
 
   public static allowSiteTemporarily(tabId: string, urlOrHost: string, durationMs: number = 15000): void {
@@ -992,7 +963,6 @@ export class AdBlocker {
 
   /**
    * Standard popup evaluation for Web.onWindowNew:
-   * 0. Explicit per-tab Site Lock (if user enabled)
    * 1. Chromium/Blink native UserActivation (`!isUserTrigger`)
    * 2. Pure EasyList `$popup` & network rules (with incognito session isolation)
    * 3. Short burst throttle (<300ms) preventing duplicate windows from one click
@@ -1012,13 +982,6 @@ export class AdBlocker {
     const targetHost = AdBlockRuleEngine.extractHost(targetUrl);
     if (targetHost.length > 0 && AdBlocker.isSiteTemporarilyAllowed(tabId, targetHost, now)) {
       return allow;
-    }
-
-    // 0. Per-tab explicit Site Lock blocks leaving the locked site
-    const lockedSite = AdBlocker.tabLockedSites.get(tabId);
-    if (lockedSite && lockedSite.length > 0 && targetHost.length > 0 &&
-      AdBlockRuleEngine.extractRegistrableDomain(targetHost) !== lockedSite) {
-      return { blocked: true, reason: 'site_lock' };
     }
 
     if (sourcePageUrl.length > 0 && AdBlocker.isWhitelisted(sourcePageUrl, isIncognito)) { return allow; }
@@ -1084,9 +1047,8 @@ export class AdBlocker {
 
   /**
    * Non-invasive main-frame navigation guard for Web.onLoadIntercept:
-   * Enforces user-explicitly-enabled per-tab Site Lock, plus explicit EasyList $document rules
-   * (e.g. click-hijack ads that set window.location.href to a known ad landing domain).
-   * Never guesses; only blocks what an explicit rule (or Site Lock) says to block.
+   * Enforces explicit EasyList $document rules (e.g. click-hijack ads that set
+   * window.location.href to a known ad landing domain). Never guesses.
    */
   public static evaluateMainFrameRedirect(
     tabId: string,
@@ -1095,15 +1057,6 @@ export class AdBlocker {
     isIncognito: boolean = false
   ): NavBlockDecision {
     const allow: NavBlockDecision = { blocked: false, reason: '' };
-    const lockedSite = AdBlocker.tabLockedSites.get(tabId);
-    if (lockedSite && lockedSite.length > 0) {
-      if (!targetUrl || AdBlockRuleEngine.getHttpSchemeEnd(targetUrl) < 0) { return allow; }
-      const lockedHost = AdBlockRuleEngine.extractHost(targetUrl);
-      if (lockedHost.length > 0 && !AdBlocker.isSiteTemporarilyAllowed(tabId, lockedHost, Date.now()) &&
-        AdBlockRuleEngine.extractRegistrableDomain(lockedHost) !== lockedSite) {
-        return { blocked: true, reason: 'site_lock' };
-      }
-    }
     if (AdBlocker.enabled && AdBlockRuleEngine.getHttpSchemeEnd(targetUrl) >= 0) {
       if (sourcePageUrl.length > 0 && AdBlocker.isWhitelisted(sourcePageUrl, isIncognito)) { return allow; }
       const targetHost = AdBlockRuleEngine.extractHost(targetUrl);

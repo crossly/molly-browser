@@ -1,0 +1,194 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Molly Browser — Privacy Policy / 茉莉浏览器隐私政策</title>
+<style>
+  :root {
+    --bg: #f6f8fb;
+    --card: #ffffff;
+    --text: #141c24;
+    --sub: #536477;
+    --accent: #185ea8;
+    --accent-soft: #e9f2fc;
+    --border: rgba(20, 28, 36, 0.08);
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #0f1217;
+      --card: #181d25;
+      --text: #eef3f8;
+      --sub: #9aa7b8;
+      --accent: #66b8ff;
+      --accent-soft: rgba(102, 184, 255, 0.14);
+      --border: rgba(255, 255, 255, 0.09);
+    }
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    padding: 28px 16px 64px;
+    font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "Segoe UI", Roboto, sans-serif;
+    background: var(--bg);
+    color: var(--text);
+    line-height: 1.68;
+  }
+  .wrap { max-width: 780px; margin: 0 auto; }
+  .card {
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: 20px;
+    padding: 28px 26px;
+    box-shadow: 0 10px 32px rgba(0, 0, 0, 0.05);
+  }
+  .top {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    margin-bottom: 18px;
+  }
+  h1 { font-size: 24px; margin: 0; letter-spacing: -0.3px; }
+  .meta { font-size: 13px; color: var(--sub); margin: 6px 0 0; }
+  .lang-btn {
+    border: 1px solid var(--border);
+    background: var(--accent-soft);
+    color: var(--accent);
+    font-weight: 600;
+    font-size: 13px;
+    padding: 7px 14px;
+    border-radius: 999px;
+    cursor: pointer;
+  }
+  h2 { font-size: 17px; margin: 22px 0 8px; color: var(--text); }
+  p, li { font-size: 14.5px; color: var(--sub); margin: 6px 0; }
+  ul { padding-left: 20px; margin: 6px 0; }
+  a { color: var(--accent); text-decoration: none; }
+  a:hover { text-decoration: underline; }
+  .pill {
+    display: inline-block;
+    padding: 3px 10px;
+    border-radius: 999px;
+    background: var(--accent-soft);
+    color: var(--accent);
+    font-size: 12px;
+    font-weight: 600;
+    margin-right: 6px;
+  }
+  .hidden { display: none; }
+  footer { margin-top: 22px; text-align: center; font-size: 12.5px; color: var(--sub); }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="card">
+    <div class="top">
+      <div>
+        <h1 id="title-en">Molly Browser Privacy Policy</h1>
+        <h1 id="title-zh" class="hidden">茉莉浏览器（Molly）隐私政策</h1>
+        <p class="meta">Package: <code>dev.ricky.molly</code> · Developer: Ricky · Effective &amp; Updated: 2026-12-26</p>
+      </div>
+      <button class="lang-btn" id="toggle-lang" type="button">中文 / English</button>
+    </div>
+
+    <div id="content-en">
+      <p><span class="pill">Local-First</span><span class="pill">Zero Accounts</span><span class="pill">No Tracking SDKs</span></p>
+      <p>Molly Browser (<code>dev.ricky.molly</code>), developed by <strong>Ricky</strong>, is designed as a lightweight, local-first web browser for HarmonyOS. We do not operate user accounts, analytics servers, or ad-tracking backends, and we do not collect, sell, or share your personal data.</p>
+
+      <h2>1. Data Stored Locally on Your Device</h2>
+      <p>Your browsing history, bookmarks, homepage shortcuts, site permission choices, custom filter rules, and browser preferences are stored strictly inside the HarmonyOS application sandbox on your device. You may delete any item or clear all browsing data at any time in <strong>Settings &rarr; Clear Browsing Cache &amp; Cookies</strong>.</p>
+
+      <h2>2. Optional User-Configured WebDAV Bookmark Sync</h2>
+      <p>If—and only if—you explicitly configure and enable WebDAV Bookmark Sync, Molly connects directly from your device to the WebDAV server URL you provide (such as Nextcloud, personal NAS, or Jianguoyun) to synchronize your bookmark file. No developer-operated relay server is involved. Your WebDAV password is stored encrypted via HarmonyOS Asset Store (<code>@kit.AssetStoreKit</code>) and can be removed at any time via <strong>Disconnect &amp; Clear Credentials</strong>.</p>
+
+      <h2>3. Network Requests &amp; Third-Party Websites</h2>
+      <p>Before you tap <strong>Agree &amp; Continue</strong> on first launch, Molly initializes zero web engines and makes zero network requests. After consent, network requests are made solely to load the websites, search engines, filter-list subscriptions, or WebDAV servers you choose to access. Websites you visit are governed by their own privacy policies.</p>
+
+      <h2>4. On-Device AI Content Blocker &amp; Incognito Mode</h2>
+      <ul>
+        <li><strong>On-Device AI Shield:</strong> Both built-in EasyList rules and the bundled INT8 AI content-blocking models execute 100% locally on your device. No webpage content or browsing URLs are sent to any cloud inference service.</li>
+        <li><strong>Incognito Mode:</strong> Incognito tabs do not record browsing history, isolate site permissions and custom rules in volatile memory, and automatically wipe session caches when all incognito tabs are closed.</li>
+      </ul>
+
+      <h2>5. Permissions &amp; On-Device Sensors</h2>
+      <ul>
+        <li><strong>Internet (<code>INTERNET</code>):</strong> Required to load web pages and user-configured sync/subscription endpoints.</li>
+        <li><strong>Motion / Holding Hand &amp; Accelerometer (<code>DETECT_GESTURE</code>, <code>ACCELEROMETER</code>):</strong> Processed strictly on-device to automatically adapt one-handed toolbar and button alignment for left/right hand ergonomics. Never logged or transmitted.</li>
+        <li><strong>Vibration (<code>VIBRATE</code>):</strong> Used strictly for subtle tactile feedback on gestures and long-press actions.</li>
+        <li><strong>Location, Camera, Microphone, Screen Capture (<code>LOCATION</code>, <code>APPROXIMATELY_LOCATION</code>, <code>CAMERA</code>, <code>MICROPHONE</code>):</strong> Never requested at app startup. Requested strictly on-demand when a webpage asks and you explicitly tap Allow. Manage or revoke per-site permissions anytime in <strong>Site Info</strong> or <strong>Settings &rarr; Site Settings &amp; Permissions</strong>.</li>
+      </ul>
+
+      <h2>6. Children's Privacy</h2>
+      <p>Molly Browser is a general-purpose web browser and does not knowingly collect personal information from children or any other users.</p>
+
+      <h2>7. Your Privacy Rights &amp; Withdrawing Consent (GDPR / CCPA)</h2>
+      <p>Because Molly stores data strictly on your device and does not collect personal data on developer servers, you have direct, immediate control over all data: you can export bookmarks, clear history/cache/cookies, revoke website permissions, disconnect WebDAV, or tap <strong>Withdraw Privacy Consent</strong> anytime in <strong>Settings &rarr; Privacy Policy &amp; Permissions</strong>.</p>
+
+      <h2>8. Contact Us</h2>
+      <p>If you have any questions or privacy requests, please contact the developer:</p>
+      <ul>
+        <li>Developer: <strong>Ricky</strong></li>
+        <li>Email: <a href="mailto:pub2free@gmail.com">pub2free@gmail.com</a></li>
+      </ul>
+    </div>
+
+    <div id="content-zh" class="hidden">
+      <p><span class="pill">纯本地运行</span><span class="pill">零账号收集</span><span class="pill">无三方追踪 SDK</span></p>
+      <p>茉莉浏览器（Molly，包名 <code>dev.ricky.molly</code>）由开发者 <strong>Ricky</strong> 维护，是一款面向 HarmonyOS 的轻量级本地优先浏览器。本应用不设账号体系，不接入任何第三方广告或统计追踪 SDK，不向开发者服务器收集、出售或共享您的个人信息。</p>
+
+      <h2>1. 纯本地数据存储</h2>
+      <p>您的浏览历史、书签、首页快捷导航、站点权限、自定义过滤规则及应用设置均默认存储在您本机的 HarmonyOS 应用沙盒内。您可随时单条删除，或在<strong>设置 &rarr; 清除浏览缓存与 Cookie</strong> 中一键清理。</p>
+
+      <h2>2. 可选的用户自配 WebDAV 书签云同步</h2>
+      <p>仅在您主动填写服务器地址并开启 WebDAV 书签同步时，应用才会从您的设备直连至您自行指定的 WebDAV 服务（如 Nextcloud、个人 NAS、坚果云等），全程不经过任何开发者中转服务器。您的 WebDAV 密码由鸿蒙系统安全库（<code>@kit.AssetStoreKit</code>）硬件级加密托管，您可随时点击「断开连接并清除本地凭证」立即删除。</p>
+
+      <h2>3. 网络访问与第三方网站</h2>
+      <p>在您首次启动点击「同意并继续」之前，本应用不会初始化内核，也不发起任何外网请求。同意后，应用仅在您主动访问网页、切换搜索引擎、更新规则订阅或执行 WebDAV 同步时发起网络请求；您访问的第三方网站受各自隐私政策约束。</p>
+
+      <h2>4. 端侧 AI 网页净化与无痕浏览</h2>
+      <ul>
+        <li><strong>端侧 AI 智能净盾：</strong>内置 EasyList 规则与 INT8 量化 AI 模型均 100% 在本机端侧推理运行，绝不将网页内容或浏览网址上传至云端。</li>
+        <li><strong>无痕模式：</strong>不记录浏览历史，站点权限与临时规则仅存在于内存中，关闭全部无痕标签页后自动清空会话与缓存。</li>
+      </ul>
+
+      <h2>5. 权限与本地传感器说明</h2>
+      <ul>
+        <li><strong>网络权限（<code>INTERNET</code>）：</strong>用于加载您主动访问的网页及用户配置的同步/订阅地址。</li>
+        <li><strong>握持手势与加速度传感器（<code>DETECT_GESTURE</code>、<code>ACCELEROMETER</code>）：</strong>仅在本地实时识别左右手握持姿态，自动镜像单手工具栏与按钮方向，绝不记录或上传。</li>
+        <li><strong>震动权限（<code>VIBRATE</code>）：</strong>仅用于工具栏手势、下拉刷新与长按交互的轻微触觉反馈。</li>
+        <li><strong>位置、摄像头、麦克风与屏幕共享：</strong>冷启动默认不申请，仅在您访问的网页主动请求且您明确允许后按需启用；您可随时在站点面板或<strong>设置 &rarr; 网站设置与权限</strong>中修改或撤销。</li>
+      </ul>
+
+      <h2>6. 未成年人保护</h2>
+      <p>本应用为通用网页浏览工具，不会主动收集包括未成年人在内的任何用户个人身份信息。</p>
+
+      <h2>7. 您的权利与撤回同意</h2>
+      <p>您对本机所有数据拥有完全控制权，可随时导出书签、清空浏览数据、管理网站权限、断开 WebDAV，或在<strong>设置 &rarr; 隐私政策与权限说明</strong>中随时点击「撤回隐私政策同意」退出授权状态。</p>
+
+      <h2>8. 联系我们</h2>
+      <ul>
+        <li>开发者：<strong>Ricky</strong></li>
+        <li>联系邮箱：<a href="mailto:pub2free@gmail.com">pub2free@gmail.com</a></li>
+      </ul>
+    </div>
+  </div>
+  <footer>&copy; 2026 Ricky · Molly Browser (dev.ricky.molly)</footer>
+</div>
+<script>
+  (function () {
+    var isZh = (navigator.language || '').toLowerCase().indexOf('zh') === 0;
+    function apply() {
+      document.getElementById('content-en').className = isZh ? 'hidden' : '';
+      document.getElementById('content-zh').className = isZh ? '' : 'hidden';
+      document.getElementById('title-en').className = isZh ? 'hidden' : '';
+      document.getElementById('title-zh').className = isZh ? '' : 'hidden';
+      document.documentElement.lang = isZh ? 'zh-CN' : 'en';
+    }
+    document.getElementById('toggle-lang').onclick = function () { isZh = !isZh; apply(); };
+    apply();
+  })();
+</script>
+</body>
+</html>

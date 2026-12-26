@@ -2,6 +2,9 @@
   "string": [
     { "name": "module_desc", "value": "Molly Browser" },
     { "name": "EntryAbility_desc", "value": "Molly — Fast and private HarmonyOS browser" },
-    { "name": "EntryAbility_label", "value": "Molly" }
+    { "name": "EntryAbility_label", "value": "Molly" },
+    { "name": "perm_reason_location", "value": "Only used when a website requests your location and you explicitly grant permission" },
+    { "name": "perm_reason_camera", "value": "Only used when a website requests camera access (QR scan, photo, or video call) and you explicitly grant permission" },
+    { "name": "perm_reason_microphone", "value": "Only used when a website requests microphone access (voice input or call) and you explicitly grant permission" }
   ]
 }

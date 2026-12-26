@@ -1,6 +1,7 @@
-import { DEFAULT_SHORTCUTS, isBottomToolbar, QuickShortcut, resolveSearchEngineOption, SearchEngineId, ToolbarPosition } from '../model/BrowserTypes';
+import { DEFAULT_SHORTCUTS, getSearchEngineLabel, isBottomToolbar, QuickShortcut, resolveSearchEngineOption, SearchEngineId, ToolbarPosition } from '../model/BrowserTypes';
 import { buildGridColumnsTemplate, createDefaultLayoutMetrics, LayoutMetrics } from '../model/LayoutMetrics';
 import { BrowserPalette, fastMotion, fireHaptic, HAPTIC_LONG_PRESS, MOTION_MICRO, springSnappy } from '../theme/BrowserTheme';
+import { I18n, trLang } from '../theme/I18n';
 import { SiteFavicon } from './OverlayPrimitives';
 
 @Component
@@ -61,16 +62,14 @@ struct ShortcutGridTile {
 
 @Component
 export struct NewTabPage {
+  @StorageProp('appIsZh') isZh: boolean = I18n.isZh();
   @Prop @Watch('syncProvides') palette: BrowserPalette;
   @Prop isIncognito: boolean = false;
   @Prop searchEngine: SearchEngineId = SearchEngineId.BAIDU;
   @Prop customSearchEngineName: string = '';
   @Prop customSearchEngineTemplate: string = '';
   @Prop toolbarPosition: ToolbarPosition = ToolbarPosition.BOTTOM;
-  @Prop autoHideToolbar: boolean = true;
   @Prop shortcuts: QuickShortcut[] = DEFAULT_SHORTCUTS;
-  @Prop totalBlockedRequests: number = 0;
-  @Prop estimatedMemorySavedMb: number = 0;
   @Prop bottomClearance: number = 60;
   @Prop safeLeft: number = 0;
   @Prop safeRight: number = 0;
@@ -81,8 +80,6 @@ export struct NewTabPage {
   @Provide('ntpIconSize') ntpIconSize: number = 48;
   onSearchBarTap: () => void = () => {};
   onOpenUrl: (url: string) => void = () => {};
-  onToggleToolbarPosition: () => void = () => {};
-  onOpenPerformanceCenter: () => void = () => {};
   onRequestAddShortcut: () => void = () => {};
   onRemoveShortcut: (id: string) => void = () => {};
   onRegisterBack: (handler: (() => boolean) | undefined) => void = () => {};
@@ -108,24 +105,16 @@ export struct NewTabPage {
     this.onRegisterBack(undefined);
   }
 
+  private t(zh: string, en: string): string { return trLang(this.isZh, zh, en); }
+
+  private engineLabel(): string {
+    return getSearchEngineLabel(resolveSearchEngineOption(this.searchEngine, this.customSearchEngineName, this.customSearchEngineTemplate), this.isZh);
+  }
+
   private getGridHeight(): number {
     const cols = Math.max(1, this.layout.ntpColumns);
     const rowH = this.layout.isCompactHeight ? 78 : 88;
     return Math.max(1, Math.ceil((this.shortcuts.length + 1) / cols)) * rowH;
-  }
-
-  private getToolbarHintText(): string {
-    if (this.toolbarPosition === ToolbarPosition.SIDE_FLOATING) {
-      return '侧边悬浮胶囊 · 全屏沉浸阅读 · 点此切回常规栏';
-    }
-    if (this.toolbarPosition === ToolbarPosition.BOTTOM) {
-      return '底部悬浮工具栏 · 左右滑切标签 · 点此切底部固定';
-    }
-    if (this.toolbarPosition === ToolbarPosition.BOTTOM_FIXED) {
-      return '底部固定工具栏 · 左右滑切标签 · 点此切顶部';
-    }
-    const modeLabel = this.autoHideToolbar ? '顶部自动隐藏栏' : '顶部固定工具栏';
-    return `${modeLabel} · 左右滑切标签 · 点此切底部悬浮`;
   }
 
   build() {
@@ -162,7 +151,7 @@ export struct NewTabPage {
             Text('Molly')
               .fontSize(this.layout.isCompactHeight ? 26 : 34).fontWeight(FontWeight.Bold)
               .fontColor(this.palette.brandTitle)
-            Text(`ArkWeb 内核 · ${resolveSearchEngineOption(this.searchEngine, this.customSearchEngineName, this.customSearchEngineTemplate).name}搜索`)
+            Text(this.t(`ArkWeb 内核 · ${this.engineLabel()}搜索`, `ArkWeb Engine · ${this.engineLabel()} Search`))
               .fontSize(12).fontColor(this.palette.textSecondary)
           }.alignItems(HorizontalAlign.Start)
         }.alignItems(VerticalAlign.Center)
@@ -170,7 +159,7 @@ export struct NewTabPage {
 
       Row({ space: 10 }) {
         SymbolGlyph($r('sys.symbol.magnifyingglass')).fontSize(19).fontColor([this.palette.textSecondary]).margin({ left: 18 })
-        Text('搜索或输入网址').fontSize(this.layout.isCompactHeight ? 14 : 16).fontColor(this.palette.textSecondary).layoutWeight(1)
+        Text(this.t('搜索或输入网址', 'Search or enter URL')).fontSize(this.layout.isCompactHeight ? 14 : 16).fontColor(this.palette.textSecondary).layoutWeight(1)
       }
       .width('100%').height(this.layout.isCompactHeight ? 44 : 52).borderRadius(this.layout.isCompactHeight ? 22 : 26)
       .backgroundColor(this.palette.cardBg)
@@ -180,10 +169,10 @@ export struct NewTabPage {
 
       if (this.isEditingShortcuts) {
         Row() {
-          Text('点击右上角 ✕ 可移除快捷方式').fontSize(12).fontColor(this.palette.textSecondary)
+          Text(this.t('点击右上角 ✕ 可移除快捷方式', 'Tap ✕ to remove shortcuts')).fontSize(12).fontColor(this.palette.textSecondary)
           Blank()
           Button({ type: ButtonType.Capsule, stateEffect: true }) {
-            Text('完成').fontSize(13).fontWeight(FontWeight.Medium).fontColor(this.palette.accent)
+            Text(this.t('完成', 'Done')).fontSize(13).fontWeight(FontWeight.Medium).fontColor(this.palette.accent)
           }
           .height(30).padding({ left: 14, right: 14 }).backgroundColor(this.palette.accentSoftBg)
           .onClick(() => { this.isEditingShortcuts = false; })
@@ -210,33 +199,12 @@ export struct NewTabPage {
               SymbolGlyph($r('sys.symbol.plus')).fontSize(20).fontColor([this.palette.textSecondary])
             }.width(this.layout.ntpIconSize).height(this.layout.ntpIconSize).borderRadius(this.layout.ntpIconSize / 2).backgroundColor(this.palette.chipBg)
               .border({ width: 1, style: BorderStyle.Dashed, color: this.palette.cardBorder })
-            Text('添加').fontSize(12).fontColor(this.palette.textSecondary)
+            Text(this.t('添加', 'Add')).fontSize(12).fontColor(this.palette.textSecondary)
           }
           .width('100%').padding({ top: 6, bottom: 6 }).alignItems(HorizontalAlign.Center)
           .onClick(() => { this.onRequestAddShortcut(); })
         }
       }.columnsTemplate(buildGridColumnsTemplate(this.layout.ntpColumns)).columnsGap(10).rowsGap(10).width('100%').height(this.getGridHeight())
-
-      Column({ space: 10 }) {
-        Row({ space: 8 }) {
-          SymbolGlyph($r('sys.symbol.rectangle_on_rectangle')).fontSize(15).fontColor([this.palette.accent])
-          Text(this.getToolbarHintText())
-            .fontSize(12).fontColor(this.palette.textSecondary).maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
-        }.padding({ left: 14, right: 14, top: 8, bottom: 8 }).borderRadius(18).backgroundColor(this.palette.cardBg)
-          .border({ width: 0.6, color: this.palette.cardBorder })
-          .shadow({ radius: 12, color: this.palette.shadowColor, offsetX: 0, offsetY: 3 })
-          .onClick(() => this.onToggleToolbarPosition())
-
-        Row({ space: 8 }) {
-          SymbolGlyph($r('sys.symbol.checkmark_shield_fill')).fontSize(15).fontColor([this.palette.success])
-          Text(`内核优化运行中 · 已防护 ${this.totalBlockedRequests} 次追踪 · 约省 ${this.estimatedMemorySavedMb.toFixed(1)} MB`)
-            .fontSize(11).fontColor(this.palette.textSecondary)
-            .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis }).flexShrink(1)
-        }.constraintSize({ maxWidth: '100%' }).padding({ left: 12, right: 12, top: 7, bottom: 7 }).borderRadius(16).backgroundColor(this.palette.cardBg)
-          .border({ width: 0.6, color: this.palette.cardBorder })
-          .shadow({ radius: 12, color: this.palette.shadowColor, offsetX: 0, offsetY: 3 })
-          .onClick(() => this.onOpenPerformanceCenter())
-      }.alignItems(HorizontalAlign.Center)
     }.width('100%').alignItems(HorizontalAlign.Center)
   }
 
@@ -246,12 +214,12 @@ export struct NewTabPage {
       Stack({ alignContent: Alignment.Center }) {
         Image($r('app.media.ic_incognito')).width(44).height(44).fillColor(this.palette.accent)
       }.width(78).height(78).borderRadius(39).backgroundColor(this.palette.accentSoftBg)
-      Text('您已进入无痕模式').fontSize(22).fontWeight(FontWeight.Medium).fontColor(this.palette.textPrimary)
-      Text('在无痕标签页中浏览时，Molly 不会保存您的浏览历史、Cookie 或网站数据。关闭全部无痕标签后将自动清理会话。')
+      Text(this.t('您已进入无痕模式', "You've gone incognito")).fontSize(22).fontWeight(FontWeight.Medium).fontColor(this.palette.textPrimary)
+      Text(this.t('在无痕标签页中浏览时，Molly 不会保存您的浏览历史、Cookie 或网站数据。关闭全部无痕标签后将自动清理会话。', "Molly won't save your browsing history, cookies, or site data in incognito tabs. Session data is cleared when all incognito tabs are closed."))
         .fontSize(14).lineHeight(22).fontColor(this.palette.textSecondary).textAlign(TextAlign.Center)
       Row({ space: 10 }) {
         SymbolGlyph($r('sys.symbol.magnifyingglass')).fontSize(18).fontColor([this.palette.textSecondary]).margin({ left: 16 })
-        Text('无痕搜索或输入网址').fontSize(15).fontColor(this.palette.textSecondary).layoutWeight(1)
+        Text(this.t('无痕搜索或输入网址', 'Search privately or enter URL')).fontSize(15).fontColor(this.palette.textSecondary).layoutWeight(1)
       }.width('100%').height(50).borderRadius(25).backgroundColor(this.palette.cardBg)
         .border({ width: 0.8, color: this.palette.cardBorder })
         .shadow({ radius: 16, color: this.palette.shadowColor, offsetX: 0, offsetY: 4 })

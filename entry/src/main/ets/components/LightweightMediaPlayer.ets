@@ -4,6 +4,7 @@ import { BusinessError } from '@kit.BasicServicesKit';
 import { MediaSniffer, MediaPlayerAnchor, SniffedMediaItem } from '../engine/MediaSniffer';
 import { createDefaultLayoutMetrics, createDefaultWindowSafeInsets, LayoutMetrics, WindowSafeInsets } from '../model/LayoutMetrics';
 import { BrowserPalette, fireHaptic, HAPTIC_TICK, MOTION_MICRO, MOTION_SHEET, MOTION_STANDARD, resolveMotionDuration } from '../theme/BrowserTheme';
+import { I18n, trLang } from '../theme/I18n';
 
 interface SpeedPreset {
   label: string;
@@ -26,6 +27,7 @@ const PREPARE_TIMEOUT_MS: number = 15000;
 export struct LightweightMediaPlayer {
   @StorageProp('windowSafeInsets') windowSafeInsets: WindowSafeInsets = createDefaultWindowSafeInsets();
   @StorageProp('appInForeground') @Watch('onAppForegroundChanged') appInForeground: boolean = true;
+  @StorageProp('appIsZh') isZh: boolean = I18n.isZh();
   @Prop palette: BrowserPalette;
   // headerCandidates MUST be declared before mediaItem so @Watch('onMediaSourceChanged') reads fresh headers
   @Prop headerCandidates: Array<Record<string, string>> = [];
@@ -244,6 +246,8 @@ export struct LightweightMediaPlayer {
     }, PREPARE_TIMEOUT_MS);
   }
 
+  private t(zh: string, en: string): string { return trLang(this.isZh, zh, en); }
+
   private scheduleTerminalError(epoch: number): void {
     this.clearPrepareTimer();
     this.clearErrorTimer();
@@ -255,8 +259,8 @@ export struct LightweightMediaPlayer {
       this.isBuffering = false;
       this.showControls = true;
       this.errorMessage = this.mediaItem.kind === 'dash'
-        ? '该 DASH 流格式暂不被系统原生解码支持，可复制链接使用外部播放器'
-        : '无法播放此流媒体，可能存在加密限制或链接已过期';
+        ? this.t('该 DASH 流格式暂不被系统原生解码支持，可复制链接使用外部播放器', 'This DASH stream is not supported by native decoding. Copy the URL to use an external player.')
+        : this.t('无法播放此流媒体，可能存在加密限制或链接已过期', 'Unable to play this stream. It may be protected or the link may have expired.');
     }, 550);
   }
 
@@ -706,7 +710,7 @@ export struct LightweightMediaPlayer {
             if (!this.isBuffering && this.isPlaying && this.durationMs <= 0 && MediaSniffer.isStreamKind(this.mediaItem.kind)) {
               Row({ space: 5 }) {
                 Row().width(6).height(6).borderRadius(3).backgroundColor(this.palette.danger)
-                Text('流媒体直播').fontSize(12).fontColor('#E6FFFFFF')
+                Text(this.t('流媒体直播', 'Live Stream')).fontSize(12).fontColor('#E6FFFFFF')
               }.padding({ left: 10, right: 10, top: 5, bottom: 5 }).borderRadius(12).backgroundColor('#4D000000')
             }
             Blank()
@@ -812,19 +816,19 @@ export struct LightweightMediaPlayer {
         // Error state
         if (this.errorMessage.length > 0) {
           Column({ space: 10 }) {
-            Text(this.isMiniMode ? '播放失败' : this.errorMessage)
+            Text(this.isMiniMode ? this.t('播放失败', 'Playback failed') : this.errorMessage)
               .fontSize(this.isMiniMode ? 12 : 14).fontColor('#FFFFFF').textAlign(TextAlign.Center).padding({ left: 16, right: 16 }).lineHeight(20)
             Row({ space: 8 }) {
               if (!this.isMiniMode) {
-                Button('刷新网页重获').height(34).fontSize(12).fontWeight(FontWeight.Medium)
+                Button(this.t('刷新网页重获', 'Reload Page')).height(34).fontSize(12).fontWeight(FontWeight.Medium)
                   .fontColor(this.palette.onAccent).backgroundColor(this.palette.accent).borderRadius(17).padding({ left: 14, right: 14 })
                   .onClick(() => { fireHaptic(HAPTIC_TICK); this.onRefreshSource(); })
               }
-              Button('重试').height(this.isMiniMode ? 28 : 34).fontSize(12).fontWeight(FontWeight.Medium)
+              Button(this.t('重试', 'Retry')).height(this.isMiniMode ? 28 : 34).fontSize(12).fontWeight(FontWeight.Medium)
                 .fontColor(this.isMiniMode ? this.palette.onAccent : '#FFFFFF').backgroundColor(this.isMiniMode ? this.palette.accent : '#33FFFFFF').borderRadius(17).padding({ left: 14, right: 14 })
                 .onClick(() => this.startPlayback())
               if (!this.isMiniMode) {
-                Button('复制链接').height(34).fontSize(12).fontWeight(FontWeight.Medium)
+                Button(this.t('复制链接', 'Copy URL')).height(34).fontSize(12).fontWeight(FontWeight.Medium)
                   .fontColor('#FFFFFF').backgroundColor('#33FFFFFF').borderRadius(17).padding({ left: 14, right: 14 })
                   .onClick(() => this.onCopyUrl(this.mediaItem.url))
               }

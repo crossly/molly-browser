@@ -2,6 +2,7 @@ import {
   BrowserPalette, fastMotion, fireHaptic, formatShortDateTime, fullPageTransition, HAPTIC_TICK,
   MOTION_MICRO, RADIUS_ICON_BOX, RADIUS_SUBCARD, resolveExtBadgeColor
 } from '../theme/BrowserTheme';
+import { I18n, trLang } from '../theme/I18n';
 import { UrlHelper } from '../engine/UrlHelper';
 import { createDefaultLayoutMetrics, createDefaultWindowSafeInsets, LayoutMetrics, WindowSafeInsets } from '../model/LayoutMetrics';
 import { DownloadRecord, formatBytes, formatSpeed, getFileExtension } from '../services/DownloadManager';
@@ -12,6 +13,7 @@ type DownloadFilterTab = 'all' | 'active' | 'completed';
 @Component
 struct DownloadItemCard {
   @StorageProp('reducedMotion') reducedMotion: boolean = false;
+  @StorageProp('appIsZh') isZh: boolean = I18n.isZh();
   @ObjectLink item: DownloadRecord;
   @Consume('dlPalette') palette: BrowserPalette;
   @Consume('dlOpeningGuid') openingGuid: string;
@@ -20,17 +22,25 @@ struct DownloadItemCard {
   onShare: (rec: DownloadRecord) => void = () => {}; onCopyUrl: (url: string) => void = () => {};
   onDelete: (rec: DownloadRecord) => void = () => {};
 
+  private t(zh: string, en: string): string { return trLang(this.isZh, zh, en); }
+
   private statusSummary(): string {
     const it = this.item;
     const size = it.totalBytes > 0 ? `${formatBytes(it.receivedBytes)} / ${formatBytes(it.totalBytes)}` : formatBytes(it.receivedBytes);
     if (it.state === 'downloading') { return `${size}${it.speedBytesPerSec > 0 ? ` · ${formatSpeed(it.speedBytesPerSec)}` : ''}${it.totalBytes > 0 ? ` · ${it.percent}%` : ''}`; }
-    if (it.state === 'paused') { return `已暂停 · ${size}`; }
-    if (it.state === 'completed') { return `已完成 · ${formatBytes(it.totalBytes > 0 ? it.totalBytes : it.receivedBytes)} · ${formatShortDateTime(it.createdAt)}`; }
+    if (it.state === 'paused') { return this.t(`已暂停 · ${size}`, `Paused · ${size}`); }
+    if (it.state === 'completed') {
+      const doneSize = formatBytes(it.totalBytes > 0 ? it.totalBytes : it.receivedBytes);
+      const doneTime = formatShortDateTime(it.createdAt);
+      return this.t(`已完成 · ${doneSize} · ${doneTime}`, `Completed · ${doneSize} · ${doneTime}`);
+    }
     if (it.state === 'failed') {
       if (it.failReason && it.failReason.length > 0) { return it.failReason; }
-      return it.receivedBytes > 0 ? `下载失败 · 已接收 ${formatBytes(it.receivedBytes)}` : '下载失败 · 点击重试';
+      return it.receivedBytes > 0
+        ? this.t(`下载失败 · 已接收 ${formatBytes(it.receivedBytes)}`, `Failed · ${formatBytes(it.receivedBytes)} received`)
+        : this.t('下载失败 · 点击重试', 'Failed · Tap to retry');
     }
-    return '已取消';
+    return this.t('已取消', 'Cancelled');
   }
   private statusColor(): string {
     return this.item.state === 'completed' ? this.palette.success : (this.item.state === 'failed' ? this.palette.danger : (this.item.state === 'downloading' ? this.palette.accent : this.palette.textSecondary));
@@ -69,7 +79,7 @@ struct DownloadItemCard {
 
       Row({ space: 4 }) {
         if (this.item.state === 'downloading' || this.item.state === 'paused') {
-          Button(this.item.state === 'downloading' ? '暂停' : '继续').height(34).fontSize(12).fontWeight(FontWeight.Medium)
+          Button(this.item.state === 'downloading' ? this.t('暂停', 'Pause') : this.t('继续', 'Resume')).height(34).fontSize(12).fontWeight(FontWeight.Medium)
             .fontColor(this.item.state === 'downloading' ? this.palette.textPrimary : this.palette.accent)
             .backgroundColor(this.item.state === 'downloading' ? this.palette.chipBg : this.palette.accentSoftBg)
             .borderRadius(17).padding({ left: 12, right: 12 })
@@ -94,9 +104,10 @@ struct DownloadItemCard {
 @Component
 export struct DownloadsOverlay {
   @StorageProp('windowSafeInsets') windowSafeInsets: WindowSafeInsets = createDefaultWindowSafeInsets();
+  @StorageProp('appIsZh') isZh: boolean = I18n.isZh();
   @Prop @Watch('syncPalette') palette: BrowserPalette;
   @Link @Watch('syncView') downloads: DownloadRecord[];
-  @Prop usingSystemDownloadDir: boolean = false; @Prop downloadDirLabel: string = '系统「下载」目录';
+  @Prop usingSystemDownloadDir: boolean = false; @Prop downloadDirLabel: string = '';
   @Prop layout: LayoutMetrics = createDefaultLayoutMetrics();
 
   @Provide('dlPalette') dlPalette: BrowserPalette = this.palette;
@@ -190,8 +201,16 @@ export struct DownloadsOverlay {
     this.openTimerId = setTimeout(clear, 900);
     this.onOpenFile(item, clear);
   }
+  private t(zh: string, en: string): string { return trLang(this.isZh, zh, en); }
+  private resolvedDownloadDirLabel(): string {
+    return this.downloadDirLabel.length > 0 ? this.downloadDirLabel : this.t('系统「下载」目录', 'System Downloads folder');
+  }
   private emptyTitle(): string {
-    return this.searchQuery.trim().length > 0 ? '未找到匹配的下载项' : (this.filterTab === 'active' ? '当前没有进行中的下载' : (this.filterTab === 'completed' ? '暂无已完成的下载' : '暂无下载内容'));
+    return this.searchQuery.trim().length > 0
+      ? this.t('未找到匹配的下载项', 'No matching downloads')
+      : (this.filterTab === 'active'
+        ? this.t('当前没有进行中的下载', 'No active downloads')
+        : (this.filterTab === 'completed' ? this.t('暂无已完成的下载', 'No completed downloads') : this.t('暂无下载内容', 'No downloads yet')));
   }
 
   build() {
@@ -208,15 +227,15 @@ export struct DownloadsOverlay {
                         SymbolGlyph($r('sys.symbol.arrow_down_to_line')).fontSize(16).fontColor([this.usingSystemDownloadDir ? this.palette.success : this.palette.accent])
                       }.width(34).height(34).borderRadius(RADIUS_ICON_BOX).backgroundColor(this.usingSystemDownloadDir ? this.palette.successSoftBg : this.palette.accentSoftBg)
                       Column({ space: 2 }) {
-                        Text(this.usingSystemDownloadDir ? '默认保存至系统「下载」目录' : '保存至系统「下载」目录')
+                        Text(this.usingSystemDownloadDir ? this.t('默认保存至系统「下载」目录', 'Saving to System Downloads') : this.t('保存至系统「下载」目录', 'Save to System Downloads'))
                           .fontSize(13).fontWeight(FontWeight.Medium).fontColor(this.palette.textPrimary).maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
-                        Text(this.downloadDirLabel).fontSize(11).lineHeight(15).fontColor(this.palette.textSecondary).maxLines(2).textOverflow({ overflow: TextOverflow.Ellipsis })
+                        Text(this.resolvedDownloadDirLabel()).fontSize(11).lineHeight(15).fontColor(this.palette.textSecondary).maxLines(2).textOverflow({ overflow: TextOverflow.Ellipsis })
                       }.alignItems(HorizontalAlign.Start).layoutWeight(1)
                       if (!this.usingSystemDownloadDir) {
-                        Button('一键授权').height(34).fontSize(12).fontWeight(FontWeight.Medium).fontColor(this.palette.onAccent)
+                        Button(this.t('一键授权', 'Grant Access')).height(34).fontSize(12).fontWeight(FontWeight.Medium).fontColor(this.palette.onAccent)
                           .backgroundColor(this.palette.accent).borderRadius(17).padding({ left: 13, right: 13 }).onClick(() => this.onAuthorizeSystemDownloadDir())
                       } else {
-                        Text('已就绪').fontSize(11).fontWeight(FontWeight.Medium).fontColor(this.palette.success).padding({ left: 9, right: 9, top: 4, bottom: 4 }).borderRadius(RADIUS_ICON_BOX).backgroundColor(this.palette.successSoftBg)
+                        Text(this.t('已就绪', 'Ready')).fontSize(11).fontWeight(FontWeight.Medium).fontColor(this.palette.success).padding({ left: 9, right: 9, top: 4, bottom: 4 }).borderRadius(RADIUS_ICON_BOX).backgroundColor(this.palette.successSoftBg)
                       }
                     }.width('100%').padding({ left: 12, right: 12, top: 10, bottom: 10 })
                       .borderRadius(RADIUS_SUBCARD).backgroundColor(this.palette.cardBg)
@@ -226,11 +245,11 @@ export struct DownloadsOverlay {
                   }.width('100%').padding({ left: 16, right: 16, top: 10, bottom: 2 })
 
                   if (this.downloads.length > 0) {
-                    SearchFilterBar({ palette: this.palette, value: this.searchQuery, placeholder: '搜索文件名或来源网址...', maxWidth: this.layout.settingsMaxWidth, onChange: (v: string) => { this.searchQuery = v; } })
+                    SearchFilterBar({ palette: this.palette, value: this.searchQuery, placeholder: this.t('搜索文件名或来源网址...', 'Search file name or source URL...'), maxWidth: this.layout.settingsMaxWidth, onChange: (v: string) => { this.searchQuery = v; } })
                     Row({ space: 8 }) {
-                      FilterChipPill({ palette: this.palette, label: `全部 ${this.downloads.length}`, active: this.filterTab === 'all', onTap: () => { this.filterTab = 'all'; } })
-                      FilterChipPill({ palette: this.palette, label: `进行中 ${this.activeCount}`, active: this.filterTab === 'active', onTap: () => { this.filterTab = 'active'; } })
-                      FilterChipPill({ palette: this.palette, label: `已完成 ${this.completedCount}`, active: this.filterTab === 'completed', onTap: () => { this.filterTab = 'completed'; } })
+                      FilterChipPill({ palette: this.palette, label: this.t(`全部 ${this.downloads.length}`, `All ${this.downloads.length}`), active: this.filterTab === 'all', onTap: () => { this.filterTab = 'all'; } })
+                      FilterChipPill({ palette: this.palette, label: this.t(`进行中 ${this.activeCount}`, `Active ${this.activeCount}`), active: this.filterTab === 'active', onTap: () => { this.filterTab = 'active'; } })
+                      FilterChipPill({ palette: this.palette, label: this.t(`已完成 ${this.completedCount}`, `Completed ${this.completedCount}`), active: this.filterTab === 'completed', onTap: () => { this.filterTab = 'completed'; } })
                     }.width('100%').padding({ left: 16, right: 16, top: 2, bottom: 8 }).alignItems(VerticalAlign.Center)
                   }
                 }.width('100%').padding({ top: 56 })
@@ -243,7 +262,10 @@ export struct DownloadsOverlay {
                   Column() {
                     EmptyStateView({
                       palette: this.palette, icon: this.searchQuery.trim().length > 0 ? $r('app.media.ic_search') : $r('app.media.ic_download'),
-                      title: this.emptyTitle(), subtitle: this.searchQuery.trim().length > 0 ? '换个关键词试试' : '从网页下载的文件默认保存至系统「下载」文件夹，支持断点续传、打开与分享'
+                      title: this.emptyTitle(),
+                      subtitle: this.searchQuery.trim().length > 0
+                        ? this.t('换个关键词试试', 'Try a different keyword')
+                        : this.t('从网页下载的文件默认保存至系统「下载」文件夹，支持断点续传、打开与分享', 'Downloaded files are saved to your system Downloads folder with pause, resume, open, and share support')
                     })
                   }.width('100%').height('62%').constraintSize({ minHeight: 260 }).justifyContent(FlexAlign.Center)
                 }
@@ -272,8 +294,8 @@ export struct DownloadsOverlay {
         }.width('100%').height('100%').alignItems(HorizontalAlign.Center)
 
         OverlayHeader({
-          palette: this.palette, title: '下载管理', badgeText: this.activeCount > 0 ? `${this.activeCount} 进行中` : '',
-          rightLabel: this.hasClearable ? '清除已完成' : '', rightDanger: true, maxWidth: this.layout.settingsMaxWidth,
+          palette: this.palette, title: this.t('下载管理', 'Downloads'), badgeText: this.activeCount > 0 ? this.t(`${this.activeCount} 进行中`, `${this.activeCount} active`) : '',
+          rightLabel: this.hasClearable ? this.t('清除已完成', 'Clear Finished') : '', rightDanger: true, maxWidth: this.layout.settingsMaxWidth,
           translucent: true, scrolled: this.isScrolled,
           onClose: () => this.onDismiss(), onRightTap: () => { this.showClearConfirm = true; }
         })
@@ -282,26 +304,26 @@ export struct DownloadsOverlay {
 
       if (this.showClearConfirm) {
         ConfirmDialog({
-          palette: this.palette, title: '清除已完成的下载记录？',
-          message: '仅移除列表中已完成、失败和已取消的记录，已保存至系统「下载」文件夹的本地文件不会被删除。',
-          confirmLabel: '确认清除', danger: true,
+          palette: this.palette, title: this.t('清除已完成的下载记录？', 'Clear Finished Downloads?'),
+          message: this.t('仅移除列表中已完成、失败和已取消的记录，已保存至系统「下载」文件夹的本地文件不会被删除。', 'Removes completed, failed, and cancelled items from this list. Files saved in your system Downloads folder will not be deleted.'),
+          confirmLabel: this.t('确认清除', 'Clear'), danger: true,
           onCancel: () => { this.showClearConfirm = false; }, onConfirm: () => { this.showClearConfirm = false; this.onClearCompleted(); }
         })
       }
       if (this.pendingCancelGuid.length > 0) {
         ConfirmDialog({
-          palette: this.palette, title: '取消正在下载的文件？', message: `「${this.pendingCancelName}」已下载部分数据，取消后将丢弃未完成的进度。`,
-          confirmLabel: '确认取消', cancelLabel: '继续下载', danger: true,
+          palette: this.palette, title: this.t('取消正在下载的文件？', 'Cancel Active Download?'), message: this.t(`「${this.pendingCancelName}」已下载部分数据，取消后将丢弃未完成的进度。`, `"${this.pendingCancelName}" is partially downloaded. Cancelling will discard progress.`),
+          confirmLabel: this.t('确认取消', 'Cancel Download'), cancelLabel: this.t('继续下载', 'Keep Downloading'), danger: true,
           onCancel: () => { this.pendingCancelGuid = ''; },
           onConfirm: () => { const g = this.pendingCancelGuid; this.pendingCancelGuid = ''; this.onCancel(g); }
         })
       }
       if (this.pendingDeleteGuid.length > 0) {
         ActionChoiceDialog({
-          palette: this.palette, title: '删除下载项', message: `「${this.pendingDeleteName}」已保存到本地，请选择删除方式：`,
+          palette: this.palette, title: this.t('删除下载项', 'Delete Download'), message: this.t(`「${this.pendingDeleteName}」已保存到本地，请选择删除方式：`, `"${this.pendingDeleteName}" is saved locally. Choose how to remove it:`),
           options: [
-            { label: '仅移除下载记录（保留本地文件）', onTap: () => { const g = this.pendingDeleteGuid; this.pendingDeleteGuid = ''; this.onDelete(g, false); } },
-            { label: '同时删除本地文件', danger: true, onTap: () => { const g = this.pendingDeleteGuid; this.pendingDeleteGuid = ''; this.onDelete(g, true); } }
+            { label: this.t('仅移除下载记录（保留本地文件）', 'Remove from list only (keep file)'), onTap: () => { const g = this.pendingDeleteGuid; this.pendingDeleteGuid = ''; this.onDelete(g, false); } },
+            { label: this.t('同时删除本地文件', 'Also delete local file'), danger: true, onTap: () => { const g = this.pendingDeleteGuid; this.pendingDeleteGuid = ''; this.onDelete(g, true); } }
           ],
           onCancel: () => { this.pendingDeleteGuid = ''; }
         })

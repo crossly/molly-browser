@@ -2,6 +2,9 @@
   "string": [
     { "name": "module_desc", "value": "茉莉浏览器" },
     { "name": "EntryAbility_desc", "value": "茉莉浏览器（Molly）· 轻快安全的鸿蒙原生浏览器" },
-    { "name": "EntryAbility_label", "value": "茉莉浏览器" }
+    { "name": "EntryAbility_label", "value": "茉莉浏览器" },
+    { "name": "perm_reason_location", "value": "仅在您访问需要定位能力的网页并明确授权时，向该网站提供位置信息" },
+    { "name": "perm_reason_camera", "value": "仅在您访问需要扫码、拍照或视频通话的网页并明确授权时，使用摄像头" },
+    { "name": "perm_reason_microphone", "value": "仅在您访问需要语音输入或通话的网页并明确授权时，使用麦克风" }
   ]
 }

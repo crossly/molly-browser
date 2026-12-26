@@ -140,6 +140,26 @@ function digitRatio(s: string): number {
   return digits / n;
 }
 
+const PURE_LONG_DIGITS_RE: RegExp = /^\d{8,}$/;
+const HEX_HASH_RE: RegExp = /^[0-9a-f]{8,}$/;
+const HAS_DIGIT_RE: RegExp = /[0-9]/;
+const HAS_HEX_ALPHA_RE: RegExp = /[a-f]/;
+const HAS_ALPHA_RE: RegExp = /[a-z]/;
+const ALNUM_RUN_RE: RegExp = /[a-z0-9]+/g;
+
+function isContentHashToken(tok: string): boolean {
+  const n = tok.length;
+  if (n < 8) { return false; }
+  if (PURE_LONG_DIGITS_RE.test(tok)) { return true; }
+  if (HEX_HASH_RE.test(tok) && HAS_DIGIT_RE.test(tok) && HAS_HEX_ALPHA_RE.test(tok)) { return true; }
+  if (n >= 16 && digitRatio(tok) >= 0.35 && HAS_ALPHA_RE.test(tok)) { return true; }
+  return false;
+}
+
+function normalizePathHashes(path: string): string {
+  return path.replace(ALNUM_RUN_RE, (m: string): string => (isContentHashToken(m) ? 'h' : m));
+}
+
 function parseUrlParts(rawUrl: string): ParsedUrlParts {
   const schemeSep = rawUrl.indexOf('://');
   if (schemeSep <= 0) {
@@ -320,6 +340,7 @@ export function extractNetFeatures(
     }
   }
 
+  const normPath = normalizePathHashes(path);
   const numeric = reuseNumeric !== undefined ? reuseNumeric : new Float32Array(NUM_NET_FEATURES);
   numeric[0] = isThirdParty ? 1 : 0;
   for (let i = 0; i < RESOURCE_TYPES.length; i++) {
@@ -334,10 +355,10 @@ export function extractNetFeatures(
   numeric[15] = Math.min(queryKeys.length / 15, 2);
   numeric[16] = Math.min(Math.log1p(query.length) / 7, 2);
   numeric[17] = Math.min(shannonEntropy(host) / 5, 2);
-  numeric[18] = Math.min(shannonEntropy(path) / 5, 2);
+  numeric[18] = Math.min(shannonEntropy(normPath) / 5, 2);
   numeric[19] = Math.min(shannonEntropy(queryLower.slice(0, 200)) / 5, 2);
   numeric[20] = digitRatio(host);
-  numeric[21] = digitRatio(path);
+  numeric[21] = digitRatio(normPath);
   numeric[22] = IPV4_RE.test(host) ? 1 : 0;
   numeric[23] = hasTracking;
   numeric[24] = AD_SIZE_URL_RE.test(urlLower) ? 1 : 0;
@@ -367,8 +388,11 @@ export function extractNetFeatures(
   }
   const maxPathToks = Math.min(pathToks.length, 20);
   for (let i = 0; i < maxPathToks; i++) {
-    if (pathToks[i].length >= 2 && add('p:' + pathToks[i].slice(0, 32))) {
-      return { numeric, urlIds };
+    if (pathToks[i].length >= 2) {
+      const tokNorm = isContentHashToken(pathToks[i]) ? '__hash__' : pathToks[i].slice(0, 32);
+      if (add('p:' + tokNorm)) {
+        return { numeric, urlIds };
+      }
     }
   }
   const maxQueryKeys = Math.min(queryKeys.length, 16);
@@ -383,7 +407,7 @@ export function extractNetFeatures(
       return { numeric, urlIds };
     }
   }
-  const cleanPath = path.slice(0, 80);
+  const cleanPath = normPath.slice(0, 80);
   for (let i = 0; i < cleanPath.length - 3; i++) {
     if (add('pg:' + cleanPath.slice(i, i + 4))) {
       return { numeric, urlIds };
@@ -476,6 +500,7 @@ export class MollyNetModel {
   public readonly urlBuckets: number;
   public readonly urlDim: number;
   private readonly numHidden: number;
+  private readonly useMaxPool: boolean;
   private readonly h1Dim: number;
   private readonly h2Dim: number;
   private readonly mean: Float32Array;
@@ -528,11 +553,17 @@ export class MollyNetModel {
     this.urlBuckets = embShape[0];
     this.urlDim = embShape[1];
     this.numHidden = requireTensorShape(parsedMeta.tensors, 'num_fc.weight')[0];
-    this.h1Dim = requireTensorShape(parsedMeta.tensors, 'fc1.weight')[0];
+    const fc1Shape = requireTensorShape(parsedMeta.tensors, 'fc1.weight');
+    this.h1Dim = fc1Shape[0];
+    this.useMaxPool = fc1Shape[1] === this.numHidden + this.urlDim * 2;
+    const expectedFc1In = this.numHidden + (this.useMaxPool ? this.urlDim * 2 : this.urlDim);
+    if (fc1Shape[1] !== expectedFc1In) {
+      throw new Error(`Invalid fc1 input dim: ${fc1Shape[1]} (expected ${expectedFc1In})`);
+    }
     this.h2Dim = requireTensorShape(parsedMeta.tensors, 'fc2.weight')[0];
 
     this.bufNumH = new Float32Array(this.numHidden);
-    this.bufConcat = new Float32Array(this.numHidden + this.urlDim * 2);
+    this.bufConcat = new Float32Array(this.numHidden + (this.useMaxPool ? this.urlDim * 2 : this.urlDim));
     this.bufH1 = new Float32Array(this.h1Dim);
     this.bufH2 = new Float32Array(this.h2Dim);
 
@@ -546,6 +577,9 @@ export class MollyNetModel {
 
     for (let i = 0; i < parsedMeta.tensors.length; i++) {
       const t = parsedMeta.tensors[i];
+      if (t.offset < 0 || t.length < 0 || payloadRel + t.offset + t.length > bytes.byteLength) {
+        throw new Error(`Corrupt .mollybin tensor bounds: ${t.name}`);
+      }
       const absStart = payloadAbs + t.offset;
       if (t.dtype.startsWith('int8')) {
         int8Map.set(t.name, new Int8Array(bytes.buffer, absStart, t.length));
@@ -593,19 +627,30 @@ export class MollyNetModel {
       const inv = 1.0 / urlIds.length;
       const uDim = this.urlDim;
       const meanBase = this.numHidden;
-      const maxBase = this.numHidden + uDim;
-      for (let d = 0; d < uDim; d++) {
-        this.bufConcat[maxBase + d] = -1e9;
-      }
-      for (let k = 0; k < urlIds.length; k++) {
-        const id = urlIds[k];
-        const s = this.urlScale[id];
-        const rowOff = id * uDim;
+      if (this.useMaxPool) {
+        const maxBase = this.numHidden + uDim;
         for (let d = 0; d < uDim; d++) {
-          const val = this.urlEmb[rowOff + d] * s;
-          this.bufConcat[meanBase + d] += val * inv;
-          if (val > this.bufConcat[maxBase + d]) {
-            this.bufConcat[maxBase + d] = val;
+          this.bufConcat[maxBase + d] = -1e9;
+        }
+        for (let k = 0; k < urlIds.length; k++) {
+          const id = urlIds[k];
+          const s = this.urlScale[id];
+          const rowOff = id * uDim;
+          for (let d = 0; d < uDim; d++) {
+            const val = this.urlEmb[rowOff + d] * s;
+            this.bufConcat[meanBase + d] += val * inv;
+            if (val > this.bufConcat[maxBase + d]) {
+              this.bufConcat[maxBase + d] = val;
+            }
+          }
+        }
+      } else {
+        for (let k = 0; k < urlIds.length; k++) {
+          const id = urlIds[k];
+          const s = this.urlScale[id] * inv;
+          const rowOff = id * uDim;
+          for (let d = 0; d < uDim; d++) {
+            this.bufConcat[meanBase + d] += this.urlEmb[rowOff + d] * s;
           }
         }
       }

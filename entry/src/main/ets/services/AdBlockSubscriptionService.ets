@@ -3,6 +3,7 @@ import { fileIo } from '@kit.CoreFileKit';
 import { util } from '@kit.ArkTS';
 import { AdBlockSubscription } from '../model/BrowserTypes';
 import { AdBlockRuleEngine } from '../engine/AdBlockRuleEngine';
+import { tr } from '../theme/I18n';
 
 export interface SubscriptionFetchResult {
   ok: boolean;
@@ -110,7 +111,7 @@ export class AdBlockSubscriptionService {
       }
     }
     const host = AdBlockRuleEngine.extractHost(fallbackUrl);
-    return host.length > 0 ? host : '自定义规则订阅';
+    return host.length > 0 ? host : tr('自定义规则订阅', 'Custom Filter List');
   }
 
   private static countAndValidateRules(text: string): number {
@@ -159,7 +160,7 @@ export class AdBlockSubscriptionService {
    */
   public static async fetchSubscription(sub: AdBlockSubscription): Promise<SubscriptionFetchResult> {
     if (!AdBlockSubscriptionService.isValidSubscriptionUrl(sub.url)) {
-      return { ok: false, ruleCount: 0, titleHint: '', error: '订阅地址格式无效，仅支持 HTTP/HTTPS 链接', content: '' };
+      return { ok: false, ruleCount: 0, titleHint: '', error: tr('订阅地址格式无效，仅支持 HTTP/HTTPS 链接', 'Invalid subscription URL; only HTTP/HTTPS links are supported'), content: '' };
     }
     AdBlockSubscriptionService.cancelFetch(sub.id);
     const req = http.createHttp();
@@ -176,22 +177,22 @@ export class AdBlockSubscriptionService {
         }
       });
       if (resp.responseCode < 200 || resp.responseCode >= 300) {
-        return { ok: false, ruleCount: 0, titleHint: '', error: `服务器返回 HTTP ${resp.responseCode}`, content: '' };
+        return { ok: false, ruleCount: 0, titleHint: '', error: tr(`服务器返回 HTTP ${resp.responseCode}`, `Server returned HTTP ${resp.responseCode}`), content: '' };
       }
       const text = typeof resp.result === 'string' ? resp.result : '';
       if (text.length === 0) {
-        return { ok: false, ruleCount: 0, titleHint: '', error: '订阅内容为空', content: '' };
+        return { ok: false, ruleCount: 0, titleHint: '', error: tr('订阅内容为空', 'Subscription content is empty'), content: '' };
       }
       if (text.length > MAX_SUB_BYTES) {
-        return { ok: false, ruleCount: 0, titleHint: '', error: '规则文件超过 4MB 上限', content: '' };
+        return { ok: false, ruleCount: 0, titleHint: '', error: tr('规则文件超过 4MB 上限', 'Filter list exceeds 4 MB limit'), content: '' };
       }
       const headLow = text.substring(0, Math.min(text.length, 256)).trim().toLowerCase();
       if (headLow.startsWith('<!doctype html') || headLow.startsWith('<html')) {
-        return { ok: false, ruleCount: 0, titleHint: '', error: '链接返回了网页 HTML，非有效规则文件', content: '' };
+        return { ok: false, ruleCount: 0, titleHint: '', error: tr('链接返回了网页 HTML，非有效规则文件', 'URL returned an HTML page instead of a filter list'), content: '' };
       }
       const ruleCount = AdBlockSubscriptionService.countAndValidateRules(text);
       if (ruleCount === 0) {
-        return { ok: false, ruleCount: 0, titleHint: '', error: '未解析到有效的 EasyList/AdGuard 规则', content: '' };
+        return { ok: false, ruleCount: 0, titleHint: '', error: tr('未解析到有效的 EasyList/AdGuard 规则', 'No valid EasyList/AdGuard rules found'), content: '' };
       }
       return {
         ok: true,
@@ -201,7 +202,7 @@ export class AdBlockSubscriptionService {
         content: text
       };
     } catch (_err) {
-      return { ok: false, ruleCount: 0, titleHint: '', error: '网络请求失败或超时', content: '' };
+      return { ok: false, ruleCount: 0, titleHint: '', error: tr('网络请求失败或超时', 'Network request failed or timed out'), content: '' };
     } finally {
       if (AdBlockSubscriptionService.activeRequests.get(sub.id) === req) {
         AdBlockSubscriptionService.activeRequests.delete(sub.id);

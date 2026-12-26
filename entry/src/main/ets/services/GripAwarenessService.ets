@@ -2,6 +2,7 @@ import { sensor } from '@kit.SensorServiceKit';
 import { motion } from '@kit.MultimodalAwarenessKit';
 import { deviceInfo } from '@kit.BasicServicesKit';
 import { ScreenFormFactor } from '../model/LayoutMetrics';
+import { tr } from '../theme/I18n';
 
 export { ScreenFormFactor };
 export type GripHand = 'left' | 'right';
@@ -104,15 +105,19 @@ export class GripAwarenessService {
     return { hand: this.hand, source: this.source };
   }
   public static getSourceLabel(s: GripDetectionSource): string {
-    return s === 'ai_holding' ? 'AI 握持' : (s === 'ai_operating' ? '操作手感知' : (s === 'gravity_tilt' ? '倾角感知' : (s === 'touch' ? '拇指热区' : '智能自适应')));
+    if (s === 'ai_holding') { return tr('AI 握持', 'AI Grip'); }
+    if (s === 'ai_operating') { return tr('操作手感知', 'Hand Sensing'); }
+    if (s === 'gravity_tilt') { return tr('倾角感知', 'Tilt Sensing'); }
+    if (s === 'touch') { return tr('拇指热区', 'Thumb Zone'); }
+    return tr('智能自适应', 'Auto-Adapt');
   }
   public static getFormFactorLabel(f: ScreenFormFactor): string {
-    if (f === 'cover_square') { return '方屏外屏'; }
-    if (f === 'phone_landscape') { return '横屏模式'; }
-    if (f === 'tablet_wide') { return '宽屏平板'; }
-    if (f === 'fold_expanded') { return '折叠展开'; }
-    if (f === 'fold_half') { return '折叠悬停'; }
-    return f === 'wide_phone' ? '阔屏适配' : '直板模式';
+    if (f === 'cover_square') { return tr('方屏外屏', 'Cover Screen'); }
+    if (f === 'phone_landscape') { return tr('横屏模式', 'Landscape'); }
+    if (f === 'tablet_wide') { return tr('宽屏平板', 'Tablet Wide'); }
+    if (f === 'fold_expanded') { return tr('折叠展开', 'Fold Unfolded'); }
+    if (f === 'fold_half') { return tr('折叠悬停', 'Flex Mode'); }
+    return f === 'wide_phone' ? tr('阔屏适配', 'Wide Phone') : tr('直板模式', 'Standard');
   }
   private emit(h: GripHand, s: GripDetectionSource): void { if (h === this.hand && s === this.source) { return; } this.hand = h; this.source = s; this.notify(); }
   private notify(): void { if (this.listener !== null) { this.listener(this.getState()); } }

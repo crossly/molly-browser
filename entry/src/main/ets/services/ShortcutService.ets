@@ -1,7 +1,7 @@
 import { common } from '@kit.AbilityKit';
 import { preferences } from '@kit.ArkData';
 import { fileIo } from '@kit.CoreFileKit';
-import { DEFAULT_SHORTCUTS, QuickShortcut, SearchEngineId } from '../model/BrowserTypes';
+import { getDefaultShortcuts, QuickShortcut, SearchEngineId } from '../model/BrowserTypes';
 import { UrlHelper } from '../engine/UrlHelper';
 import { StorageService } from './StorageService';
 
@@ -66,7 +66,7 @@ export class ShortcutService {
   public static loadShortcuts(): QuickShortcut[] {
     ShortcutService.migrateLegacyIfNeeded();
     const parsed = StorageService.getStore().readJson<QuickShortcut[]>(KEY_SHORTCUTS);
-    if (!Array.isArray(parsed)) return ShortcutService.cloneList(DEFAULT_SHORTCUTS);
+    if (!Array.isArray(parsed)) return ShortcutService.cloneList(getDefaultShortcuts());
     const out: QuickShortcut[] = [];
     for (let i = 0; i < parsed.length && out.length < MAX_SHORTCUTS; i++) {
       const it = parsed[i];

@@ -2,6 +2,7 @@ import { webview } from '@kit.ArkWeb';
 import { http } from '@kit.NetworkKit';
 import { formatBytes } from '../services/DownloadManager';
 import { UrlHelper } from './UrlHelper';
+import { tr } from '../theme/I18n';
 
 export type MediaKind = 'hls' | 'dash' | 'video' | 'audio' | 'probe';
 
@@ -907,21 +908,21 @@ export class MediaSniffer {
   }
 
   public static resolveFormatLabel(kind: MediaKind, url: string, mime: string): string {
-    if (kind === 'hls') { return 'HLS 流媒体'; }
-    if (kind === 'dash') { return 'DASH 流媒体'; }
+    if (kind === 'hls') { return tr('HLS 流媒体', 'HLS Stream'); }
+    if (kind === 'dash') { return tr('DASH 流媒体', 'DASH Stream'); }
     const ext = MediaSniffer.extractKnownMediaExt(url);
     if (ext.length > 0) { return ext.toUpperCase(); }
     const m = mime.toLowerCase();
     if (m.includes('mp4')) { return 'MP4'; }
     if (m.includes('webm')) { return 'WEBM'; }
     if (m.includes('mpeg')) { return 'MP3'; }
-    if (kind === 'audio') { return '音频'; }
-    return '视频直链';
+    if (kind === 'audio') { return tr('音频', 'Audio'); }
+    return tr('视频直链', 'Direct Video');
   }
 
   public static isGenericPlayerTitle(title: string): boolean {
     const t = (title || '').trim().toLowerCase();
-    if (t.length === 0 || t === '新标签页') { return true; }
+    if (t.length === 0 || t === '新标签页' || t === 'new tab') { return true; }
     for (let i = 0; i < GENERIC_PLAYER_TITLES.length; i++) {
       if (t === GENERIC_PLAYER_TITLES[i]) { return true; }
     }
@@ -937,7 +938,9 @@ export class MediaSniffer {
     if (tail.length >= 3 && tail.length <= 64) {
       try { return decodeURIComponent(tail); } catch (_e) { return tail; }
     }
-    return kind === 'audio' ? '网页音频资源' : (MediaSniffer.isStreamKind(kind) ? '网页流媒体视频' : '网页视频资源');
+    return kind === 'audio'
+      ? tr('网页音频资源', 'Web Audio')
+      : (MediaSniffer.isStreamKind(kind) ? tr('网页流媒体视频', 'Web Stream Video') : tr('网页视频资源', 'Web Video'));
   }
 
   public static extractUrlLeafTag(url: string): string {
@@ -1044,7 +1047,7 @@ export class MediaSniffer {
   }
 
   public static formatMetaLine(item: SniffedMediaItem): string {
-    const parts: string[] = [item.formatLabel];
+    const parts: string[] = [MediaSniffer.resolveFormatLabel(item.kind, item.url, item.mime)];
     const res = MediaSniffer.formatResolution(item.width, item.height);
     if (res.length > 0) { parts.push(res); }
     const dur = MediaSniffer.formatDuration(item.durationSec);

@@ -4,9 +4,9 @@ import {
 } from '../model/BrowserTypes';
 import { createDefaultLayoutMetrics, createDefaultWindowSafeInsets, LayoutMetrics, WindowSafeInsets } from '../model/LayoutMetrics';
 import { BrowserPalette, fastMotion, fireHaptic, formatShortDateTime, fullPageTransition, getTodayStartMs, HAPTIC_TICK, MOTION_MICRO, RADIUS_ICON_BOX, RADIUS_SUBCARD } from '../theme/BrowserTheme';
+import { I18n, trLang } from '../theme/I18n';
 import { UrlHelper } from '../engine/UrlHelper';
 import { SettingsPanel } from './SettingsPanel';
-import { GripDetectionSource, GripHand } from '../services/GripAwarenessService';
 import { BookmarkFolderSummary, BookmarkPortabilityService } from '../services/BookmarkPortabilityService';
 import { WebDavSyncService } from '../services/WebDavSyncService';
 import { ActionChoiceDialog, ArrayDataSource, CircleIconBtn, ConfirmDialog, EmptyStateView, OverlayHeader, SearchFilterBar, SiteFavicon, TwoFieldDialog } from './OverlayPrimitives';
@@ -25,13 +25,14 @@ interface BookmarkListEntry {
 @Component
 export struct PanelsOverlay {
   @StorageProp('windowSafeInsets') windowSafeInsets: WindowSafeInsets = createDefaultWindowSafeInsets();
+  @StorageProp('appIsZh') @Watch('rebuildLists') isZh: boolean = I18n.isZh();
   @Prop palette: BrowserPalette;
   @Prop @Watch('onPanelTypeChange') panelType: ActivePanelType = ActivePanelType.NONE;
   @Link @Watch('rebuildLists') bookmarks: BookmarkItem[];
   @Link @Watch('rebuildLists') history: HistoryItem[];
   @Link @Watch('rebuildLists') offlinePages: OfflinePageItem[];
-  @Prop settings: BrowserSettings = createDefaultSettings(); @Prop detectedHand: GripHand = 'right';
-  @Prop gripSource: GripDetectionSource = 'default'; @Prop layout: LayoutMetrics = createDefaultLayoutMetrics();
+  @Prop settings: BrowserSettings = createDefaultSettings();
+  @Prop layout: LayoutMetrics = createDefaultLayoutMetrics();
   @Prop bookmarkPortingMode: '' | 'import' | 'export' = '';
   @Prop adBlockRuleCount: number = 0;
   @Prop sitePermissionOverrideCount: number = 0;
@@ -68,7 +69,7 @@ export struct PanelsOverlay {
   onDeleteHistoryItem: (id: string) => void = () => {};
   onClearHistory: (range: HistoryClearRange) => void = () => {}; onOpenOfflinePage: (item: OfflinePageItem) => void = () => {};
   onDeleteOfflinePage: (id: string) => void = () => {}; onClearCacheAndCookies: () => void = () => {};
-  onCopyUserAgent: (ua: string) => void = () => {}; onOpenPerformanceCenter: () => void = () => {};
+  onCopyUserAgent: (ua: string) => void = () => {};
   onOpenAdBlockRules: () => void = () => {};
   onOpenSiteSettings: () => void = () => {};
   onOpenWebDavSync: () => void = () => {};
@@ -152,15 +153,18 @@ export struct PanelsOverlay {
     }
     this.onDismiss();
   }
+  private t(zh: string, en: string): string { return trLang(this.isZh, zh, en); }
   private title(): string {
     if (this.panelType === ActivePanelType.BOOKMARKS) {
       if (!this.isSearching() && this.currentFolderPath.length > 0) {
         const segs = BookmarkPortabilityService.folderSegments(this.currentFolderPath);
         if (segs.length > 0) { return segs[segs.length - 1]; }
       }
-      return '书签';
+      return this.t('书签', 'Bookmarks');
     }
-    return this.panelType === ActivePanelType.HISTORY ? '历史记录' : (this.panelType === ActivePanelType.OFFLINE ? '离线网页' : 'Molly 设置');
+    return this.panelType === ActivePanelType.HISTORY
+      ? this.t('历史记录', 'History')
+      : (this.panelType === ActivePanelType.OFFLINE ? this.t('离线网页', 'Offline Pages') : this.t('Molly 设置', 'Settings'));
   }
   private isSearching(): boolean { return this.appliedQuery.length > 0; }
   private filterItems<T>(items: T[], q: string, getTitle: (item: T) => string, getUrl: (item: T) => string): T[] {
@@ -175,9 +179,15 @@ export struct PanelsOverlay {
 
   private folderSubtitle(folder: BookmarkFolderSummary): string {
     if (folder.subfolderCount > 0) {
-      return `${folder.subfolderCount} 个子文件夹 · ${folder.bookmarkCount} 条书签`;
+      return this.t(
+        `${folder.subfolderCount} 个子文件夹 · ${folder.bookmarkCount} 条书签`,
+        `${folder.subfolderCount} ${folder.subfolderCount === 1 ? 'folder' : 'folders'} · ${folder.bookmarkCount} ${folder.bookmarkCount === 1 ? 'bookmark' : 'bookmarks'}`
+      );
     }
-    return `${folder.bookmarkCount} 条书签`;
+    return this.t(
+      `${folder.bookmarkCount} 条书签`,
+      `${folder.bookmarkCount} ${folder.bookmarkCount === 1 ? 'bookmark' : 'bookmarks'}`
+    );
   }
 
   private bookmarkSubtitle(item: BookmarkItem, showFolderPath: boolean): string {
@@ -191,21 +201,36 @@ export struct PanelsOverlay {
 
   private bookmarkSummaryText(): string {
     if (this.isSearching()) {
-      return `匹配 ${this.filteredCount} / ${this.bookmarks.length} 条`;
+      return this.t(`匹配 ${this.filteredCount} / ${this.bookmarks.length} 条`, `${this.filteredCount} of ${this.bookmarks.length} matches`);
     }
     if (this.currentFolderPath.length > 0) {
       if (this.currentFolderChildCount > 0 && this.currentFolderDirectCount > 0) {
-        return `${this.currentFolderChildCount} 个子文件夹 · ${this.currentFolderDirectCount} 条书签`;
+        return this.t(
+          `${this.currentFolderChildCount} 个子文件夹 · ${this.currentFolderDirectCount} 条书签`,
+          `${this.currentFolderChildCount} ${this.currentFolderChildCount === 1 ? 'folder' : 'folders'} · ${this.currentFolderDirectCount} ${this.currentFolderDirectCount === 1 ? 'bookmark' : 'bookmarks'}`
+        );
       }
       if (this.currentFolderChildCount > 0) {
-        return `${this.currentFolderChildCount} 个子文件夹`;
+        return this.t(
+          `${this.currentFolderChildCount} 个子文件夹`,
+          `${this.currentFolderChildCount} ${this.currentFolderChildCount === 1 ? 'folder' : 'folders'}`
+        );
       }
-      return `当前文件夹 ${this.currentFolderDirectCount} 条书签`;
+      return this.t(
+        `当前文件夹 ${this.currentFolderDirectCount} 条书签`,
+        `${this.currentFolderDirectCount} ${this.currentFolderDirectCount === 1 ? 'bookmark' : 'bookmarks'} in this folder`
+      );
     }
     if (this.currentFolderChildCount > 0) {
-      return `${this.currentFolderChildCount} 个文件夹 · 共 ${this.bookmarks.length} 条书签`;
+      return this.t(
+        `${this.currentFolderChildCount} 个文件夹 · 共 ${this.bookmarks.length} 条书签`,
+        `${this.currentFolderChildCount} ${this.currentFolderChildCount === 1 ? 'folder' : 'folders'} · ${this.bookmarks.length} ${this.bookmarks.length === 1 ? 'bookmark' : 'bookmarks'} total`
+      );
     }
-    return `共 ${this.bookmarks.length} 条书签 · 支持通用 HTML`;
+    return this.t(
+      `共 ${this.bookmarks.length} 条书签 · 支持通用 HTML`,
+      `${this.bookmarks.length} ${this.bookmarks.length === 1 ? 'bookmark' : 'bookmarks'} · HTML import/export`
+    );
   }
 
   private rebuildLists(): void {
@@ -252,7 +277,7 @@ export struct PanelsOverlay {
       const crumbs: BookmarkBreadcrumb[] = [];
       if (normPath.length > 0) {
         const segs = BookmarkPortabilityService.folderSegments(normPath);
-        crumbs.push({ label: '全部书签', path: '', isCurrent: false });
+        crumbs.push({ label: this.t('全部书签', 'All Bookmarks'), path: '', isCurrent: false });
         let acc = '';
         for (let i = 0; i < segs.length; i++) {
           acc = acc.length > 0 ? `${acc}/${segs[i]}` : segs[i];
@@ -284,20 +309,46 @@ export struct PanelsOverlay {
       this.todayDS.setData(today); this.yesterdayDS.setData(yesterday); this.earlierDS.setData(earlier);
       this.todayCount = today.length; this.yesterdayCount = yesterday.length; this.earlierCount = earlier.length;
       const groups: HistoryDateGroup[] = [];
-      if (today.length > 0) { groups.push({ key: 'today', label: '今天', ds: this.todayDS }); }
-      if (yesterday.length > 0) { groups.push({ key: 'yesterday', label: '昨天', ds: this.yesterdayDS }); }
-      if (earlier.length > 0) { groups.push({ key: 'earlier', label: '更早', ds: this.earlierDS }); }
+      if (today.length > 0) { groups.push({ key: 'today', label: this.t('今天', 'Today'), ds: this.todayDS }); }
+      if (yesterday.length > 0) { groups.push({ key: 'yesterday', label: this.t('昨天', 'Yesterday'), ds: this.yesterdayDS }); }
+      if (earlier.length > 0) { groups.push({ key: 'earlier', label: this.t('更早', 'Earlier'), ds: this.earlierDS }); }
       this.historyGroups = groups; this.filteredCount = today.length + yesterday.length + earlier.length;
       if (this.filteredCount === 0 && this.isScrolled) { this.isScrolled = false; }
     }
   }
 
+  private webDavProviderLabel(): string {
+    if (this.webDavConfig.preset === 'jianguoyun') { return this.t('坚果云', 'Jianguoyun'); }
+    return WebDavSyncService.getProviderDisplayName(this.webDavConfig);
+  }
+
+  private webDavRelativeTimeLabel(ts: number): string {
+    if (!Number.isFinite(ts) || ts <= 0) { return ''; }
+    if (this.isZh) { return WebDavSyncService.formatRelativeSyncTime(ts); }
+    const diffSec = Math.max(0, Math.floor((Date.now() - ts) / 1000));
+    if (diffSec < 45) { return 'just now'; }
+    const diffMin = Math.floor(diffSec / 60);
+    if (diffMin < 60) { return `${diffMin}m ago`; }
+    const diffHour = Math.floor(diffMin / 60);
+    if (diffHour < 24) { return `${diffHour}h ago`; }
+    const diffDay = Math.floor(diffHour / 24);
+    if (diffDay < 30) { return `${diffDay}d ago`; }
+    const d = new Date(ts);
+    return `${d.getMonth() + 1}/${d.getDate()}`;
+  }
+
   private webDavStripTitle(): string {
-    if (this.webDavSyncing) { return '正在同步 WebDAV 书签...'; }
-    if (!this.webDavConfig.enabled) { return 'WebDAV 云同步 · 未开启'; }
-    const provider = WebDavSyncService.getProviderDisplayName(this.webDavConfig);
-    if (this.webDavConfig.lastError.length > 0) { return `${provider} · 同步失败，点击排查`; }
-    return `${provider} · ${WebDavSyncService.formatRelativeSyncTime(this.webDavConfig.lastSyncAt)}同步`;
+    if (this.webDavSyncing) { return this.t('正在同步 WebDAV 书签...', 'Syncing WebDAV bookmarks...'); }
+    if (!this.webDavConfig.enabled) { return this.t('WebDAV 云同步 · 未开启', 'WebDAV Sync · Off'); }
+    const provider = this.webDavProviderLabel();
+    if (this.webDavConfig.lastError.length > 0) {
+      return this.t(`${provider} · 同步失败，点击排查`, `${provider} · Sync failed, tap to fix`);
+    }
+    const syncTime = this.webDavRelativeTimeLabel(this.webDavConfig.lastSyncAt);
+    return this.t(
+      syncTime.length > 0 ? `${provider} · ${syncTime}同步` : `${provider} · 尚未同步`,
+      syncTime.length > 0 ? `${provider} · Synced ${syncTime}` : `${provider} · Not synced yet`
+    );
   }
 
   private groupCount(key: string): number { return key === 'today' ? this.todayCount : (key === 'yesterday' ? this.yesterdayCount : this.earlierCount); }
@@ -305,7 +356,7 @@ export struct PanelsOverlay {
   @Builder private HistoryGroupHeader(key: string, label: string) {
     Row() {
       Text(label).fontSize(12.5).fontWeight(FontWeight.Bold).fontColor(this.palette.accent).layoutWeight(1)
-      Text(`${this.groupCount(key)} 条`).fontSize(11).fontColor(this.palette.textSecondary)
+      Text(this.t(`${this.groupCount(key)} 条`, `${this.groupCount(key)} ${this.groupCount(key) === 1 ? 'item' : 'items'}`)).fontSize(11).fontColor(this.palette.textSecondary)
     }.width('100%').padding({ left: 16, right: 16, top: 10, bottom: 6 }).backgroundColor(this.palette.pageBg)
   }
 
@@ -340,7 +391,7 @@ export struct PanelsOverlay {
         Text(UrlHelper.displayTitle(item.title, item.url, item.url)).fontSize(15).fontWeight(FontWeight.Medium).fontColor(this.palette.textPrimary).maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
         Text(this.bookmarkSubtitle(item, showFolderPath)).fontSize(12).fontColor(this.palette.textSecondary).maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
       }.alignItems(HorizontalAlign.Start).layoutWeight(1)
-      Button('编辑').height(32).fontSize(12).fontWeight(FontWeight.Medium).fontColor(this.palette.accent).backgroundColor(this.palette.accentSoftBg).borderRadius(16).padding({ left: 12, right: 12 })
+      Button(this.t('编辑', 'Edit')).height(32).fontSize(12).fontWeight(FontWeight.Medium).fontColor(this.palette.accent).backgroundColor(this.palette.accentSoftBg).borderRadius(16).padding({ left: 12, right: 12 })
         .onClick(() => { this.editingBookmarkId = item.id; this.editTitleDraft = item.title; this.editUrlDraft = item.url; })
       CircleIconBtn({ symbol: $r('sys.symbol.trash'), iconColor: this.palette.textSecondary, btnSize: 36, iconSize: 16, onTap: () => this.onDeleteBookmark(item.id) })
     }.width('100%').padding({ left: 16, right: 10, top: 12, bottom: 12 }).alignItems(VerticalAlign.Center)
@@ -366,7 +417,7 @@ export struct PanelsOverlay {
       SiteFavicon({ palette: this.palette, url: item.url, title: item.title, boxSize: 36, iconSize: 22, radius: RADIUS_ICON_BOX, solidMonogramBg: true })
       Column({ space: 2 }) {
         Text(UrlHelper.displayTitle(item.title, item.url, item.url)).fontSize(15).fontWeight(FontWeight.Medium).fontColor(this.palette.textPrimary).maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
-        Text(`离线归档 · ${UrlHelper.formatDisplayHost(item.url) || item.url}`).fontSize(12).fontColor(this.palette.textSecondary).maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
+        Text(this.t(`离线归档 · ${UrlHelper.formatDisplayHost(item.url) || item.url}`, `Saved offline · ${UrlHelper.formatDisplayHost(item.url) || item.url}`)).fontSize(12).fontColor(this.palette.textSecondary).maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
       }.alignItems(HorizontalAlign.Start).layoutWeight(1)
       CircleIconBtn({ symbol: $r('sys.symbol.trash'), iconColor: this.palette.textSecondary, btnSize: 36, iconSize: 16, onTap: () => { this.pendingDeleteOfflineId = item.id; this.pendingDeleteOfflineTitle = UrlHelper.displayTitle(item.title, item.url, item.url); } })
     }.width('100%').padding({ left: 16, right: 10, top: 12, bottom: 12 }).alignItems(VerticalAlign.Center)
@@ -382,7 +433,7 @@ export struct PanelsOverlay {
               ListItemGroup() {
                 ListItem() {
                   Column() {
-                    SearchFilterBar({ palette: this.palette, value: this.searchQuery, placeholder: '搜索书签、网址或文件夹', maxWidth: this.layout.settingsMaxWidth, onChange: (v: string) => { this.searchQuery = v; } })
+                    SearchFilterBar({ palette: this.palette, value: this.searchQuery, placeholder: this.t('搜索书签、网址或文件夹', 'Search bookmarks, URLs, or folders'), maxWidth: this.layout.settingsMaxWidth, onChange: (v: string) => { this.searchQuery = v; } })
 
                     if (this.bookmarkBreadcrumbs.length > 0) {
                       Scroll() {
@@ -417,12 +468,12 @@ export struct PanelsOverlay {
                     Row({ space: 8 }) {
                       Text(this.bookmarkSummaryText())
                         .fontSize(12).fontColor(this.palette.textSecondary).maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis }).layoutWeight(1)
-                      Button(this.bookmarkPortingMode === 'import' ? '导入中...' : '导入', { type: ButtonType.Capsule, stateEffect: true })
+                      Button(this.bookmarkPortingMode === 'import' ? this.t('导入中...', 'Importing...') : this.t('导入', 'Import'), { type: ButtonType.Capsule, stateEffect: true })
                         .height(30).fontSize(12.5).fontWeight(FontWeight.Medium).fontColor(this.palette.accent).backgroundColor(this.palette.accentSoftBg)
                         .padding({ left: 13, right: 13 }).enabled(this.bookmarkPortingMode.length === 0)
                         .onClick(() => this.onImportBookmarks())
                       if (this.bookmarks.length > 0) {
-                        Button(this.bookmarkPortingMode === 'export' ? '导出中...' : '导出', { type: ButtonType.Capsule, stateEffect: true })
+                        Button(this.bookmarkPortingMode === 'export' ? this.t('导出中...', 'Exporting...') : this.t('导出', 'Export'), { type: ButtonType.Capsule, stateEffect: true })
                           .height(30).fontSize(12.5).fontWeight(FontWeight.Medium).fontColor(this.palette.textPrimary).backgroundColor(this.palette.chipBg)
                           .padding({ left: 13, right: 13 }).enabled(this.bookmarkPortingMode.length === 0)
                           .onClick(() => this.onExportBookmarks())
@@ -451,7 +502,14 @@ export struct PanelsOverlay {
                             .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis }).layoutWeight(1)
                         }.layoutWeight(1).alignItems(VerticalAlign.Center).onClick(() => { fireHaptic(HAPTIC_TICK); this.onOpenWebDavSync(); })
 
-                        Button(this.webDavSyncing ? '同步中' : (this.webDavConfig.enabled ? (this.webDavConfig.lastError.length > 0 ? '重试' : '同步') : '配置'), { type: ButtonType.Capsule, stateEffect: true })
+                        Button(
+                          this.webDavSyncing
+                            ? this.t('同步中', 'Syncing')
+                            : (this.webDavConfig.enabled
+                              ? (this.webDavConfig.lastError.length > 0 ? this.t('重试', 'Retry') : this.t('同步', 'Sync'))
+                              : this.t('配置', 'Set Up')),
+                          { type: ButtonType.Capsule, stateEffect: true }
+                        )
                           .height(26).fontSize(11.5).fontWeight(FontWeight.Medium)
                           .fontColor(this.webDavConfig.enabled && this.webDavConfig.lastError.length > 0 ? this.palette.danger : this.palette.accent)
                           .backgroundColor(this.webDavConfig.enabled && this.webDavConfig.lastError.length > 0 ? this.palette.dangerSoftBg : this.palette.accentSoftBg)
@@ -477,8 +535,14 @@ export struct PanelsOverlay {
                       EmptyStateView({
                         palette: this.palette,
                         icon: this.isSearching() ? $r('app.media.ic_search') : (this.currentFolderPath.length > 0 ? $r('app.media.ic_folder') : $r('app.media.ic_bookmarks')),
-                        title: this.isSearching() ? '未找到匹配项' : (this.currentFolderPath.length > 0 ? '该文件夹暂无书签' : '暂无书签'),
-                        subtitle: this.isSearching() ? '换个关键词试试' : (this.currentFolderPath.length > 0 ? '点击上方路径或返回键回到上一级文件夹' : '浏览网页时点击收藏，或点击上方「导入」迁入通用 HTML 书签')
+                        title: this.isSearching()
+                          ? this.t('未找到匹配项', 'No matching results')
+                          : (this.currentFolderPath.length > 0 ? this.t('该文件夹暂无书签', 'No bookmarks in this folder') : this.t('暂无书签', 'No bookmarks yet')),
+                        subtitle: this.isSearching()
+                          ? this.t('换个关键词试试', 'Try a different keyword')
+                          : (this.currentFolderPath.length > 0
+                            ? this.t('点击上方路径或返回键回到上一级文件夹', 'Tap the breadcrumb above or go back to return to the parent folder')
+                            : this.t('浏览网页时点击收藏，或点击上方「导入」迁入通用 HTML 书签', 'Bookmark pages while browsing, or tap "Import" above to import HTML bookmarks'))
                       })
                     }.width('100%').height('62%').constraintSize({ minHeight: 260 }).justifyContent(FlexAlign.Center)
                   }
@@ -509,7 +573,7 @@ export struct PanelsOverlay {
               ListItemGroup() {
                 ListItem() {
                   Column() {
-                    SearchFilterBar({ palette: this.palette, value: this.searchQuery, placeholder: '搜索离线网页...', maxWidth: this.layout.settingsMaxWidth, onChange: (v: string) => { this.searchQuery = v; } })
+                    SearchFilterBar({ palette: this.palette, value: this.searchQuery, placeholder: this.t('搜索离线网页...', 'Search offline pages...'), maxWidth: this.layout.settingsMaxWidth, onChange: (v: string) => { this.searchQuery = v; } })
                   }.width('100%').padding({ top: 56 })
                 }
               }
@@ -518,7 +582,12 @@ export struct PanelsOverlay {
                 ListItemGroup() {
                   ListItem() {
                     Column() {
-                      EmptyStateView({ palette: this.palette, icon: this.isSearching() ? $r('app.media.ic_search') : $r('app.media.ic_download'), title: this.isSearching() ? '未找到匹配项' : '暂无离线网页', subtitle: this.isSearching() ? '换个关键词试试' : '可在菜单中保存当前网页以便离线阅读' })
+                      EmptyStateView({
+                        palette: this.palette,
+                        icon: this.isSearching() ? $r('app.media.ic_search') : $r('app.media.ic_download'),
+                        title: this.isSearching() ? this.t('未找到匹配项', 'No matching results') : this.t('暂无离线网页', 'No offline pages'),
+                        subtitle: this.isSearching() ? this.t('换个关键词试试', 'Try a different keyword') : this.t('可在菜单中保存当前网页以便离线阅读', 'Save webpages from the menu to read them offline')
+                      })
                     }.width('100%').height('65%').constraintSize({ minHeight: 260 }).justifyContent(FlexAlign.Center)
                   }
                 }
@@ -544,7 +613,7 @@ export struct PanelsOverlay {
               ListItemGroup() {
                 ListItem() {
                   Column() {
-                    SearchFilterBar({ palette: this.palette, value: this.searchQuery, placeholder: '搜索历史记录（标题或网址）...', maxWidth: this.layout.settingsMaxWidth, onChange: (v: string) => { this.searchQuery = v; } })
+                    SearchFilterBar({ palette: this.palette, value: this.searchQuery, placeholder: this.t('搜索历史记录（标题或网址）...', 'Search history by title or URL...'), maxWidth: this.layout.settingsMaxWidth, onChange: (v: string) => { this.searchQuery = v; } })
                   }.width('100%').padding({ top: 56 })
                 }
               }
@@ -553,7 +622,12 @@ export struct PanelsOverlay {
                 ListItemGroup() {
                   ListItem() {
                     Column() {
-                      EmptyStateView({ palette: this.palette, icon: this.isSearching() ? $r('app.media.ic_search') : $r('app.media.ic_history'), title: this.isSearching() ? '未找到匹配项' : '暂无浏览历史', subtitle: this.isSearching() ? '换个关键词试试' : '浏览过的网页会按日期自动记录在这里' })
+                      EmptyStateView({
+                        palette: this.palette,
+                        icon: this.isSearching() ? $r('app.media.ic_search') : $r('app.media.ic_history'),
+                        title: this.isSearching() ? this.t('未找到匹配项', 'No matching results') : this.t('暂无浏览历史', 'No browsing history'),
+                        subtitle: this.isSearching() ? this.t('换个关键词试试', 'Try a different keyword') : this.t('浏览过的网页会按日期自动记录在这里', 'Pages you visit will appear here grouped by date')
+                      })
                     }.width('100%').height('65%').constraintSize({ minHeight: 260 }).justifyContent(FlexAlign.Center)
                   }
                 }
@@ -566,7 +640,7 @@ export struct PanelsOverlay {
                       }
                     }, (i: HistoryItem) => `${i.id}_${i.visitedAt}`)
                   }.divider({ strokeWidth: 0.5, color: this.palette.divider, startMargin: 62, endMargin: 16 })
-                }, (g: HistoryDateGroup) => g.key)
+                }, (g: HistoryDateGroup) => `${g.key}_${this.isZh ? 1 : 0}`)
               }
             }
             .cachedCount(6).width('100%').height('100%').constraintSize({ maxWidth: this.layout.settingsMaxWidth })
@@ -578,14 +652,13 @@ export struct PanelsOverlay {
         } else if (this.panelType === ActivePanelType.SETTINGS) {
           SettingsPanel({
             palette: this.palette, settings: this.settings,
-            detectedHand: this.detectedHand, gripSource: this.gripSource, layout: this.layout,
+            layout: this.layout,
             adBlockRuleCount: this.adBlockRuleCount,
             sitePermissionOverrideCount: this.sitePermissionOverrideCount,
             webDavConfig: this.webDavConfig,
             webDavSyncing: this.webDavSyncing,
             topInset: 56,
             onUpdateSettings: (next: BrowserSettings) => this.onUpdateSettings(next),
-            onOpenPerformanceCenter: () => { this.onDismiss(); this.onOpenPerformanceCenter(); },
             onOpenAdBlockRules: () => { this.onOpenAdBlockRules(); },
             onOpenSiteSettings: () => { this.onOpenSiteSettings(); },
             onOpenWebDavSync: () => { this.onOpenWebDavSync(); },
@@ -597,7 +670,7 @@ export struct PanelsOverlay {
         }
 
         OverlayHeader({
-          palette: this.palette, title: this.title(), rightLabel: this.panelType === ActivePanelType.HISTORY && this.history.length > 0 ? '清空' : '',
+          palette: this.palette, title: this.title(), rightLabel: this.panelType === ActivePanelType.HISTORY && this.history.length > 0 ? this.t('清空', 'Clear') : '',
           rightDanger: true, maxWidth: this.layout.settingsMaxWidth,
           translucent: true, scrolled: this.isScrolled,
           onClose: () => this.handleHeaderBack(), onRightTap: () => { this.confirmAction = 'clear_history'; }
@@ -606,8 +679,8 @@ export struct PanelsOverlay {
 
       if (this.editingBookmarkId.length > 0) {
         TwoFieldDialog({
-          palette: this.palette, title: '编辑书签', firstPlaceholder: '书签名称', secondPlaceholder: '网址',
-          confirmLabel: '保存', initialFirst: this.editTitleDraft, initialSecond: this.editUrlDraft,
+          palette: this.palette, title: this.t('编辑书签', 'Edit Bookmark'), firstPlaceholder: this.t('书签名称', 'Bookmark title'), secondPlaceholder: this.t('网址', 'URL'),
+          confirmLabel: this.t('保存', 'Save'), initialFirst: this.editTitleDraft, initialSecond: this.editUrlDraft,
           onCancel: () => { this.editingBookmarkId = ''; },
           onSubmit: (first: string, second: string) => {
             const u = second.trim(); if (u.length === 0) { return; }
@@ -618,26 +691,26 @@ export struct PanelsOverlay {
       }
       if (this.confirmAction === 'clear_history') {
         ActionChoiceDialog({
-          palette: this.palette, title: '清除浏览历史', message: '请选择要清除的历史记录时间范围，清除后不可恢复：',
+          palette: this.palette, title: this.t('清除浏览历史', 'Clear Browsing History'), message: this.t('请选择要清除的历史记录时间范围，清除后不可恢复：', 'Choose a time range to clear. This cannot be undone:'),
           options: [
-            { label: '清除最近 1 小时', onTap: () => { this.confirmAction = ''; this.onClearHistory('hour'); } },
-            { label: '清除今天的记录', onTap: () => { this.confirmAction = ''; this.onClearHistory('today'); } },
-            { label: '清除全部历史记录', danger: true, onTap: () => { this.confirmAction = ''; this.onClearHistory('all'); } }
+            { label: this.t('清除最近 1 小时', 'Last hour'), onTap: () => { this.confirmAction = ''; this.onClearHistory('hour'); } },
+            { label: this.t('清除今天的记录', 'Today'), onTap: () => { this.confirmAction = ''; this.onClearHistory('today'); } },
+            { label: this.t('清除全部历史记录', 'All time'), danger: true, onTap: () => { this.confirmAction = ''; this.onClearHistory('all'); } }
           ],
           onCancel: () => { this.confirmAction = ''; }
         })
       }
       if (this.confirmAction === 'clear_cache') {
         ConfirmDialog({
-          palette: this.palette, title: '清除缓存与 Cookie？', message: '将清除所有网页磁盘缓存与网站 Cookie，已登录网站需要重新登录。',
-          confirmLabel: '确认清除', danger: true,
+          palette: this.palette, title: this.t('清除缓存与 Cookie？', 'Clear Cache & Cookies?'), message: this.t('将清除所有网页磁盘缓存与网站 Cookie，已登录网站需要重新登录。', 'This clears cached files and site cookies. You will be signed out of websites.'),
+          confirmLabel: this.t('确认清除', 'Clear'), danger: true,
           onCancel: () => { this.confirmAction = ''; }, onConfirm: () => { this.confirmAction = ''; this.onClearCacheAndCookies(); }
         })
       }
       if (this.pendingDeleteOfflineId.length > 0) {
         ConfirmDialog({
-          palette: this.palette, title: '删除离线网页？', message: `将永久删除本地离线归档「${this.pendingDeleteOfflineTitle}」，删除后不可恢复。`,
-          confirmLabel: '确认删除', danger: true,
+          palette: this.palette, title: this.t('删除离线网页？', 'Delete Offline Page?'), message: this.t(`将永久删除本地离线归档「${this.pendingDeleteOfflineTitle}」，删除后不可恢复。`, `Permanently delete the offline archive "${this.pendingDeleteOfflineTitle}"? This cannot be undone.`),
+          confirmLabel: this.t('确认删除', 'Delete'), danger: true,
           onCancel: () => this.clearPendingOfflineDelete(),
           onConfirm: () => { const id = this.pendingDeleteOfflineId; this.clearPendingOfflineDelete(); this.onDeleteOfflinePage(id); }
         })

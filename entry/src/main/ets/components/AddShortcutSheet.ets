@@ -1,6 +1,7 @@
 import { BookmarkItem, QuickShortcut } from '../model/BrowserTypes';
 import { createDefaultLayoutMetrics, LayoutMetrics } from '../model/LayoutMetrics';
 import { BrowserPalette, fastMotion, fireHaptic, HAPTIC_TICK, MOTION_MICRO, RADIUS_ICON_BOX, RADIUS_INPUT, RADIUS_SUBCARD } from '../theme/BrowserTheme';
+import { I18n, trLang } from '../theme/I18n';
 import { UrlHelper } from '../engine/UrlHelper';
 import { ShortcutService } from '../services/ShortcutService';
 import { BookmarkFolderSummary, BookmarkPortabilityService } from '../services/BookmarkPortabilityService';
@@ -17,6 +18,7 @@ interface ShortcutPickerEntry {
 
 @Component
 export struct AddShortcutSheet {
+  @StorageProp('appIsZh') @Watch('rebuildList') isZh: boolean = I18n.isZh();
   @Prop palette: BrowserPalette;
   @Prop layout: LayoutMetrics = createDefaultLayoutMetrics();
   @Link @Watch('rebuildList') bookmarks: BookmarkItem[];
@@ -62,11 +64,16 @@ export struct AddShortcutSheet {
 
   private isSearching(): boolean { return this.searchQuery.trim().length > 0; }
 
+  private t(zh: string, en: string): string { return trLang(this.isZh, zh, en); }
+
   private folderSubtitle(folder: BookmarkFolderSummary): string {
     if (folder.subfolderCount > 0) {
-      return `${folder.subfolderCount} 个子文件夹 · ${folder.bookmarkCount} 条书签`;
+      return this.t(
+        `${folder.subfolderCount} 个子文件夹 · ${folder.bookmarkCount} 条书签`,
+        `${folder.subfolderCount} ${folder.subfolderCount === 1 ? 'folder' : 'folders'} · ${folder.bookmarkCount} ${folder.bookmarkCount === 1 ? 'bookmark' : 'bookmarks'}`
+      );
     }
-    return `${folder.bookmarkCount} 条书签`;
+    return this.t(`${folder.bookmarkCount} 条书签`, `${folder.bookmarkCount} ${folder.bookmarkCount === 1 ? 'bookmark' : 'bookmarks'}`);
   }
 
   private bookmarkSubtitle(item: BookmarkItem, showFolderPath: boolean): string {
@@ -140,7 +147,7 @@ export struct AddShortcutSheet {
     const crumbs: SheetBreadcrumb[] = [];
     if (normPath.length > 0) {
       const segs = BookmarkPortabilityService.folderSegments(normPath);
-      crumbs.push({ label: '全部书签', path: '', isCurrent: false });
+      crumbs.push({ label: this.t('全部书签', 'All Bookmarks'), path: '', isCurrent: false });
       let acc = '';
       for (let i = 0; i < segs.length; i++) {
         acc = acc.length > 0 ? `${acc}/${segs[i]}` : segs[i];
@@ -197,7 +204,7 @@ export struct AddShortcutSheet {
           .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
       }.alignItems(HorizontalAlign.Start).layoutWeight(1)
 
-      Button(this.isKeyAdded(canonicalKey) ? '已添加' : '添加', { type: ButtonType.Capsule, stateEffect: true })
+      Button(this.isKeyAdded(canonicalKey) ? this.t('已添加', 'Added') : this.t('添加', 'Add'), { type: ButtonType.Capsule, stateEffect: true })
         .height(30).fontSize(12.5).fontWeight(FontWeight.Medium)
         .fontColor(this.isKeyAdded(canonicalKey) ? this.palette.success : this.palette.accent)
         .backgroundColor(this.isKeyAdded(canonicalKey) ? this.palette.successSoftBg : this.palette.accentSoftBg)
@@ -213,8 +220,8 @@ export struct AddShortcutSheet {
     BottomSheetShell({
       palette: this.palette,
       maxWidth: this.layout.sheetMaxWidth,
-      title: '添加主页快捷方式',
-      subtitle: this.mode === 'bookmarks' ? `点选收藏即可添加或取消 · 当前 ${this.shortcuts.length}/24` : '自定义名称与网址添加到主页',
+      title: this.t('添加主页快捷方式', 'Add Home Shortcut'),
+      subtitle: this.mode === 'bookmarks' ? this.t(`点选收藏即可添加或取消 · 当前 ${this.shortcuts.length}/24`, `Tap bookmarks to toggle · ${this.shortcuts.length}/24`) : this.t('自定义名称与网址添加到主页', 'Add a custom name and URL to Home'),
       showCloseButton: true,
       closeSeq: this.closeSeq,
       onDismiss: () => this.onDismiss()
@@ -222,7 +229,7 @@ export struct AddShortcutSheet {
       Column() {
         Column() {
           Row({ space: 6 }) {
-            Text(this.bookmarks.length > 0 ? `从收藏夹选择 (${this.bookmarks.length})` : '从收藏夹选择')
+            Text(this.bookmarks.length > 0 ? this.t(`从收藏夹选择 (${this.bookmarks.length})`, `Bookmarks (${this.bookmarks.length})`) : this.t('从收藏夹选择', 'Bookmarks'))
               .fontSize(13).fontWeight(this.mode === 'bookmarks' ? FontWeight.Medium : FontWeight.Normal)
               .fontColor(this.mode === 'bookmarks' ? this.palette.accent : this.palette.textPrimary)
               .layoutWeight(1).height(34).padding({ left: 6, right: 6 }).textAlign(TextAlign.Center).borderRadius(17)
@@ -232,7 +239,7 @@ export struct AddShortcutSheet {
               .animation(fastMotion(MOTION_MICRO))
               .onClick(() => { this.mode = 'bookmarks'; })
 
-            Text('手动输入')
+            Text(this.t('手动输入', 'Manual'))
               .fontSize(13).fontWeight(this.mode === 'manual' ? FontWeight.Medium : FontWeight.Normal)
               .fontColor(this.mode === 'manual' ? this.palette.accent : this.palette.textPrimary)
               .layoutWeight(1).height(34).padding({ left: 6, right: 6 }).textAlign(TextAlign.Center).borderRadius(17)
@@ -248,7 +255,7 @@ export struct AddShortcutSheet {
           if (this.bookmarks.length > 5) {
             SearchFilterBar({
               palette: this.palette, value: this.searchQuery,
-              placeholder: '搜索收藏夹（标题、网址或文件夹）...',
+              placeholder: this.t('搜索收藏夹（标题、网址或文件夹）...', 'Search bookmarks by title, URL, or folder...'),
               maxWidth: this.layout.sheetMaxWidth,
               onChange: (v: string) => { this.searchQuery = v; }
             })
@@ -286,8 +293,8 @@ export struct AddShortcutSheet {
               EmptyStateView({
                 palette: this.palette,
                 icon: this.isSearching() ? $r('app.media.ic_search') : $r('app.media.ic_bookmarks'),
-                title: this.isSearching() ? '未找到匹配收藏' : '收藏夹还是空的',
-                subtitle: this.isSearching() ? '换个关键词试试' : '可切换到「手动输入」，或在书签页一键导入通用 HTML 书签'
+                title: this.isSearching() ? this.t('未找到匹配收藏', 'No matching bookmarks') : this.t('收藏夹还是空的', 'No bookmarks yet'),
+                subtitle: this.isSearching() ? this.t('换个关键词试试', 'Try a different keyword') : this.t('可切换到「手动输入」，或在书签页一键导入通用 HTML 书签', 'Switch to Manual or import HTML bookmarks in Bookmarks')
               })
             }.width('100%').height(220)
           } else {
@@ -312,17 +319,17 @@ export struct AddShortcutSheet {
           }
         } else {
           Column({ space: 12 }) {
-            TextInput({ text: this.titleDraft, placeholder: '名称（如：豆瓣）' })
+            TextInput({ text: this.titleDraft, placeholder: this.t('名称（如：豆瓣）', 'Name (e.g. GitHub)') })
               .height(44).fontSize(14.5).fontColor(this.palette.textPrimary).placeholderColor(this.palette.textSecondary)
               .backgroundColor(this.palette.omniboxBg).border({ width: 0.6, color: this.palette.divider }).borderRadius(RADIUS_INPUT).padding({ left: 14, right: 14 })
               .onChange((v: string) => { this.titleDraft = v; })
-            TextInput({ text: this.urlDraft, placeholder: '网址（如：https://m.douban.com）' })
+            TextInput({ text: this.urlDraft, placeholder: this.t('网址（如：https://m.douban.com）', 'URL (e.g. https://github.com)') })
               .height(44).fontSize(14.5).fontColor(this.palette.textPrimary).placeholderColor(this.palette.textSecondary)
               .backgroundColor(this.palette.omniboxBg).border({ width: 0.6, color: this.palette.divider }).borderRadius(RADIUS_INPUT).padding({ left: 14, right: 14 })
               .enterKeyType(EnterKeyType.Done)
               .onChange((v: string) => { this.urlDraft = v; })
               .onSubmit(() => this.submitManual())
-            Button('添加到主页', { type: ButtonType.Capsule, stateEffect: true })
+            Button(this.t('添加到主页', 'Add to Home'), { type: ButtonType.Capsule, stateEffect: true })
               .width('100%').height(44).fontSize(15).fontWeight(FontWeight.Medium)
               .fontColor(this.palette.onAccent).backgroundColor(this.palette.accent)
               .opacity(this.urlDraft.trim().length > 0 ? 1 : 0.45)

@@ -6,6 +6,7 @@ import { util } from '@kit.ArkTS';
 import { BookmarkItem, WebDavPresetId, WebDavSyncConfig, WebDavTombstone } from '../model/BrowserTypes';
 import { BookmarkPortabilityService } from './BookmarkPortabilityService';
 import { UrlHelper } from '../engine/UrlHelper';
+import { tr } from '../theme/I18n';
 
 export const WEBDAV_SCHEMA_V1: string = 'molly.bookmarks.v1';
 export const DEFAULT_WEBDAV_REMOTE_PATH: string = 'Molly/molly-bookmarks-v1.json';
@@ -119,15 +120,71 @@ export class WebDavSyncService {
   private static readonly activeHttpReqs: Set<http.HttpRequest> = new Set<http.HttpRequest>();
   private static memoryFallbackPassword: string = '';
 
-  public static getPresetMeta(id: WebDavPresetId): WebDavPresetMeta {
-    for (let i = 0; i < WEBDAV_PRESETS.length; i++) {
-      if (WEBDAV_PRESETS[i].id === id) { return WEBDAV_PRESETS[i]; }
+  public static getPresetLabel(id: WebDavPresetId): string {
+    if (id === 'jianguoyun') { return tr('坚果云', 'Jianguoyun'); }
+    if (id === 'nextcloud') { return 'Nextcloud'; }
+    if (id === 'alist') { return 'Alist / NAS'; }
+    return tr('自定义', 'Custom');
+  }
+
+  public static getPresetUrlPlaceholder(id: WebDavPresetId): string {
+    if (id === 'jianguoyun') { return 'https://dav.jianguoyun.com/dav/'; }
+    if (id === 'nextcloud') {
+      return tr('https://cloud.example.com/remote.php/dav/files/用户名/', 'https://cloud.example.com/remote.php/dav/files/username/');
     }
-    return WEBDAV_PRESETS[0];
+    if (id === 'alist') { return 'https://nas.example.com/dav/'; }
+    return 'https://dav.example.com/path/';
+  }
+
+  public static getPresetHint(id: WebDavPresetId): string {
+    if (id === 'jianguoyun') {
+      return tr(
+        '账号填注册邮箱；密码请使用坚果云「安全选项 → 第三方应用管理」生成的 16 位应用密码',
+        'Use your registered email and a 16-char app password from Security → Third-Party Apps'
+      );
+    }
+    if (id === 'nextcloud') {
+      return tr(
+        '建议在「安全 → 设备与会话」生成应用专用密码；路径以 /files/用户名/ 结尾',
+        'Generate an app password in Security → Devices & Sessions; path ends with /files/username/'
+      );
+    }
+    if (id === 'alist') {
+      return tr(
+        '支持 Alist / OpenList、群晖 / 飞牛 / 威联通 NAS 等标准 WebDAV 服务（支持局域网地址）',
+        'Supports Alist / OpenList, Synology, QNAP, and other standard WebDAV / LAN NAS servers'
+      );
+    }
+    return tr(
+      '任意兼容 RFC 4918 的标准 WebDAV 服务器（支持 HTTPS 及局域网 HTTP）',
+      'Any RFC 4918-compliant WebDAV server (supports HTTPS and LAN HTTP)'
+    );
+  }
+
+  public static getPresetMeta(id: WebDavPresetId): WebDavPresetMeta {
+    let base: WebDavPresetMeta = WEBDAV_PRESETS[0];
+    for (let i = 0; i < WEBDAV_PRESETS.length; i++) {
+      if (WEBDAV_PRESETS[i].id === id) { base = WEBDAV_PRESETS[i]; break; }
+    }
+    return {
+      id: base.id,
+      label: WebDavSyncService.getPresetLabel(base.id),
+      defaultUrl: base.defaultUrl,
+      urlPlaceholder: WebDavSyncService.getPresetUrlPlaceholder(base.id),
+      hint: WebDavSyncService.getPresetHint(base.id)
+    };
+  }
+
+  public static getPresets(): WebDavPresetMeta[] {
+    const out: WebDavPresetMeta[] = [];
+    for (let i = 0; i < WEBDAV_PRESETS.length; i++) {
+      out.push(WebDavSyncService.getPresetMeta(WEBDAV_PRESETS[i].id));
+    }
+    return out;
   }
 
   public static getProviderDisplayName(cfg: WebDavSyncConfig): string {
-    if (cfg.preset === 'jianguoyun') { return '坚果云'; }
+    if (cfg.preset === 'jianguoyun') { return tr('坚果云', 'Jianguoyun'); }
     if (cfg.preset === 'nextcloud') { return 'Nextcloud'; }
     const host = UrlHelper.formatDisplayHost(cfg.serverUrl);
     if (host.length > 0) { return host; }
@@ -186,31 +243,31 @@ export class WebDavSyncService {
   public static validateConfig(serverUrl: string, remotePath: string, username: string): string {
     const u = serverUrl.trim();
     const lower = u.toLowerCase();
-    if (u.length === 0) { return '请填写 WebDAV 服务器地址'; }
+    if (u.length === 0) { return tr('请填写 WebDAV 服务器地址', 'Please enter a WebDAV server URL'); }
     if (!lower.startsWith('https://') && !lower.startsWith('http://')) {
-      return '服务器地址必须以 https:// 或 http:// 开头';
+      return tr('服务器地址必须以 https:// 或 http:// 开头', 'Server URL must start with https:// or http://');
     }
     if (u.indexOf('?') >= 0 || u.indexOf('#') >= 0 || u.indexOf(' ') >= 0) {
-      return '服务器地址不能包含空格、? 或 # 参数';
+      return tr('服务器地址不能包含空格、? 或 # 参数', 'Server URL cannot contain spaces, ?, or #');
     }
     const hostStart = u.indexOf('://') + 3;
     const slashAfterHost = u.indexOf('/', hostStart);
     const hostPart = slashAfterHost < 0 ? u.substring(hostStart) : u.substring(hostStart, slashAfterHost);
     if (hostPart.trim().length < 2) {
-      return '请输入有效的服务器地址';
+      return tr('请输入有效的服务器地址', 'Please enter a valid server URL');
     }
     const rp = remotePath.trim();
     if (rp.indexOf('\\') >= 0 || rp.indexOf('?') >= 0 || rp.indexOf('#') >= 0) {
-      return '远程文件路径不能包含反斜杠、? 或 #';
+      return tr('远程文件路径不能包含反斜杠、? 或 #', 'Remote path cannot contain backslashes, ?, or #');
     }
     const rpSegs = rp.split('/');
     for (let i = 0; i < rpSegs.length; i++) {
       if (rpSegs[i].trim() === '..') {
-        return '远程文件路径不能包含上级目录 ..';
+        return tr('远程文件路径不能包含上级目录 ..', 'Remote path cannot contain parent directory (..)');
       }
     }
     if (username.trim().length === 0) {
-      return '请填写账号（用户名或邮箱）';
+      return tr('请填写账号（用户名或邮箱）', 'Please enter your username or email');
     }
     return '';
   }
@@ -751,7 +808,7 @@ export class WebDavSyncService {
       if (exceededSizeLimit || text.length > MAX_PAYLOAD_BYTES) {
         return {
           statusCode: 0, body: '', etag: '', davHeader: '', allowHeader: '',
-          networkError: '云端文件超过 4 MB 限制，已中止同步以保护内存'
+          networkError: tr('云端文件超过 4 MB 限制，已中止同步以保护内存', 'Remote file exceeds 4 MB limit; sync aborted to protect memory')
         };
       }
       return {
@@ -770,7 +827,7 @@ export class WebDavSyncService {
         davHeader: '',
         allowHeader: '',
         networkError: exceededSizeLimit
-          ? '云端文件超过 4 MB 限制，已中止同步以保护内存'
+          ? tr('云端文件超过 4 MB 限制，已中止同步以保护内存', 'Remote file exceeds 4 MB limit; sync aborted to protect memory')
           : WebDavSyncService.formatNetworkError(err)
       };
     } finally {
@@ -848,36 +905,36 @@ export class WebDavSyncService {
   private static formatNetworkError(err: Object): string {
     const raw = `${err}`.toLowerCase();
     if (raw.indexOf('1007900201') >= 0 || raw.indexOf('plaintext') >= 0 || raw.indexOf('cleartext') >= 0) {
-      return '系统拦截了明文 HTTP 传输，请改用 HTTPS 地址或检查局域网安全策略';
+      return tr('系统拦截了明文 HTTP 传输，请改用 HTTPS 地址或检查局域网安全策略', 'Cleartext HTTP blocked by system; use HTTPS or check LAN security policy');
     }
     if (raw.indexOf('timeout') >= 0 || raw.indexOf('timed out') >= 0 || raw.indexOf('1007900028') >= 0) {
-      return '连接超时，请检查网络或服务器地址';
+      return tr('连接超时，请检查网络或服务器地址', 'Connection timed out; check your network or server URL');
     }
     if (raw.indexOf('ssl') >= 0 || raw.indexOf('tls') >= 0 || raw.indexOf('cert') >= 0) {
-      return 'HTTPS 证书校验失败，请检查服务器证书';
+      return tr('HTTPS 证书校验失败，请检查服务器证书', 'HTTPS certificate verification failed; check the server certificate');
     }
     if (raw.indexOf('dns') >= 0 || raw.indexOf('resolve') >= 0 || raw.indexOf('host') >= 0) {
-      return '无法解析服务器域名，请检查地址与网络连接';
+      return tr('无法解析服务器域名，请检查地址与网络连接', 'Could not resolve server host; check URL and network');
     }
-    return '网络连接失败，请检查服务器地址与网络状态';
+    return tr('网络连接失败，请检查服务器地址与网络状态', 'Network connection failed; check server URL and connection');
   }
 
   public static describeHttpFailure(statusCode: number, preset: WebDavPresetId, networkError: string): string {
     if (networkError.length > 0) { return networkError; }
     if (statusCode === 401) {
       return preset === 'jianguoyun'
-        ? '鉴权失败（401）：坚果云请使用「第三方应用密码」而非登录密码'
-        : '账号或密码错误（401），请核对凭据';
+        ? tr('鉴权失败（401）：坚果云请使用「第三方应用密码」而非登录密码', 'Authentication failed (401): use a Jianguoyun app password instead of your login password')
+        : tr('账号或密码错误（401），请核对凭据', 'Invalid username or password (401)');
     }
-    if (statusCode === 403) { return '没有目录读写权限（403），请检查账户权限或远程路径'; }
-    if (statusCode === 404) { return '服务器路径不存在（404），请检查 WebDAV 地址是否正确'; }
-    if (statusCode === 405) { return '服务器不支持 WebDAV 写入（405），请确认地址指向 WebDAV 目录'; }
-    if (statusCode === 409) { return '远程父目录不存在且无法自动创建（409），请先在网盘中创建目录'; }
-    if (statusCode === 412) { return '云端书签已被其他设备更新（412），请重试同步'; }
-    if (statusCode === 423) { return '云端文件被锁定（423），请稍后再试'; }
-    if (statusCode === 507) { return '云端网盘存储空间不足（507）'; }
-    if (statusCode >= 500) { return `WebDAV 服务器异常（${statusCode}），请稍后重试`; }
-    return `请求失败（HTTP ${statusCode}）`;
+    if (statusCode === 403) { return tr('没有目录读写权限（403），请检查账户权限或远程路径', 'Access denied (403); check account permissions or remote path'); }
+    if (statusCode === 404) { return tr('服务器路径不存在（404），请检查 WebDAV 地址是否正确', 'Server path not found (404); check the WebDAV URL'); }
+    if (statusCode === 405) { return tr('服务器不支持 WebDAV 写入（405），请确认地址指向 WebDAV 目录', 'WebDAV write not supported (405); ensure the URL points to a WebDAV folder'); }
+    if (statusCode === 409) { return tr('远程父目录不存在且无法自动创建（409），请先在网盘中创建目录', 'Remote parent folder missing and could not be created (409); create it first'); }
+    if (statusCode === 412) { return tr('云端书签已被其他设备更新（412），请重试同步', 'Cloud bookmarks were updated by another device (412); please retry'); }
+    if (statusCode === 423) { return tr('云端文件被锁定（423），请稍后再试', 'Cloud file is locked (423); please try again later'); }
+    if (statusCode === 507) { return tr('云端网盘存储空间不足（507）', 'Insufficient cloud storage space (507)'); }
+    if (statusCode >= 500) { return tr(`WebDAV 服务器异常（${statusCode}），请稍后重试`, `WebDAV server error (${statusCode}); please try again later`); }
+    return tr(`请求失败（HTTP ${statusCode}）`, `Request failed (HTTP ${statusCode})`);
   }
 
   private static async ensureParentCollections(
@@ -900,7 +957,7 @@ export class WebDavSyncService {
   public static async testConnection(cfg: WebDavSyncConfig, password: string): Promise<WebDavTestResult> {
     const validationErr = WebDavSyncService.validateConfig(cfg.serverUrl, cfg.remotePath, cfg.username);
     if (validationErr.length > 0) { return { ok: false, message: validationErr, statusCode: 0 }; }
-    if (password.length === 0) { return { ok: false, message: '请输入 WebDAV 密码或应用专用密码', statusCode: 0 }; }
+    if (password.length === 0) { return { ok: false, message: tr('请输入 WebDAV 密码或应用专用密码', 'Please enter your WebDAV or app password'), statusCode: 0 }; }
 
     const authHeader = WebDavSyncService.encodeBasicAuth(cfg.username.trim(), password);
     const fileUrl = WebDavSyncService.resolveRemoteFileUrl(cfg.serverUrl, cfg.remotePath);
@@ -915,7 +972,7 @@ export class WebDavSyncService {
       return { ok: false, message: probe.networkError, statusCode: 0 };
     }
     if (probe.statusCode === 200 || probe.statusCode === 204) {
-      return { ok: true, message: '连接成功，已检测到云端书签文件，可随时同步', statusCode: probe.statusCode };
+      return { ok: true, message: tr('连接成功，已检测到云端书签文件，可随时同步', 'Connected; cloud bookmark file found and ready to sync'), statusCode: probe.statusCode };
     }
     if (probe.statusCode === 404 || probe.statusCode === 405) {
       const baseProbe = await WebDavSyncService.sendRequest('OPTIONS', baseUrl, headers);
@@ -931,13 +988,13 @@ export class WebDavSyncService {
           return {
             ok: true,
             message: probe.statusCode === 404
-              ? '连接成功，首次同步将自动在云端创建书签文件'
-              : '连接成功，可正常执行书签同步',
+              ? tr('连接成功，首次同步将自动在云端创建书签文件', 'Connected; bookmark file will be created on first sync')
+              : tr('连接成功，可正常执行书签同步', 'Connected and ready to sync bookmarks'),
             statusCode: baseProbe.statusCode
           };
         }
         if (baseProbe.allowHeader.length > 0) {
-          return { ok: false, message: '目标地址似乎不是 WebDAV 目录（未声明 PUT/WebDAV 能力）', statusCode: baseProbe.statusCode };
+          return { ok: false, message: tr('目标地址似乎不是 WebDAV 目录（未声明 PUT/WebDAV 能力）', 'URL does not appear to be a WebDAV folder (PUT/WebDAV not advertised)'), statusCode: baseProbe.statusCode };
         }
         // 2xx OPTIONS with neither DAV nor Allow headers (e.g. generic CORS endpoint): verify via PROPFIND Depth:0
         needPropfindVerify = true;
@@ -954,13 +1011,13 @@ export class WebDavSyncService {
           return {
             ok: true,
             message: probe.statusCode === 404
-              ? '连接成功，首次同步将自动在云端创建书签文件'
-              : '连接成功，可正常执行书签同步',
+              ? tr('连接成功，首次同步将自动在云端创建书签文件', 'Connected; bookmark file will be created on first sync')
+              : tr('连接成功，可正常执行书签同步', 'Connected and ready to sync bookmarks'),
             statusCode: prop.statusCode
           };
         }
         if (prop.networkError.length === 0 && (prop.statusCode === 405 || prop.statusCode === 501)) {
-          return { ok: false, message: '目标地址似乎不是 WebDAV 目录（服务器不支持 PROPFIND）', statusCode: prop.statusCode };
+          return { ok: false, message: tr('目标地址似乎不是 WebDAV 目录（服务器不支持 PROPFIND）', 'URL does not appear to be a WebDAV folder (PROPFIND unsupported)'), statusCode: prop.statusCode };
         }
         return {
           ok: false,
@@ -1005,7 +1062,7 @@ export class WebDavSyncService {
 
     const validationErr = WebDavSyncService.validateConfig(cfg.serverUrl, cfg.remotePath, cfg.username);
     if (validationErr.length > 0) { return fail(validationErr); }
-    if (password.length === 0) { return fail('未找到已保存的 WebDAV 密码，请重新输入'); }
+    if (password.length === 0) { return fail(tr('未找到已保存的 WebDAV 密码，请重新输入', 'Saved WebDAV password not found; please enter it again')); }
 
     const authHeader = WebDavSyncService.encodeBasicAuth(cfg.username.trim(), password);
     const fileUrl = WebDavSyncService.resolveRemoteFileUrl(cfg.serverUrl, cfg.remotePath);
@@ -1025,7 +1082,7 @@ export class WebDavSyncService {
       return {
         ok: true, notModified: false, bookmarks: localBookmarks, tombstones: pruned,
         localChanged: false, etag: putRes.etag, fingerprint: currentLocalFp, syncedAt: nowMs,
-        summary: `已上传覆盖云端（共 ${localBookmarks.length} 条书签）`, error: ''
+        summary: tr(`已上传覆盖云端（共 ${localBookmarks.length} 条书签）`, `Uploaded to cloud (${localBookmarks.length} bookmarks)`), error: ''
       };
     }
 
@@ -1051,7 +1108,7 @@ export class WebDavSyncService {
           ok: true, notModified: true, bookmarks: localBookmarks, tombstones: localTombstones,
           localChanged: false, etag: getRes.etag.length > 0 ? getRes.etag : cfg.lastEtag,
           fingerprint: currentLocalFp, syncedAt: nowMs,
-          summary: `已是最新（共 ${localBookmarks.length} 条书签）`, error: ''
+          summary: tr(`已是最新（共 ${localBookmarks.length} 条书签）`, `Up to date (${localBookmarks.length} bookmarks)`), error: ''
         };
       }
       // Remote unchanged, local has pending edits -> upload with strong If-Match if available
@@ -1063,7 +1120,7 @@ export class WebDavSyncService {
         return {
           ok: true, notModified: false, bookmarks: localBookmarks, tombstones: pruned,
           localChanged: false, etag: putRes.etag, fingerprint: currentLocalFp, syncedAt: nowMs,
-          summary: `已同步至云端（共 ${localBookmarks.length} 条书签）`, error: ''
+          summary: tr(`已同步至云端（共 ${localBookmarks.length} 条书签）`, `Synced to cloud (${localBookmarks.length} bookmarks)`), error: ''
         };
       }
       // If 412 Precondition Failed, another device updated concurrently -> re-GET without If-None-Match and merge
@@ -1084,7 +1141,7 @@ export class WebDavSyncService {
 
     if (getRes.statusCode === 404) {
       if (mode === 'force_pull') {
-        return fail('云端尚未找到书签备份文件（404）');
+        return fail(tr('云端尚未找到书签备份文件（404）', 'Cloud bookmark backup not found (404)'));
       }
       remotePayload = null;
       remoteEtag = '';
@@ -1092,7 +1149,7 @@ export class WebDavSyncService {
       if (getRes.body.trim().length > 0) {
         remotePayload = WebDavSyncService.parseRemotePayload(getRes.body);
         if (remotePayload === null) {
-          return fail('云端文件格式不是 Molly 书签数据，已中止同步以保护该文件');
+          return fail(tr('云端文件格式不是 Molly 书签数据，已中止同步以保护该文件', 'Remote file is not Molly bookmark data; sync aborted to protect it'));
         }
       }
     } else {
@@ -1101,7 +1158,7 @@ export class WebDavSyncService {
 
     // 3. Force Pull path
     if (mode === 'force_pull') {
-      if (remotePayload === null) { return fail('云端书签文件为空'); }
+      if (remotePayload === null) { return fail(tr('云端书签文件为空', 'Cloud bookmark file is empty')); }
       const pulledBookmarks: BookmarkItem[] = [];
       for (let i = 0; i < remotePayload.bookmarks.length; i++) {
         const e = remotePayload.bookmarks[i];
@@ -1120,7 +1177,7 @@ export class WebDavSyncService {
       return {
         ok: true, notModified: false, bookmarks: pulledBookmarks, tombstones: pulledTombs,
         localChanged: true, etag: remoteEtag, fingerprint: pulledFp, syncedAt: nowMs,
-        summary: `已从云端覆盖恢复（共 ${pulledBookmarks.length} 条书签）`, error: ''
+        summary: tr(`已从云端覆盖恢复（共 ${pulledBookmarks.length} 条书签）`, `Restored from cloud (${pulledBookmarks.length} bookmarks)`), error: ''
       };
     }
 
@@ -1144,7 +1201,7 @@ export class WebDavSyncService {
         }
         const retryPayload = retryGet.body.trim().length > 0 ? WebDavSyncService.parseRemotePayload(retryGet.body) : null;
         if (retryGet.body.trim().length > 0 && retryPayload === null) {
-          return fail('云端文件格式不是 Molly 书签数据，已中止同步以保护该文件');
+          return fail(tr('云端文件格式不是 Molly 书签数据，已中止同步以保护该文件', 'Remote file is not Molly bookmark data; sync aborted to protect it'));
         }
         merged = WebDavSyncService.mergeBookmarks(localBookmarks, localTombstones, retryPayload, nowMs);
         if (merged.remoteChanged) {
@@ -1164,14 +1221,14 @@ export class WebDavSyncService {
     }
 
     const parts: string[] = [];
-    if (merged.addedToLocal > 0) { parts.push(`新增 ${merged.addedToLocal}`); }
-    if (merged.updatedInLocal > 0) { parts.push(`更新 ${merged.updatedInLocal}`); }
-    if (merged.removedFromLocal > 0) { parts.push(`移除 ${merged.removedFromLocal}`); }
+    if (merged.addedToLocal > 0) { parts.push(tr(`新增 ${merged.addedToLocal}`, `+${merged.addedToLocal} added`)); }
+    if (merged.updatedInLocal > 0) { parts.push(tr(`更新 ${merged.updatedInLocal}`, `${merged.updatedInLocal} updated`)); }
+    if (merged.removedFromLocal > 0) { parts.push(tr(`移除 ${merged.removedFromLocal}`, `-${merged.removedFromLocal} removed`)); }
     const summary = parts.length > 0
-      ? `同步完成（${parts.join('，')}，共 ${merged.bookmarks.length} 条）`
+      ? tr(`同步完成（${parts.join('，')}，共 ${merged.bookmarks.length} 条）`, `Synced (${parts.join(', ')}; ${merged.bookmarks.length} total)`)
       : (merged.remoteChanged
-        ? `已同步至云端（共 ${merged.bookmarks.length} 条书签）`
-        : `已是最新（共 ${merged.bookmarks.length} 条书签）`);
+        ? tr(`已同步至云端（共 ${merged.bookmarks.length} 条书签）`, `Synced to cloud (${merged.bookmarks.length} bookmarks)`)
+        : tr(`已是最新（共 ${merged.bookmarks.length} 条书签）`, `Up to date (${merged.bookmarks.length} bookmarks)`));
 
     return {
       ok: true,
@@ -1212,15 +1269,15 @@ export class WebDavSyncService {
   }
 
   public static formatRelativeSyncTime(ts: number, nowMs: number = Date.now()): string {
-    if (!Number.isFinite(ts) || ts <= 0) { return '尚未同步'; }
+    if (!Number.isFinite(ts) || ts <= 0) { return tr('尚未同步', 'Never synced'); }
     const diffSec = Math.max(0, Math.floor((nowMs - ts) / 1000));
-    if (diffSec < 45) { return '刚刚'; }
+    if (diffSec < 45) { return tr('刚刚', 'Just now'); }
     const diffMin = Math.floor(diffSec / 60);
-    if (diffMin < 60) { return `${diffMin} 分钟前`; }
+    if (diffMin < 60) { return tr(`${diffMin} 分钟前`, `${diffMin}m ago`); }
     const diffHour = Math.floor(diffMin / 60);
-    if (diffHour < 24) { return `${diffHour} 小时前`; }
+    if (diffHour < 24) { return tr(`${diffHour} 小时前`, `${diffHour}h ago`); }
     const diffDay = Math.floor(diffHour / 24);
-    if (diffDay < 30) { return `${diffDay} 天前`; }
+    if (diffDay < 30) { return tr(`${diffDay} 天前`, `${diffDay}d ago`); }
     const d = new Date(ts);
     return `${d.getMonth() + 1}/${d.getDate()}`;
   }

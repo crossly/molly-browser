@@ -7,7 +7,30 @@
         "signingConfig": "default",
         "compatibleSdkVersion": "5.0.0(12)",
         "targetSdkVersion": "26.0.1",
-        "runtimeOS": "HarmonyOS"
+        "runtimeOS": "HarmonyOS",
+        "buildOption": {
+          "arkOptions": {
+            "buildProfileFields": {
+              "DISTRIBUTION_CHANNEL": "default",
+              "ENABLE_MEDIA_SNIFFER": true
+            }
+          }
+        }
+      },
+      {
+        "name": "appgallery",
+        "signingConfig": "default",
+        "compatibleSdkVersion": "5.0.0(12)",
+        "targetSdkVersion": "26.0.1",
+        "runtimeOS": "HarmonyOS",
+        "buildOption": {
+          "arkOptions": {
+            "buildProfileFields": {
+              "DISTRIBUTION_CHANNEL": "appgallery",
+              "ENABLE_MEDIA_SNIFFER": false
+            }
+          }
+        }
       }
     ],
     "buildModeSet": [
@@ -28,6 +51,12 @@
           "name": "default",
           "applyToProducts": [
             "default"
+          ]
+        },
+        {
+          "name": "appgallery",
+          "applyToProducts": [
+            "appgallery"
           ]
         }
       ]
