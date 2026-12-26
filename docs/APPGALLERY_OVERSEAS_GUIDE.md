@@ -47,7 +47,7 @@ Molly Browser uses HarmonyOS Stage Model `buildProfileFields` combined with per-
   ```text
   • Full English & Chinese bilingual experience with automatic overseas defaults (Google Search, global speed-dial shortcuts, Nextcloud-first WebDAV presets).
   • New WebDAV Bookmark Sync with ETag incremental sync, conflict merging, and hardware-encrypted credential storage.
-  • On-device AI Anti-Ads Shield (v9 compact INT8 models) with 3 sensitivity levels and instant one-tap Undo.
+  • On-device AI Anti-Ads Shield (v11 ultra-compact INT8 models, 597 KB total) with 3 sensitivity levels and instant one-tap Undo.
   • Redesigned 46vp Liquid Glass Side Floating Dock for foldables and tablets.
   ```
 

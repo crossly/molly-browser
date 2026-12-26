@@ -8,8 +8,9 @@
 - **全量中英双语国际化 & 华为海外应用市场渠道构建（`appgallery`）**：
   - 全界面接入动态双语引擎（`I18n`），跟随系统语言自动切换简体中文 / English，海外英文环境自动启用 Google 搜索、全球常用快捷方式与 Nextcloud 优先的 WebDAV 预设；
   - 拆分 `default`（全功能版）与 `appgallery`（海外应用市场纯净版，编译期零媒体嗅探残留）双渠道构建，完善离线完整隐私政策、首次启动同意门禁与一键撤回同意。
-- **L4 端侧 AI 智能去广告净盾升级至 v9（纯 Mean-Pooling + 内容哈希归一化）**：
-  - 升级内置网络模型 `molly-net-v1.mollybin` 至 `9.0.0-distilled-compact`（`341.6 KB`，双模型总计 `840 KB`），消除 Webpack/Vite 哈希分片与主流静态 CDN / 伴生云 API 的单桶碰撞误报（Top-50 CDN 与 15 类企业业务域 0 误杀，广告召回率反向提升）。
+- **L4 端侧 AI 智能去广告净盾升级（v11 双模型治本升级，体积大幅瘦身至 597 KB）**：
+  - 升级内置网络模型 `molly-net-v1.mollybin` 至 `11.0.0-distilled-compact`（`341.6 KB`，纯 Mean-Pooling + 内容哈希归一化），全面覆盖 Top-50 CDN、世界 500 强 15 类企业子域、车企/新能源门店地图与账号服务（`webapi.amap.com`、`palm.nio.com`、华为 AppTest 等均零误杀），同时精准拦截跨站广告与自建埋点；
+  - 升级内置 DOM 模型 `molly-dom-v1.mollybin` 至 `11.0.0-distilled-tiny`（体积减半至 **`255.1 KB`**，双模型总计仅 **`596.7 KB`**）并升级 `molly_ai_l4_dom.js` 紧凑包装容器浅层语义透传，基于 Top-500 站点 + 世界 500 强车企与中国新能源前 100 网站多视口真实 DOM 重训，彻底消除百度首页 Logo、验证码 iframe、车企展车图与主流大厂核心卡片误隐藏，广告召回率同步大幅提升。
 - **纯正鸿蒙原生默认 User-Agent & HarmonyOS App Linking 直达**：
   - 将全局默认 UA 升级为系统原生 `WebviewController.getDefaultUserAgent()`（自动对齐设备形态与 HarmonyOS / ArkWeb 版本，不混入冲突的 Android 标识），开箱完美兼容华为应用市场 / AppTest 等鸿蒙生态站点；
   - 接入官方 `https://` App Linking 直达（`openLink(..., { appLinkingOnly: true })`）与 `store://` / `apptest://` 协议声明，被拦截的外部应用唤起升级为带一键「仍要打开」的操作提示条。
