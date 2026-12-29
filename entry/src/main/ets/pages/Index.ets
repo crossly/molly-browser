@@ -1050,6 +1050,10 @@ struct Index {
   }
   private onLocaleChanged(): void {
     this.downloadDirLabel = this.downloadManager.getDisplayDownloadDir();
+    this.tabHistoryTitle = tr('返回历史', 'Back History');
+    if (this.undoBannerText.length === 0) {
+      this.undoActionLabel = tr('撤销', 'Undo');
+    }
     let activeUpdated = false;
     for (let i = 0; i < this.tabs.length; i++) {
       const tab = this.tabs[i];
@@ -1104,7 +1108,7 @@ struct Index {
     this.syncState();
     this.syncGripRunning();
   }
-  private withdrawPrivacyConsent(): void {
+  private withdrawPrivacyConsent(clearLocalData: boolean = true): void {
     this.privacyAccepted = false;
     this.showPrivacySheet = false;
     this.activePanel = ActivePanelType.NONE;
@@ -1152,6 +1156,22 @@ struct Index {
         this.downloadManager.pause(dlRecs[i].guid);
       }
     }
+    if (clearLocalData) {
+      KernelOptimizer.clearBrowsingCache(this.tabs, true);
+      this.history = [];
+      StorageService.saveHistory([]);
+      this.omniboxRecent = [];
+      StorageService.saveOmniboxRecent([]);
+      this.recentlyClosedTabs = [];
+      this.activeBlockedPopups = [];
+      SitePermissionManager.resetAllPersistentOverrides();
+      this.syncSitePermissionUiState();
+      WebDavSyncService.deletePassword();
+      const cleanWebDav = createDefaultWebDavConfig();
+      this.webDavConfig = cleanWebDav;
+      this.webDavLocalDirty = false;
+      StorageService.saveWebDavConfig(cleanWebDav);
+    }
     for (let i = 0; i < this.tabs.length; i++) {
       const t = this.tabs[i];
       this.cancelAiDomInject(t.id);
@@ -1160,6 +1180,13 @@ struct Index {
       } else {
         this.detachAllWebBridges(t);
       }
+    }
+    if (clearLocalData) {
+      const fresh = this.makeTab('', false, this.settings.desktopModeDefault);
+      this.tabs = [fresh];
+      this.activeTabId = fresh.id;
+      StorageService.saveSession({ activeIndex: 0, tabs: [] });
+      StorageService.flushNow();
     }
     this.appLinkOpenSeq++;
     this.appLinkFallbackByTab.clear();
@@ -4633,7 +4660,7 @@ struct Index {
           isFirstLaunch: !this.privacyAccepted,
           onAgree: () => this.acceptPrivacyPolicy(),
           onDisagree: () => this.exitOnDisagree(),
-          onWithdrawConsent: () => this.withdrawPrivacyConsent(),
+          onWithdrawConsent: (clearLocalData: boolean) => this.withdrawPrivacyConsent(clearLocalData),
           onOpenOnlinePolicy: () => this.openOnlinePrivacyPolicy(),
           onDismiss: () => { this.showPrivacySheet = false; }
         })

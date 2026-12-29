@@ -148,7 +148,7 @@ export class StorageService {
     const list = StorageService.store.readJson<BookmarkItem[]>(K_BM);
     if (Array.isArray(list)) { return list; }
     const now = Date.now();
-    if (!I18n.isZh()) {
+    if (!I18n.isMainlandChina()) {
       return [
         { id: 'bm_1', title: 'HarmonyOS Developers', url: 'https://developer.huawei.com', createdAt: now - 3000 },
         { id: 'bm_2', title: 'MDN Web Docs', url: 'https://developer.mozilla.org', createdAt: now - 2000 },

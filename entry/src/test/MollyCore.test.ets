@@ -96,14 +96,14 @@ export default function mollyCoreTest(): void {
       expect(UrlHelper.resolveInput('about:blank', SearchEngineId.BING))
         .assertEqual('about:blank');
       expect(UrlHelper.resolveInput('javascript://comment%0Aalert(1)', SearchEngineId.BING))
-        .assertContain('https://cn.bing.com/search?q=');
+        .assertContain('bing.com/search?q=');
       expect(UrlHelper.resolveInput('   ', SearchEngineId.BING))
         .assertEqual('');
     });
 
     it('resolvesSearchQueriesAcrossEngines', 0, () => {
       const bingUrl = UrlHelper.resolveInput('harmonyos arkweb', SearchEngineId.BING);
-      expect(bingUrl).assertContain('https://cn.bing.com/search?q=');
+      expect(bingUrl).assertContain('bing.com/search?q=');
       expect(bingUrl).assertContain('harmonyos%20arkweb');
 
       const baiduUrl = UrlHelper.resolveInput('鸿蒙浏览器', SearchEngineId.BAIDU);
@@ -2051,8 +2051,10 @@ export default function mollyCoreTest(): void {
     it('switchesDefaultsAndLabelsBetweenEnglishAndChinese', 0, () => {
       I18n.setLocaleForTest('en');
       expect(I18n.isZh()).assertFalse();
+      expect(I18n.isMainlandChina()).assertFalse();
       expect(tr('中文', 'English')).assertEqual('English');
       expect(trLang(false, '中文', 'English')).assertEqual('English');
+      expect(getSearchEngineOption(SearchEngineId.BING).origin).assertEqual('https://www.bing.com');
 
       const enSettings = createDefaultSettings();
       expect(enSettings.searchEngine).assertEqual(SearchEngineId.GOOGLE);
@@ -2061,6 +2063,17 @@ export default function mollyCoreTest(): void {
       const enShortcuts = getDefaultShortcuts();
       expect(enShortcuts.length).assertEqual(DEFAULT_SHORTCUTS_GLOBAL.length);
       expect(enShortcuts[0].url).assertEqual('https://www.google.com');
+
+      // Traditional Chinese / HK/MO/TW stays Chinese UI but uses overseas global defaults
+      I18n.setLocaleForTest('zh-hant');
+      expect(I18n.isZh()).assertTrue();
+      expect(I18n.isMainlandChina()).assertFalse();
+      expect(createDefaultSettings().searchEngine).assertEqual(SearchEngineId.GOOGLE);
+      expect(createDefaultWebDavConfig().preset).assertEqual('nextcloud');
+      expect(getDefaultShortcuts()[0].url).assertEqual('https://www.google.com');
+      expect(getSearchEngineOption(SearchEngineId.BING).origin).assertEqual('https://www.bing.com');
+
+      I18n.setLocaleForTest('en');
 
       const baiduOpt = getSearchEngineOption(SearchEngineId.BAIDU);
       expect(getSearchEngineLabel(baiduOpt, false)).assertEqual('Baidu');

@@ -1,4 +1,5 @@
 import { cloneWebDavConfig, createDefaultWebDavConfig, WebDavPresetId, WebDavSyncConfig } from '../model/BrowserTypes';
+import { AppConfig } from '../model/AppConfig';
 import { createDefaultLayoutMetrics, createDefaultWindowSafeInsets, LayoutMetrics, WindowSafeInsets } from '../model/LayoutMetrics';
 import {
   BrowserPalette, fastMotion, fireHaptic, fullPageTransition, HAPTIC_TICK, inlineRevealTransition, MOTION_MICRO,
@@ -13,6 +14,7 @@ import { OverlayHeader, SectionHeaderRow, SwitchSettingRow } from './OverlayPrim
 @Component
 export struct WebDavSyncSheet {
   @StorageProp('appIsZh') isZh: boolean = I18n.isZh();
+  @StorageProp('appIsMainlandCn') isMainlandCn: boolean = I18n.isMainlandChina();
   @StorageProp('windowSafeInsets') windowSafeInsets: WindowSafeInsets = createDefaultWindowSafeInsets();
   @Prop palette: BrowserPalette;
   @Prop layout: LayoutMetrics = createDefaultLayoutMetrics();
@@ -117,9 +119,14 @@ export struct WebDavSyncSheet {
   }
 
   private orderedPresets(): WebDavPresetMeta[] {
-    const order: WebDavPresetId[] = this.isZh
-      ? ['jianguoyun', 'nextcloud', 'alist', 'custom']
-      : ['nextcloud', 'alist', 'custom', 'jianguoyun'];
+    let order: WebDavPresetId[];
+    if (this.isMainlandCn) {
+      order = ['jianguoyun', 'nextcloud', 'alist', 'custom'];
+    } else if (AppConfig.IS_APPGALLERY && !this.isZh) {
+      order = ['nextcloud', 'alist', 'custom'];
+    } else {
+      order = ['nextcloud', 'alist', 'custom', 'jianguoyun'];
+    }
     const result: WebDavPresetMeta[] = [];
     for (let i = 0; i < order.length; i++) {
       const id = order[i];
@@ -423,7 +430,12 @@ export struct WebDavSyncSheet {
               SectionHeaderRow({
                 palette: this.palette,
                 title: this.t('服务商预设', 'Server Preset'),
-                sub: this.t('支持坚果云、Nextcloud、NAS 等标准 RFC 4918 WebDAV 服务', 'Supports Nextcloud, NAS, Jianguoyun, and any RFC 4918 WebDAV server'),
+                sub: this.t(
+                  '支持坚果云、Nextcloud、NAS 等标准 RFC 4918 WebDAV 服务',
+                  (AppConfig.IS_APPGALLERY && !this.isMainlandCn)
+                    ? 'Supports Nextcloud, personal NAS, and any RFC 4918 WebDAV server'
+                    : 'Supports Nextcloud, NAS, Jianguoyun, and any RFC 4918 WebDAV server'
+                ),
                 topPad: 14
               })
               Column({ space: 10 }) {

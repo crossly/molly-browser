@@ -13,5 +13,5 @@ export class AppConfig {
   public static readonly DEVELOPER_NAME: string = 'Ricky';
   public static readonly CONTACT_EMAIL: string = 'pub2free@gmail.com';
   public static readonly PRIVACY_POLICY_URL: string = 'https://crossly.github.io/molly-browser/privacy-policy.html';
-  public static readonly PRIVACY_UPDATED_DATE: string = '2026-12-26';
+  public static readonly PRIVACY_UPDATED_DATE: string = '2026-12-29';
 }

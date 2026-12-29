@@ -88,7 +88,7 @@
       <div>
         <h1 id="title-en">Molly Browser Privacy Policy</h1>
         <h1 id="title-zh" class="hidden">茉莉浏览器（Molly）隐私政策</h1>
-        <p class="meta">Package: <code>dev.ricky.molly</code> · Developer: Ricky · Effective &amp; Updated: 2026-12-26</p>
+        <p class="meta">Package: <code>dev.ricky.molly</code> · Developer: Ricky · Effective &amp; Updated: 2026-12-29</p>
       </div>
       <button class="lang-btn" id="toggle-lang" type="button">中文 / English</button>
     </div>
@@ -104,7 +104,7 @@
       <p>If—and only if—you explicitly configure and enable WebDAV Bookmark Sync, Molly connects directly from your device to the WebDAV server URL you provide (such as Nextcloud, personal NAS, or Jianguoyun) to synchronize your bookmark file. No developer-operated relay server is involved. Your WebDAV password is stored encrypted via HarmonyOS Asset Store (<code>@kit.AssetStoreKit</code>) and can be removed at any time via <strong>Disconnect &amp; Clear Credentials</strong>.</p>
 
       <h2>3. Network Requests &amp; Third-Party Websites</h2>
-      <p>Before you tap <strong>Agree &amp; Continue</strong> on first launch, Molly initializes zero web engines and makes zero network requests. After consent, network requests are made solely to load the websites, search engines, filter-list subscriptions, or WebDAV servers you choose to access. Websites you visit are governed by their own privacy policies.</p>
+      <p>Before you tap <strong>Agree &amp; Continue</strong> on first launch, Molly initializes zero web engines and makes zero network requests. Upon consent, Molly may pre-connect to your selected default search engine for faster search response and load site icons (<code>favicon.ico</code>) for visible New Tab Page shortcuts. All other network requests are made solely to load the websites, search engines, filter-list subscriptions, or WebDAV servers you choose to access. Websites you visit are governed by their own privacy policies.</p>
 
       <h2>4. On-Device AI Content Blocker &amp; Incognito Mode</h2>
       <ul>
@@ -123,10 +123,18 @@
       <h2>6. Children's Privacy</h2>
       <p>Molly Browser is a general-purpose web browser and does not knowingly collect personal information from children or any other users.</p>
 
-      <h2>7. Your Privacy Rights &amp; Withdrawing Consent (GDPR / CCPA)</h2>
-      <p>Because Molly stores data strictly on your device and does not collect personal data on developer servers, you have direct, immediate control over all data: you can export bookmarks, clear history/cache/cookies, revoke website permissions, disconnect WebDAV, or tap <strong>Withdraw Privacy Consent</strong> anytime in <strong>Settings &rarr; Privacy Policy &amp; Permissions</strong>.</p>
+      <h2>7. Your Privacy Rights, Legal Basis &amp; Data Retention (GDPR / UK-GDPR / CCPA)</h2>
+      <ul>
+        <li><strong>Legal Basis (GDPR Art. 6):</strong> Local browsing functionality and optional on-device ergonomics rely on your explicit consent (Art. 6(1)(a)) and strictly local terminal execution requested by you.</li>
+        <li><strong>Data Retention:</strong> All browsing data stays locally on your device until you delete specific items, clear cache/cookies, withdraw consent with erasure, or uninstall Molly. If WebDAV sync is enabled, lightweight deletion tombstones expire automatically after 90 days.</li>
+        <li><strong>Direct Control &amp; Withdrawing Consent:</strong> Because Molly does not collect personal data on developer servers, you have immediate control over all data: export bookmarks, clear history/cache/cookies, revoke website permissions, disconnect WebDAV, or tap <strong>Withdraw Privacy Consent</strong> (with one-tap erasure of local history, cookies, cache, site permissions, and WebDAV credentials) anytime in <strong>Settings &rarr; Privacy Policy &amp; Permissions</strong>.</li>
+        <li><strong>Right to Lodge a Complaint:</strong> Users in the EEA, UK, or other applicable jurisdictions have the right to lodge a complaint with their local data protection supervisory authority.</li>
+      </ul>
 
-      <h2>8. Contact Us</h2>
+      <h2>8. Open-Source &amp; Filter List Attributions</h2>
+      <p>Molly Browser is built on the native HarmonyOS ArkWeb (Chromium) engine. Built-in content filtering acknowledges the EasyList community filter syntax and rules (<a href="https://easylist.to/" target="_blank" rel="noopener noreferrer">EasyList</a>, licensed under CC BY-SA 3.0 / GPLv3+).</p>
+
+      <h2>9. Contact Us</h2>
       <p>If you have any questions or privacy requests, please contact the developer:</p>
       <ul>
         <li>Developer: <strong>Ricky</strong></li>
@@ -145,7 +153,7 @@
       <p>仅在您主动填写服务器地址并开启 WebDAV 书签同步时，应用才会从您的设备直连至您自行指定的 WebDAV 服务（如 Nextcloud、个人 NAS、坚果云等），全程不经过任何开发者中转服务器。您的 WebDAV 密码由鸿蒙系统安全库（<code>@kit.AssetStoreKit</code>）硬件级加密托管，您可随时点击「断开连接并清除本地凭证」立即删除。</p>
 
       <h2>3. 网络访问与第三方网站</h2>
-      <p>在您首次启动点击「同意并继续」之前，本应用不会初始化内核，也不发起任何外网请求。同意后，应用仅在您主动访问网页、切换搜索引擎、更新规则订阅或执行 WebDAV 同步时发起网络请求；您访问的第三方网站受各自隐私政策约束。</p>
+      <p>在您首次启动点击「同意并继续」之前，本应用不会初始化内核，也不发起任何外网请求。同意后，应用会预连接您选择的默认搜索引擎以提升响应速度，并为新标签页可见快捷方式加载站点图标（<code>favicon.ico</code>）；其余网络请求仅在您主动访问网页、切换搜索引擎、更新规则订阅或执行 WebDAV 同步时发起。您访问的第三方网站受各自隐私政策约束。</p>
 
       <h2>4. 端侧 AI 网页净化与无痕浏览</h2>
       <ul>
@@ -164,10 +172,18 @@
       <h2>6. 未成年人保护</h2>
       <p>本应用为通用网页浏览工具，不会主动收集包括未成年人在内的任何用户个人身份信息。</p>
 
-      <h2>7. 您的权利与撤回同意</h2>
-      <p>您对本机所有数据拥有完全控制权，可随时导出书签、清空浏览数据、管理网站权限、断开 WebDAV，或在<strong>设置 &rarr; 隐私政策与权限说明</strong>中随时点击「撤回隐私政策同意」退出授权状态。</p>
+      <h2>7. 您的权利、合法性基础与数据留存</h2>
+      <ul>
+        <li><strong>数据处理基础：</strong>基于您的明确授权同意及纯本机终端执行。</li>
+        <li><strong>数据留存期限：</strong>所有本地数据仅保存在您的设备中，直至您主动清除、撤回同意并抹除或卸载应用；开启 WebDAV 同步后的删除墓碑记录将在 90 天后自动清理。</li>
+        <li><strong>撤回同意与一键清除：</strong>您可随时导出书签、清空浏览数据、管理网站权限、断开 WebDAV，或在<strong>设置 &rarr; 隐私政策与权限说明</strong>中点击「撤回隐私政策同意」一键同步清除本地历史、Cookie、缓存、站点权限与 WebDAV 凭证。</li>
+        <li><strong>申诉权：</strong>EEA、英国及其他适用司法辖区用户有权向当地数据保护监管机构提出申诉。</li>
+      </ul>
 
-      <h2>8. 联系我们</h2>
+      <h2>8. 开源与规则致谢</h2>
+      <p>本应用基于 HarmonyOS 原生 ArkWeb（Chromium）引擎构建；内置网页过滤规则致谢 EasyList 社区（<a href="https://easylist.to/" target="_blank" rel="noopener noreferrer">EasyList</a>，CC BY-SA 3.0 / GPLv3+）。</p>
+
+      <h2>9. 联系我们</h2>
       <ul>
         <li>开发者：<strong>Ricky</strong></li>
         <li>联系邮箱：<a href="mailto:pub2free@gmail.com">pub2free@gmail.com</a></li>

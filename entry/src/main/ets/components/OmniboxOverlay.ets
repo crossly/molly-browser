@@ -1,8 +1,9 @@
 import {
-  buildSearchUrl, CN_SEARCH_ENGINES, getSearchEngineLabel, GLOBAL_SEARCH_ENGINES, HistoryItem,
-  isValidCustomSearchTemplate, OmniboxRecentEntry, OmniboxSuggestion, resolveSearchEngineOption,
+  buildSearchUrl, CN_SEARCH_ENGINES, getOverseasGlobalSearchEngines, getSearchEngineLabel, GLOBAL_SEARCH_ENGINES,
+  HistoryItem, isValidCustomSearchTemplate, OmniboxRecentEntry, OmniboxSuggestion, resolveSearchEngineOption,
   SearchEngineId, SearchEngineOption, ToolbarPosition
 } from '../model/BrowserTypes';
+import { AppConfig } from '../model/AppConfig';
 import { createDefaultLayoutMetrics, createDefaultWindowSafeInsets, LayoutMetrics, WindowSafeInsets } from '../model/LayoutMetrics';
 import { BrowserPalette, fastMotion, fireHaptic, fullPageTransition, HAPTIC_TICK, MOTION_MICRO } from '../theme/BrowserTheme';
 import { I18n, trLang } from '../theme/I18n';
@@ -13,6 +14,7 @@ import { CircleIconBtn, ConfirmDialog, EmptyStateView, SiteFavicon } from './Ove
 export struct OmniboxOverlay {
   @StorageProp('windowSafeInsets') windowSafeInsets: WindowSafeInsets = createDefaultWindowSafeInsets();
   @StorageProp('appIsZh') @Watch('rebuildSuggestions') isZh: boolean = I18n.isZh();
+  @StorageProp('appIsMainlandCn') isMainlandCn: boolean = I18n.isMainlandChina();
   @Prop palette: BrowserPalette; @Prop toolbarPosition: ToolbarPosition = ToolbarPosition.BOTTOM;
   @Prop layout: LayoutMetrics = createDefaultLayoutMetrics(); @Prop initialUrl: string = ''; @Prop currentTitle: string = '';
   @Prop isIncognito: boolean = false; @Prop @Watch('onEngineChange') searchEngine: SearchEngineId = SearchEngineId.BAIDU;
@@ -213,10 +215,19 @@ export struct OmniboxOverlay {
 
   private quickEngines(): SearchEngineOption[] {
     const list: SearchEngineOption[] = [];
-    const first = this.isZh ? CN_SEARCH_ENGINES : GLOBAL_SEARCH_ENGINES;
-    const second = this.isZh ? GLOBAL_SEARCH_ENGINES : CN_SEARCH_ENGINES;
-    for (let i = 0; i < first.length; i++) { list.push(first[i]); }
-    for (let i = 0; i < second.length; i++) { list.push(second[i]); }
+    if (this.isMainlandCn) {
+      for (let i = 0; i < CN_SEARCH_ENGINES.length; i++) { list.push(CN_SEARCH_ENGINES[i]); }
+      for (let i = 0; i < GLOBAL_SEARCH_ENGINES.length; i++) { list.push(GLOBAL_SEARCH_ENGINES[i]); }
+    } else if (AppConfig.IS_APPGALLERY) {
+      const globalList = getOverseasGlobalSearchEngines(this.isZh);
+      for (let i = 0; i < globalList.length; i++) { list.push(globalList[i]); }
+    } else {
+      const globalList = getOverseasGlobalSearchEngines(this.isZh);
+      for (let i = 0; i < globalList.length; i++) { list.push(globalList[i]); }
+      for (let i = 0; i < CN_SEARCH_ENGINES.length; i++) {
+        if (CN_SEARCH_ENGINES[i].id !== SearchEngineId.BING) { list.push(CN_SEARCH_ENGINES[i]); }
+      }
+    }
     if (isValidCustomSearchTemplate(this.customSearchEngineTemplate)) {
       list.push(resolveSearchEngineOption(SearchEngineId.CUSTOM, this.customSearchEngineName, this.customSearchEngineTemplate));
     }

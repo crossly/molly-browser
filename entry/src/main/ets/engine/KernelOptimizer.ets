@@ -35,7 +35,7 @@ export class KernelOptimizer {
   }
 
   public static preconnectDefaultOrigins(): void {
-    const origins = I18n.isZh() ? KernelOptimizer.DEFAULT_ORIGINS_ZH : KernelOptimizer.DEFAULT_ORIGINS_GLOBAL;
+    const origins = I18n.isMainlandChina() ? KernelOptimizer.DEFAULT_ORIGINS_ZH : KernelOptimizer.DEFAULT_ORIGINS_GLOBAL;
     for (let i = 0; i < origins.length; i++) { KernelOptimizer.preconnectUrl(origins[i]); }
   }
 

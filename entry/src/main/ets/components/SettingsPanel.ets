@@ -1,7 +1,8 @@
 import {
   BrowserSettings, cloneSettings, CN_SEARCH_ENGINES, createDefaultSettings, createDefaultWebDavConfig,
-  getSearchEngineLabel, GLOBAL_SEARCH_ENGINES, isValidCustomSearchTemplate, resolveSearchEngineOption,
-  SearchEngineId, SearchEngineOption, ThemeMode, ToolbarPosition, UserAgentPresetId, WebDavSyncConfig
+  getOverseasGlobalSearchEngines, getSearchEngineLabel, GLOBAL_SEARCH_ENGINES, isValidCustomSearchTemplate,
+  resolveSearchEngineOption, SearchEngineId, SearchEngineOption, ThemeMode, ToolbarPosition, UserAgentPresetId,
+  WebDavSyncConfig
 } from '../model/BrowserTypes';
 import { ENABLE_MEDIA_SNIFFER } from 'BuildProfile';
 import { MediaSnifferSettingRow } from 'entry/ets/channel/MediaChannel';
@@ -39,6 +40,7 @@ export struct SettingsPanel {
   @StorageProp('windowSafeInsets') windowSafeInsets: WindowSafeInsets = createDefaultWindowSafeInsets();
   @StorageProp('reducedMotion') reducedMotion: boolean = false;
   @StorageProp('appIsZh') isZh: boolean = I18n.isZh();
+  @StorageProp('appIsMainlandCn') isMainlandCn: boolean = I18n.isMainlandChina();
   @Prop palette: BrowserPalette;
   @Prop @Watch('syncDraft') settings: BrowserSettings = createDefaultSettings();
   @Prop layout: LayoutMetrics = createDefaultLayoutMetrics();
@@ -434,11 +436,13 @@ export struct SettingsPanel {
               Text(this.t('默认搜索引擎', 'Default Search Engine')).fontSize(15).fontWeight(FontWeight.Medium).fontColor(this.palette.textPrimary).layoutWeight(1)
               Text(this.searchEngineLabel()).fontSize(11).fontWeight(FontWeight.Medium).fontColor(this.palette.accent).padding({ left: 8, right: 8, top: 3, bottom: 3 }).borderRadius(RADIUS_ICON_BOX).backgroundColor(this.palette.accentSoftBg)
             }.width('100%').alignItems(VerticalAlign.Center)
-            if (this.isZh) {
+            if (this.isMainlandCn) {
               this.SearchEngineTrack(() => this.t('国内常用', 'China'), CN_SEARCH_ENGINES, 4, 0)
               this.SearchEngineTrack(() => this.t('境外常用', 'Global'), GLOBAL_SEARCH_ENGINES, 6, 2)
+            } else if (AppConfig.IS_APPGALLERY) {
+              this.SearchEngineTrack(() => this.t('常用搜索引擎', 'Global'), getOverseasGlobalSearchEngines(this.isZh), 6, 0)
             } else {
-              this.SearchEngineTrack(() => this.t('境外常用', 'Global'), GLOBAL_SEARCH_ENGINES, 6, 0)
+              this.SearchEngineTrack(() => this.t('境外常用', 'Global'), getOverseasGlobalSearchEngines(this.isZh), 6, 0)
               this.SearchEngineTrack(() => this.t('国内常用', 'China'), CN_SEARCH_ENGINES, 4, 2)
             }
             Row({ space: 8 }) {

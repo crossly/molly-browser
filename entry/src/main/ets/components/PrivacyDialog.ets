@@ -12,16 +12,18 @@ export struct PrivacyDialog {
   @Prop palette: BrowserPalette;
   @Prop isFirstLaunch: boolean = true;
   @State private confirmingWithdraw: boolean = false;
+  @State private clearDataOnWithdraw: boolean = true;
   @State private showFullPolicyInline: boolean = false;
 
   onAgree: () => void = () => {};
   onDisagree: () => void = () => {};
-  onWithdrawConsent: () => void = () => {};
+  onWithdrawConsent: (clearLocalData: boolean) => void = () => {};
   onOpenOnlinePolicy: () => void = () => {};
   onDismiss: () => void = () => {};
 
   aboutToAppear(): void {
     this.confirmingWithdraw = false;
+    this.clearDataOnWithdraw = true;
     this.showFullPolicyInline = false;
   }
 
@@ -76,8 +78,8 @@ export struct PrivacyDialog {
             this.PolicyBullet(
               () => this.t('2. 网络访问与零追踪声明', '2. Network Access & Zero Tracking'),
               () => this.t(
-                '本应用仅在您同意本指引并主动访问网页、配置 WebDAV 同步或更新规则订阅时访问网络，未集成任何第三方广告、统计分析或行为追踪 SDK。',
-                'Network access occurs only after your consent and when you browse websites, sync WebDAV, or update filter subscriptions. Molly integrates zero third-party ad, analytics, or telemetry SDKs.'
+                '本应用在您同意前绝不联网。同意后，应用会预连接您选择的默认搜索引擎以加速打开，并为新标签页可见快捷方式加载站点图标（favicon.ico），其余网络请求仅在您主动浏览网页、同步 WebDAV 或更新规则订阅时发起；未集成任何第三方广告、统计分析或行为追踪 SDK。',
+                'Zero network requests occur before consent. Upon consent, Molly may pre-connect to your default search engine for faster response and load site icons (favicon.ico) for visible homepage shortcuts; all other requests occur solely when you browse websites, sync WebDAV, or update filter lists. Zero third-party ad, analytics, or telemetry SDKs.'
               )
             )
             this.PolicyBullet(
@@ -104,8 +106,15 @@ export struct PrivacyDialog {
             this.PolicyBullet(
               () => this.t('6. 您的隐私权利与撤回同意', '6. Your Rights & Withdrawing Consent'),
               () => this.t(
-                `您可随时在「设置 → 隐私政策与权限说明」中查看完整政策、撤回授权同意或清除全部本地浏览数据；如有疑问或数据权利诉求，请联系 ${AppConfig.CONTACT_EMAIL}。`,
-                `You may review this policy, withdraw consent, or clear all local browsing data anytime in Settings -> Privacy Policy & Permissions. For any privacy inquiries (including GDPR/CCPA requests), contact ${AppConfig.CONTACT_EMAIL}.`
+                `您可随时在「设置 → 隐私政策与权限说明」中查看完整政策、撤回授权同意（支持一键同时清除全部本地浏览数据与已存凭证）；如有疑问或数据权利诉求，请联系 ${AppConfig.CONTACT_EMAIL}。`,
+                `You may review this policy, clear browsing data, or withdraw consent (with one-tap local data & credential erasure) anytime in Settings -> Privacy Policy & Permissions. For GDPR/CCPA inquiries, contact ${AppConfig.CONTACT_EMAIL}.`
+              )
+            )
+            this.PolicyBullet(
+              () => this.t('7. 开源与规则致谢', '7. Open-Source & Filter Attributions'),
+              () => this.t(
+                '基于 HarmonyOS 原生 ArkWeb（Chromium）引擎构建；内置网页过滤规则兼容 EasyList 社区规范（CC BY-SA 3.0 / GPLv3+）。',
+                'Powered by the native HarmonyOS ArkWeb (Chromium) engine. Built-in content filtering acknowledges EasyList community filter rules (CC BY-SA 3.0 / GPLv3+).'
               )
             )
 
@@ -136,8 +145,8 @@ export struct PrivacyDialog {
             if (this.isFirstLaunch && this.showFullPolicyInline) {
               Column({ space: 6 }) {
                 Text(this.t(
-                  '完整权限与数据处理清单（离线完整版）：\n• 网络权限（INTERNET）：仅在您同意后用于加载您主动访问的网页、您配置的 WebDAV 服务器或您手动添加的广告过滤规则订阅。\n• 运动与握持传感器（ACCELEROMETER / DETECT_GESTURE / VIBRATE）：纯端侧实时计算单手工具栏方向与震动反馈，绝不存储或传输。\n• 位置 / 摄像头 / 麦克风：默认拒绝，仅在网页请求且经您单次或站点确认后按需授予。\n• 零第三方 SDK：未集成广告、统计分析、崩溃上报、推送或账号 SDK。\n• 数据删除与撤回：您可随时在「设置 → 清除浏览缓存与 Cookie」、书签/历史管理页或「设置 → 隐私政策与权限说明 → 撤回隐私政策同意」行使 GDPR/CCPA 权利。\n• 未成年人保护：本应用不主动收集任何个人身份信息。',
-                  'Complete Permissions & Data Handling Summary (Offline Copy):\n• Internet (INTERNET): Used only after consent to load pages you visit, connect to your chosen WebDAV server, or refresh filter lists you subscribe to.\n• Sensors & Haptics (ACCELEROMETER / DETECT_GESTURE / VIBRATE): Processed strictly on-device for adaptive one-handed UI and haptic feedback; never stored or transmitted.\n• Location / Camera / Microphone: Denied by default; requested strictly on demand when a website asks and you explicitly grant permission.\n• Zero Third-Party SDKs: No analytics, advertising, telemetry, crash-reporting, push, or account SDKs.\n• Deletion & Withdrawal Rights (GDPR / CCPA): Clear cookies/cache, bookmarks, history, or withdraw privacy consent anytime in Settings.\n• Children’s Privacy: Molly collects no personal data from anyone, including children.'
+                  '完整权限与数据处理清单（离线完整版）：\n• 网络权限（INTERNET）：同意前绝不联网；同意后用于默认搜索引擎预连接、新标签页可见快捷方式图标（favicon.ico）加载，以及您主动访问的网页、WebDAV 服务器或过滤规则订阅。\n• 运动与握持传感器（ACCELEROMETER / DETECT_GESTURE / VIBRATE）：纯端侧实时计算单手工具栏方向与震动反馈，绝不存储或传输。\n• 位置 / 摄像头 / 麦克风：默认拒绝，仅在网页请求且经您单次或站点确认后按需授予。\n• 零第三方 SDK：未集成广告、统计分析、崩溃上报、推送或账号 SDK。\n• 数据删除与撤回：您可随时在「设置 → 清除浏览缓存与 Cookie」或「撤回隐私政策同意」一键抹除本地浏览历史、Cookie、缓存、站点权限与 WebDAV 凭证，并行使 GDPR/CCPA 权利（含向当地数据监管机构申诉的权利）。\n• 未成年人保护：本应用不主动收集任何个人身份信息。',
+                  'Complete Permissions & Data Handling Summary (Offline Copy):\n• Internet (INTERNET): Zero traffic before consent. After consent, used to pre-connect your default search engine, load visible homepage shortcut icons (favicon.ico), and access pages, WebDAV servers, or filter lists you choose.\n• Sensors & Haptics (ACCELEROMETER / DETECT_GESTURE / VIBRATE): Processed strictly on-device for adaptive one-handed UI and haptic feedback; never stored or transmitted.\n• Location / Camera / Microphone: Denied by default; requested strictly on demand when a website asks and you explicitly grant permission.\n• Zero Third-Party SDKs: No analytics, advertising, telemetry, crash-reporting, push, or account SDKs.\n• Deletion & Withdrawal Rights (GDPR / CCPA): Clear cookies/cache, bookmarks, history, or withdraw privacy consent (with one-tap full local data & credential wipe) anytime in Settings. EEA/UK users also have the right to lodge a complaint with their local data protection supervisory authority.\n• Children’s Privacy: Molly collects no personal data from anyone, including children.'
                 )).fontSize(11.5).lineHeight(17).fontColor(this.palette.textSecondary).width('100%')
                 Text(this.t(
                   `在线完整版地址（同意前不自动联网）：${AppConfig.PRIVACY_POLICY_URL}`,
@@ -164,31 +173,49 @@ export struct PrivacyDialog {
         if (this.isFirstLaunch) {
           Row({ space: 10 }) {
             Button(this.t('不同意并退出', 'Decline & Exit'))
-              .height(40).layoutWeight(1).fontSize(14).fontWeight(FontWeight.Medium).fontColor(this.palette.textPrimary)
-              .backgroundColor(this.palette.chipBg).borderRadius(20).padding({ left: 10, right: 10 })
+              .height(40).layoutWeight(1).fontSize(13.5).fontWeight(FontWeight.Medium).fontColor(this.palette.textPrimary)
+              .backgroundColor(this.palette.chipBg).borderRadius(20).padding({ left: 8, right: 8 })
+              .labelStyle({ maxLines: 1, minFontSize: 10.5, maxFontSize: 13.5, overflow: TextOverflow.Ellipsis })
               .onClick(() => this.onDisagree())
             Button(this.t('同意并继续', 'Agree & Continue'))
-              .height(40).layoutWeight(1).fontSize(14).fontWeight(FontWeight.Medium).fontColor(this.palette.onAccent)
-              .backgroundColor(this.palette.accent).borderRadius(20).padding({ left: 10, right: 10 })
+              .height(40).layoutWeight(1).fontSize(13.5).fontWeight(FontWeight.Medium).fontColor(this.palette.onAccent)
+              .backgroundColor(this.palette.accent).borderRadius(20).padding({ left: 8, right: 8 })
+              .labelStyle({ maxLines: 1, minFontSize: 10.5, maxFontSize: 13.5, overflow: TextOverflow.Ellipsis })
               .onClick(() => this.onAgree())
           }.width('100%').padding({ top: 4 })
         } else if (this.confirmingWithdraw) {
-          Column({ space: 8 }) {
+          Column({ space: 9 }) {
             Text(this.t(
               '确认撤回隐私政策同意？撤回后将立即停止网页加载与本地传感器，并返回首次授权页面。',
               'Withdraw privacy consent? Web browsing and local sensors will pause immediately and return to the consent screen.'
             )).fontSize(12).lineHeight(17).fontColor(this.palette.danger).width('100%')
+            Row({ space: 8 }) {
+              Checkbox({ name: 'clearDataOnWithdraw' })
+                .select(this.clearDataOnWithdraw)
+                .selectedColor(this.palette.danger)
+                .width(18).height(18)
+                .hitTestBehavior(HitTestMode.None)
+              Text(this.t(
+                '同时清除本地浏览记录、Cookie、缓存、站点权限与 WebDAV 凭证',
+                'Also erase local history, cookies, cache, site permissions & WebDAV credentials'
+              )).fontSize(11.5).lineHeight(16).fontColor(this.palette.textPrimary).layoutWeight(1)
+            }
+            .width('100%').alignItems(VerticalAlign.Center)
+            .onClick(() => { this.clearDataOnWithdraw = !this.clearDataOnWithdraw; })
             Row({ space: 10 }) {
               Button(this.t('取消', 'Cancel'))
                 .height(38).layoutWeight(1).fontSize(13.5).fontWeight(FontWeight.Medium).fontColor(this.palette.textPrimary)
-                .backgroundColor(this.palette.chipBg).borderRadius(19)
+                .backgroundColor(this.palette.chipBg).borderRadius(19).padding({ left: 8, right: 8 })
+                .labelStyle({ maxLines: 1, minFontSize: 11, maxFontSize: 13.5, overflow: TextOverflow.Ellipsis })
                 .onClick(() => { this.confirmingWithdraw = false; })
-              Button(this.t('确认撤回', 'Confirm Withdraw'))
+              Button(this.t('确认撤回', 'Withdraw'))
                 .height(38).layoutWeight(1).fontSize(13.5).fontWeight(FontWeight.Medium).fontColor(this.palette.onDanger)
-                .backgroundColor(this.palette.danger).borderRadius(19)
+                .backgroundColor(this.palette.danger).borderRadius(19).padding({ left: 8, right: 8 })
+                .labelStyle({ maxLines: 1, minFontSize: 11, maxFontSize: 13.5, overflow: TextOverflow.Ellipsis })
                 .onClick(() => {
+                  const shouldClear = this.clearDataOnWithdraw;
                   this.confirmingWithdraw = false;
-                  this.onWithdrawConsent();
+                  this.onWithdrawConsent(shouldClear);
                 })
             }.width('100%')
           }

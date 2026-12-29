@@ -589,7 +589,7 @@ export class DownloadManager {
         rec.state = 'failed';
         rec.speedBytesPerSec = 0;
         if (rec.failReason.length === 0) {
-          rec.failReason = tr('链接已过期或受防盗链限制，请回原网页刷新重嗅', 'Link expired or blocked by hotlink protection; refresh the page and retry');
+          rec.failReason = tr('链接已过期或受防盗链限制，请回原网页刷新后重试', 'Link expired or blocked by hotlink protection; refresh the page and retry');
         }
         this.lastNotifyAt.delete(guid);
         this.persistRecords();
@@ -885,7 +885,7 @@ export class DownloadManager {
         } else if (idleTimedOut) {
           rec.failReason = tr('下载连接超时，请检查网络后重试', 'Download timed out; check your network and retry');
         } else if (statusCode === 401 || statusCode === 403 || statusCode === 404 || isErrorPage) {
-          rec.failReason = tr('链接已过期或受防盗链限制，请回原网页刷新重嗅', 'Link expired or blocked by hotlink protection; refresh the page and retry');
+          rec.failReason = tr('链接已过期或受防盗链限制，请回原网页刷新后重试', 'Link expired or blocked by hotlink protection; refresh the page and retry');
         } else {
           rec.failReason = tr(`下载失败（状态码 ${statusCode}），点击可重试`, `Download failed (HTTP ${statusCode}); tap to retry`);
         }
@@ -927,7 +927,7 @@ export class DownloadManager {
         } else if (idleTimedOut) {
           rec.failReason = tr('下载连接超时，请检查网络后重试', 'Download timed out; check your network and retry');
         } else if (expectedMedia && DownloadManager.isSuspiciousErrorMime(responseMime)) {
-          rec.failReason = tr('链接已过期或受防盗链限制，请回原网页刷新重嗅', 'Link expired or blocked by hotlink protection; refresh the page and retry');
+          rec.failReason = tr('链接已过期或受防盗链限制，请回原网页刷新后重试', 'Link expired or blocked by hotlink protection; refresh the page and retry');
         } else {
           rec.failReason = tr('网络异常导致下载中断，点击可重试', 'Network error interrupted download; tap to retry');
         }

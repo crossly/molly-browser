@@ -55,8 +55,24 @@ export const SEARCH_ENGINES: SearchEngineOption[] = [
   { id: SearchEngineId.DUCKDUCKGO, name: 'DuckDuckGo', nameEn: 'DuckDuckGo', queryPrefix: 'https://duckduckgo.com/?q=', origin: 'https://duckduckgo.com', region: 'global' },
   { id: SearchEngineId.YAHOO, name: 'Yahoo', nameEn: 'Yahoo', queryPrefix: 'https://search.yahoo.com/search?p=', origin: 'https://search.yahoo.com', region: 'global' }
 ];
+export const BING_GLOBAL_OPTION: SearchEngineOption = {
+  id: SearchEngineId.BING,
+  name: '必应',
+  nameEn: 'Bing',
+  queryPrefix: 'https://www.bing.com/search?q=',
+  origin: 'https://www.bing.com',
+  region: 'global'
+};
 export const CN_SEARCH_ENGINES: SearchEngineOption[] = SEARCH_ENGINES.filter((e: SearchEngineOption) => e.region === 'cn');
 export const GLOBAL_SEARCH_ENGINES: SearchEngineOption[] = SEARCH_ENGINES.filter((e: SearchEngineOption) => e.region === 'global');
+
+export function getOverseasGlobalSearchEngines(isZh: boolean = I18n.isZh()): SearchEngineOption[] {
+  const google = SEARCH_ENGINES.find((e: SearchEngineOption) => e.id === SearchEngineId.GOOGLE)!;
+  const googleHk = SEARCH_ENGINES.find((e: SearchEngineOption) => e.id === SearchEngineId.GOOGLE_HK)!;
+  const ddg = SEARCH_ENGINES.find((e: SearchEngineOption) => e.id === SearchEngineId.DUCKDUCKGO)!;
+  const yahoo = SEARCH_ENGINES.find((e: SearchEngineOption) => e.id === SearchEngineId.YAHOO)!;
+  return isZh ? [google, googleHk, BING_GLOBAL_OPTION, ddg, yahoo] : [google, BING_GLOBAL_OPTION, ddg, yahoo];
+}
 
 export function getSearchEngineLabel(opt: SearchEngineOption, isZh: boolean = I18n.isZh()): string {
   return isZh ? opt.name : opt.nameEn;
@@ -92,8 +108,8 @@ export const DEFAULT_SHORTCUTS_GLOBAL: QuickShortcut[] = [
   { id: 'sc_ohos', title: 'HarmonyOS', url: 'https://developer.huawei.com', monogram: 'H', accentColor: '#0A59F7' }
 ];
 
-export function getDefaultShortcuts(isZh: boolean = I18n.isZh()): QuickShortcut[] {
-  return isZh ? DEFAULT_SHORTCUTS : DEFAULT_SHORTCUTS_GLOBAL;
+export function getDefaultShortcuts(isMainlandCn: boolean = I18n.isMainlandChina()): QuickShortcut[] {
+  return isMainlandCn ? DEFAULT_SHORTCUTS : DEFAULT_SHORTCUTS_GLOBAL;
 }
 
 export type AdBlockAiMode = 'safe' | 'balanced' | 'aggressive';
@@ -147,7 +163,7 @@ export function createDefaultSettings(): BrowserSettings {
     autoHideToolbar: true,
     pullToRefreshEnabled: true,
     themeMode: ThemeMode.SYSTEM,
-    searchEngine: I18n.isZh() ? SearchEngineId.BAIDU : SearchEngineId.GOOGLE,
+    searchEngine: I18n.isMainlandChina() ? SearchEngineId.BAIDU : SearchEngineId.GOOGLE,
     customSearchEngineName: '',
     customSearchEngineTemplate: '',
     renderMode: RenderModeSetting.BALANCED_SINGLE,
@@ -226,11 +242,11 @@ export interface WebDavSyncConfig {
   lastSyncedFingerprint: string;
 }
 export function createDefaultWebDavConfig(): WebDavSyncConfig {
-  const zh = I18n.isZh();
+  const cn = I18n.isMainlandChina();
   return {
     enabled: false,
-    preset: zh ? 'jianguoyun' : 'nextcloud',
-    serverUrl: zh ? 'https://dav.jianguoyun.com/dav/' : 'https://',
+    preset: cn ? 'jianguoyun' : 'nextcloud',
+    serverUrl: cn ? 'https://dav.jianguoyun.com/dav/' : 'https://',
     remotePath: 'Molly/molly-bookmarks-v1.json',
     username: '',
     autoSync: true,
@@ -342,7 +358,10 @@ export class BrowserTab {
   }
 }
 
-export function getSearchEngineOption(id: SearchEngineId): SearchEngineOption {
+export function getSearchEngineOption(id: SearchEngineId, isMainlandCn: boolean = I18n.isMainlandChina()): SearchEngineOption {
+  if (id === SearchEngineId.BING && !isMainlandCn) {
+    return BING_GLOBAL_OPTION;
+  }
   return SEARCH_ENGINES.find((e: SearchEngineOption) => e.id === id) ?? SEARCH_ENGINES[0];
 }
 

@@ -45,14 +45,10 @@
     ],
     "querySchemes": [
       "tg", "whatsapp", "twitter", "x", "instagram", "youtube", "reddit", "discord",
-      "mailto", "tel", "sms",
-      "weixin", "wechat", "mqq", "qq", "wemeet",
-      "alipay", "taobao", "tmall", "tbopen", "openapp.jdmobile", "pinduoduo",
-      "bilibili", "weibo", "sinaweibo", "douyin", "snssdk1128", "xhsdiscover", "xhslink", "zhihu",
-      "baiduboxapp", "amapuri", "iosamap", "baidumap",
-      "ctrip", "youku", "iqiyi", "qqmusic", "cloudmusic", "kugou", "ximalaya",
-      "meituan", "dianping",
-      "store", "apptest", "hiapplink", "hiapp", "appmarket"
+      "fb", "fb-messenger", "tiktok", "snssdk1233", "spotify", "linkedin", "slack", "zoomus", "geo",
+      "mailto", "tel", "sms", "market",
+      "store", "hiapplink", "appmarket",
+      "weixin", "wechat", "alipay", "bilibili"
     ],
     "abilities": [
       {
