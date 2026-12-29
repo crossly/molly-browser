@@ -104,7 +104,7 @@ jobs:
           fi
 
           mkdir -p dist
-          ASSET_NAME="Molly-v${VERSION}-b${BUILD}-release-unsigned.hap"
+          ASSET_NAME="Molly-v${VERSION}-release-unsigned.hap"
           cp "$HAP" "dist/${ASSET_NAME}"
           (cd dist && sha256sum "${ASSET_NAME}" > SHA256SUMS.txt)
 
@@ -126,7 +126,7 @@ jobs:
           SHA=$(awk '{print $1}' dist/SHA256SUMS.txt)
 
           {
-            echo "## 茉莉浏览器 · Molly ${VERSION} (Build ${BUILD} / \`${VCODE}\`)"
+            echo "## 茉莉浏览器 · Molly ${VERSION} (\`${VCODE}\`)"
             echo ""
             echo "### 产物说明"
             echo "- 文件：\`${ASSET}\`（**Release 未签名包 / Unsigned HAP**，已开启混淆优化，不含私钥签名）"
@@ -165,7 +165,7 @@ jobs:
               EXTRA_FLAGS="--prerelease"
             fi
             gh release create "$TAG" "dist/${ASSET}" "dist/SHA256SUMS.txt" \
-              --title "Molly ${TAG} (Build ${BUILD})" \
+              --title "Molly ${TAG}" \
               --notes-file release-notes.md \
               $EXTRA_FLAGS
           fi

@@ -1,7 +1,16 @@
 # Changelog · 茉莉浏览器 (Molly)
 
-版本编码规范：`versionCode = MAJOR * 1_000_000 + MINOR * 10_000 + PATCH * 100 + BUILD`  
-后续迭代可通过 `node scripts/bump-version.mjs [build|patch|minor|major]` 自动同步更新 `AppScope/app.json5` 与 `AppVersion.ets`。
+版本管理规范（[CalVer](https://calver.org/) `YYYY.0M.0D.MICRO`，如 `2026.12.29.0`）：  
+`versionCode = YYYY * 1_000_000 + MM * 10_000 + DD * 100 + MICRO`（严格递增且符合 HarmonyOS 32 位整型上限）。  
+后续迭代可通过 `node scripts/bump-version.mjs [auto|micro]` 自动同步更新 `AppScope/app.json5` 与 `AppVersion.ets`。
+
+## v2026.12.29.0 (`versionCode: 2026122900`)
+### 版本体系升级与工程规范
+- **正式迁移至 [CalVer](https://calver.org/) 版本管理规范（`YYYY.0M.0D.MICRO`）**：
+  - 将版本号统一为 `YYYY.0M.0D.MICRO`（本版 `2026.12.29.0`），`versionCode` 升级为严格单调递增的 32 位整型公式 `YYYY * 1_000_000 + MM * 10_000 + DD * 100 + MICRO`（本版 `2026122900`，符合 HarmonyOS `AppScope/app.json5` 四段数字版本与 32 位上限规范）；
+  - 升级 `scripts/bump-version.mjs` 支持 CalVer 自动递增（当日重复发布自动 `MICRO + 1`，亦支持 `micro`、`--date=YYYY-MM-DD`、`--set=YYYY.0M.0D.MICRO`），同步更新 `.github/workflows/release.yml` 产物命名与 Release Notes 提取逻辑、`README.md` 及 `MollyCore.test.ets` CalVer 不变量单测。
+- **建立三设备全形态强制验收规范（`AGENTS.md`）**：
+  - 固化 **Mate 90 Pro**（直板 `compact_phone`）、**Pura X View**（16:10 宽屏直板 `wide_phone`）、**Mate X8**（大折叠屏 `fold_expanded`）三台模拟器全形态视觉与 `hilog` 审计流程，并已完成 `v2026.12.29.0` 全三台设备实机验收（0 崩溃、0 `JSERROR`，完整承接 `v1.6.3` 零硬编码 v13 AI 净盾与视频嗅探去重能力）。
 
 ## v1.6.3 · Build 1 (`versionCode: 1060301`)
 ### 新增功能与 AI 净盾重大升级

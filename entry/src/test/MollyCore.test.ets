@@ -312,6 +312,16 @@ export default function mollyCoreTest(): void {
       expect(sanitized).assertEqual('Mozilla/5.0 Evil Test');
       expect(UserAgentManager.resolveUserAgent(UserAgentPresetId.CUSTOM, '\r\n\0\t \u200b中文', false))
         .assertEqual(UserAgentManager.getHarmonyNativeUa());
+
+      // CalVer (YYYY.0M.0D.MICRO) & monotonic 32-bit HarmonyOS versionCode invariants
+      const cvMatch = /^(\d{4})\.(0[1-9]|1[0-2])\.(0[1-9]|[12]\d|3[01])\.(\d{1,2})$/.exec(AppVersion.VERSION_NAME);
+      expect(cvMatch !== null).assertTrue();
+      if (cvMatch !== null) {
+        const expectedCode = Number(cvMatch[1]) * 1_000_000 + Number(cvMatch[2]) * 10_000 + Number(cvMatch[3]) * 100 + Number(cvMatch[4]);
+        expect(AppVersion.VERSION_CODE).assertEqual(expectedCode);
+        expect(AppVersion.BUILD_NUMBER).assertEqual(Number(cvMatch[4]));
+        expect(AppVersion.VERSION_CODE <= 2147483647).assertTrue();
+      }
     });
   });
 

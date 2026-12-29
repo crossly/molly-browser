@@ -180,10 +180,11 @@ hvigorw assembleHap --mode module -p module=entry@default -p product=default -p 
 产物位于 `entry/build/default/outputs/default/entry-default-unsigned.hap`（配置本地签名后同步生成 `entry-default-signed.hap`）。
 
 ### 版本号管理
-版本编码遵循 `versionCode = MAJOR * 1_000_000 + MINOR * 10_000 + PATCH * 100 + BUILD`，可通过脚本同步更新 `AppScope/app.json5` 与 `entry/src/main/ets/model/AppVersion.ets`：
+项目采用 [CalVer](https://calver.org/) 日历版本号规范 **`YYYY.0M.0D.MICRO`**（如 `2026.12.29.0`），对应单调递增 32 位 `versionCode = YYYY * 1_000_000 + MM * 10_000 + DD * 100 + MICRO`，可通过脚本自动同步更新 `AppScope/app.json5` 与 `entry/src/main/ets/model/AppVersion.ets`：
 
 ```bash
-node scripts/bump-version.mjs [build|patch|minor|major]
+node scripts/bump-version.mjs              # 自动按当天日期生成 YYYY.0M.0D.0（当日已有版本则 MICRO + 1）
+node scripts/bump-version.mjs micro        # 当前日期下 MICRO + 1
 ```
 
 ---
@@ -191,8 +192,8 @@ node scripts/bump-version.mjs [build|patch|minor|major]
 ## 自动发布（GitHub Actions）
 
 项目已配置 [`.github/workflows/release.yml`](.github/workflows/release.yml)：
-- **触发方式**：推送形如 `v*` 的版本 Tag（如 `v1.6.0`），或在 GitHub Actions 页面手动触发 `workflow_dispatch`。
-- **自动产出**：在 `ubuntu-latest` 上安装 HarmonyOS CLI 工具链，执行 `ohpm install --all` 与 `hvigorw assembleHap ... -p buildMode=release --no-daemon`，生成 **Release 未签名包**（`Molly-v<version>-b<build>-release-unsigned.hap`）与 `SHA256SUMS.txt`，自动创建/更新对应的 GitHub Release 并附带对应版本变更日志。
+- **触发方式**：推送形如 `v*` 的版本 Tag（如 `v2026.12.29.0`），或在 GitHub Actions 页面手动触发 `workflow_dispatch`。
+- **自动产出**：在 `ubuntu-latest` 上安装 HarmonyOS CLI 工具链，执行 `ohpm install --all` 与 `hvigorw assembleHap ... -p buildMode=release --no-daemon`，生成 **Release 未签名包**（`Molly-v<version>-release-unsigned.hap`）与 `SHA256SUMS.txt`，自动创建/更新对应的 GitHub Release 并附带对应版本变更日志。
 
 ---
 
