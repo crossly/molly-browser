@@ -14,8 +14,8 @@ import {
 import { ENABLE_MEDIA_SNIFFER } from 'BuildProfile';
 import { AppConfig } from '../model/AppConfig';
 import {
-  ChromeViewportMetrics, classifyFormFactor, createDefaultLayoutMetrics, createDefaultWindowSafeInsets,
-  LayoutMetrics, layoutMetricsEqual, resolveChromeViewportMetrics, resolveLayoutMetrics,
+  BrowserViewportMetrics, classifyFormFactor, createDefaultLayoutMetrics, createDefaultWindowSafeInsets,
+  LayoutMetrics, layoutMetricsEqual, resolveBrowserViewportMetrics, resolveLayoutMetrics,
   resolveSnackbarLayout, SnackbarLayoutMetrics, WindowSafeInsets
 } from '../model/LayoutMetrics';
 import {
@@ -52,7 +52,7 @@ import { FaviconService } from '../services/FaviconService';
 import { DownloadManager, DownloadRecord } from '../services/DownloadManager';
 import { AdBlockSubscriptionService, SubscriptionFetchResult } from '../services/AdBlockSubscriptionService';
 import { GripAwarenessService, GripHand, GripState } from '../services/GripAwarenessService';
-import { ChromeToolbar } from '../components/ChromeToolbar';
+import { BrowserToolbar } from '../components/BrowserToolbar';
 import { OmniboxOverlay } from '../components/OmniboxOverlay';
 import { NewTabPage } from '../components/NewTabPage';
 import { TabSwitcherOverlay } from '../components/TabSwitcherOverlay';
@@ -189,7 +189,7 @@ struct Index {
   @State @Watch('syncViewport') isFullScreenVideo: boolean = false;
   @State detectedHand: GripHand = 'right';
   @State @Watch('syncViewport') layout: LayoutMetrics = createDefaultLayoutMetrics();
-  @State viewport: ChromeViewportMetrics = resolveChromeViewportMetrics(
+  @State viewport: BrowserViewportMetrics = resolveBrowserViewportMetrics(
     createDefaultLayoutMetrics(), createDefaultWindowSafeInsets(), ToolbarPosition.BOTTOM, true, true, true, false, false
   );
   @State isPageScrolled: boolean = false;
@@ -343,7 +343,7 @@ struct Index {
     const active = this.activeTab();
     if (active !== null && !active.isNewTab && active.isReaderMode && active.isControllerAttached) { this.toggleReader(); return true; }
     if (active !== null && !active.isNewTab && active.canGoBack && active.isControllerAttached) {
-      active.lastChromeNavAt = Date.now();
+      active.lastBrowserNavAt = Date.now();
       this.withCtrl((c: webview.WebviewController) => { c.backward(); this.isToolbarVisible = true; this.isToolbarCollapsed = false; this.isToolbarManuallyCollapsed = false; }); return true;
     }
     return false;
@@ -380,7 +380,7 @@ struct Index {
     return tab;
   }
   private syncViewport(): void {
-    this.viewport = resolveChromeViewportMetrics(
+    this.viewport = resolveBrowserViewportMetrics(
       this.layout, this.windowSafeInsets, this.settings.toolbarPosition, this.settings.autoHideToolbar,
       this.isToolbarVisible, this.activeIsNewTab, this.isFullScreenVideo, this.showFindBar,
       this.settings.sideFloatingToolbar, this.isElementPickerActive
@@ -1223,7 +1223,7 @@ struct Index {
       this.showAdBlockRulesSheet || this.showSiteSettingsOverlay || this.showWebDavSyncSheet;
   }
 
-  private isChromeStatusBarMode(): boolean {
+  private isShellStatusBarMode(): boolean {
     const isTop = this.viewport.effectiveToolbarPosition === ToolbarPosition.TOP;
     return this.activeIsNewTab || this.activeLoadError.length > 0 || this.hasFullScreenOverlay() ||
       (isTop && this.viewport.effectiveToolbarVisible);
@@ -1231,7 +1231,7 @@ struct Index {
 
   private effectiveStatusBarBg(): string {
     if (this.isFullScreenVideo) { return '#000000'; }
-    if (this.isChromeStatusBarMode()) { return this.palette.pageBg; }
+    if (this.isShellStatusBarMode()) { return this.palette.pageBg; }
     return StatusBarColorEngine.resolveEffectiveStatusBarColor(
       this.activePageThemeColor, this.activePageThemeNativeDark, this.palette, this.settings.forceWebDark
     );
@@ -1244,7 +1244,7 @@ struct Index {
     let contentColor: string;
     if (immersiveDark) {
       darkStatusBar = true; contentColor = '#FFFFFF';
-    } else if (this.isChromeStatusBarMode()) {
+    } else if (this.isShellStatusBarMode()) {
       darkStatusBar = this.palette.isDark; contentColor = this.palette.textPrimary;
     } else {
       const light = StatusBarColorEngine.isLightColor(this.effectiveStatusBarBg());
@@ -1952,7 +1952,7 @@ struct Index {
     const prevHost = active.committedHost.length > 0 ? active.committedHost : UrlHelper.formatDisplayHost(active.url);
     const nextDisplayHost = UrlHelper.formatDisplayHost(url);
     active.navSeq++;
-    active.lastChromeNavAt = Date.now();
+    active.lastBrowserNavAt = Date.now();
     if (prevHost !== nextDisplayHost) {
       active.themeColor = '';
       active.themeColorNativeDark = false;
@@ -3639,9 +3639,9 @@ struct Index {
   }
 
   private resolveUndoSnackbarLayout(): SnackbarLayoutMetrics {
-    const hasBlockingChrome = this.showTabSwitcher || this.activePanel !== ActivePanelType.NONE ||
+    const hasBlockingOverlay = this.showTabSwitcher || this.activePanel !== ActivePanelType.NONE ||
       this.showDownloads || this.showAdBlockRulesSheet || this.showSiteSettingsOverlay || this.showWebDavSyncSheet;
-    const bottomMargin = this.showTabSwitcher ? 68 : (hasBlockingChrome ? 16 : this.viewport.snackbarBottomMargin);
+    const bottomMargin = this.showTabSwitcher ? 68 : (hasBlockingOverlay ? 16 : this.viewport.snackbarBottomMargin);
     const sideDockVisible = !this.isFullScreenVideo && !this.isElementPickerActive && !this.showFindBar;
     const sideDockBtnCount = 3 + (!this.activeIsNewTab ? 2 : 0) +
       (!this.activeIsNewTab && ENABLE_MEDIA_SNIFFER && this.settings.mediaSnifferEnabled && this.activeSniffedMediaCount > 0 ? 1 : 0);
@@ -3649,7 +3649,7 @@ struct Index {
       this.layout, this.windowSafeInsets, this.viewport,
       this.settings.smartAdaptiveLayout, this.undoLockedHand,
       this.settings.sideDockRatioY, bottomMargin,
-      hasBlockingChrome, sideDockVisible, 6 + sideDockBtnCount * 40
+      hasBlockingOverlay, sideDockVisible, 6 + sideDockBtnCount * 40
     );
   }
 
@@ -3783,9 +3783,9 @@ struct Index {
           }
           let isNavGesture = false;
           try { isNavGesture = req.isRequestGesture(); } catch (_ge) {}
-          const isRecentChromeNav = tab.lastChromeNavAt > 0 && (Date.now() - tab.lastChromeNavAt) < 4000;
+          const isRecentBrowserNav = tab.lastBrowserNavAt > 0 && (Date.now() - tab.lastBrowserNavAt) < 4000;
           const sitePopupDecision = SitePermissionManager.resolveDecision(tab.url, 'popups', tab.isIncognito);
-          const allowAiRedirect = tab.hasCommittedPage && !isNavGesture && !isRecentChromeNav && sitePopupDecision !== 'allow';
+          const allowAiRedirect = tab.hasCommittedPage && !isNavGesture && !isRecentBrowserNav && sitePopupDecision !== 'allow';
           const decision = AdBlocker.evaluateMainFrameRedirect(tab.id, u, tab.url, tab.isIncognito, allowAiRedirect);
           if (decision.blocked) {
             tab.blockedCount = decision.reason === 'ai_redirect'
@@ -3800,7 +3800,7 @@ struct Index {
               : tr(`已拦截广告跳转（${host}）`, `Blocked ad redirect (${host})`);
             this.showUndo(msg, () => {
               AdBlocker.allowSiteTemporarily(targetTab.id, blockedUrl);
-              targetTab.lastChromeNavAt = Date.now();
+              targetTab.lastBrowserNavAt = Date.now();
               if (targetTab.isControllerAttached) {
                 try { targetTab.controller.loadUrl(blockedUrl); } catch (_err) {}
               }
@@ -4185,7 +4185,7 @@ struct Index {
               customSearchEngineName: this.settings.customSearchEngineName, customSearchEngineTemplate: this.settings.customSearchEngineTemplate,
               toolbarPosition: this.viewport.effectiveToolbarPosition,
               shortcuts: this.shortcuts,
-              bottomClearance: this.viewport.chromeBottomAboveSafe,
+              bottomClearance: this.viewport.toolbarBottomAboveSafe,
               safeLeft: this.windowSafeInsets.safeLeft, safeRight: this.windowSafeInsets.safeRight,
               layout: this.layout,
               onSearchBarTap: () => this.openOmnibox(), onOpenUrl: (u: string) => this.navigate(u),
@@ -4274,9 +4274,9 @@ struct Index {
         }
       }
 
-      // 3. Chrome Single-Row Toolbar (direct sibling in root Stack — zero .position() so expandSafeArea & sibling hit-blocking both work 100% natively)
+      // 3. Molly Single-Row Toolbar (direct sibling in root Stack — zero .position() so expandSafeArea & sibling hit-blocking both work 100% natively)
       if (!this.isFullScreenVideo && !this.isElementPickerActive && !(this.showFindBar && this.viewport.effectiveToolbarPosition === ToolbarPosition.SIDE_FLOATING)) {
-        ChromeToolbar({
+        BrowserToolbar({
           palette: this.palette, toolbarPosition: this.viewport.effectiveToolbarPosition, isVisible: this.viewport.effectiveToolbarVisible,
           viewport: this.viewport, reducedMotion: this.reducedMotion, currentUrl: this.activeUrl, isNewTab: this.activeIsNewTab,
           isLoading: this.activeIsLoading, progress: this.activeProgress, canGoBack: this.activeCanGoBack, canGoForward: this.activeCanGoForward,
@@ -4293,8 +4293,8 @@ struct Index {
           onCollapseToCapsule: () => this.collapseToolbarToCapsule(),
           onCollapsedTap: () => this.expandToolbarFromCapsule(),
           onScrollToTop: () => this.scrollActivePageToTop(),
-          onBack: () => this.withCtrl((c: webview.WebviewController) => { if (c.accessBackward()) { const a = this.activeTab(); if (a !== null) { a.lastChromeNavAt = Date.now(); } c.backward(); this.isToolbarVisible = true; this.isToolbarCollapsed = false; this.isToolbarManuallyCollapsed = false; } }),
-          onForward: () => this.withCtrl((c: webview.WebviewController) => { if (c.accessForward()) { const a = this.activeTab(); if (a !== null) { a.lastChromeNavAt = Date.now(); } c.forward(); this.isToolbarVisible = true; this.isToolbarCollapsed = false; this.isToolbarManuallyCollapsed = false; } }),
+          onBack: () => this.withCtrl((c: webview.WebviewController) => { if (c.accessBackward()) { const a = this.activeTab(); if (a !== null) { a.lastBrowserNavAt = Date.now(); } c.backward(); this.isToolbarVisible = true; this.isToolbarCollapsed = false; this.isToolbarManuallyCollapsed = false; } }),
+          onForward: () => this.withCtrl((c: webview.WebviewController) => { if (c.accessForward()) { const a = this.activeTab(); if (a !== null) { a.lastBrowserNavAt = Date.now(); } c.forward(); this.isToolbarVisible = true; this.isToolbarCollapsed = false; this.isToolbarManuallyCollapsed = false; } }),
           onBackLongPress: () => this.openTabHistory(false), onForwardLongPress: () => this.openTabHistory(true),
           onReloadOrStop: () => this.reloadOrStop(), onOmniboxTap: () => this.openOmnibox(),
           onSiteInfoTap: () => { this.prepareOverlay(); this.syncSitePermissionUiState(false, true); this.showSiteInfo = true; },
@@ -4306,7 +4306,7 @@ struct Index {
         })
       }
 
-      // 5. Find-in-Page Bar (direct sibling at same anchor edge as ChromeToolbar)
+      // 5. Find-in-Page Bar (direct sibling at same anchor edge as BrowserToolbar)
       if (this.showFindBar) {
         FindInPageBar({
           palette: this.palette, toolbarPosition: this.viewport.effectiveToolbarPosition, layout: this.layout,
@@ -4350,7 +4350,7 @@ struct Index {
         })
       }
 
-      // 7. Chrome 3-Dot Overflow Menu
+      // 7. Molly Overflow Menu
       if (this.showOverflowMenu) {
         OverflowMenu({
           palette: this.palette, toolbarPosition: this.viewport.effectiveToolbarPosition,
@@ -4633,7 +4633,7 @@ struct Index {
       if (this.showTabHistorySheet) {
         TabHistorySheet({
           palette: this.palette, title: this.tabHistoryTitle, entries: this.tabHistoryEntries, isIncognito: this.activeIsIncognito, layout: this.layout,
-          onSelectStep: (step: number) => this.withCtrl((c: webview.WebviewController) => { const a = this.activeTab(); if (a !== null) { a.lastChromeNavAt = Date.now(); } c.backOrForward(step); this.isToolbarVisible = true; this.isToolbarCollapsed = false; this.isToolbarManuallyCollapsed = false; }), onDismiss: () => { this.showTabHistorySheet = false; }
+          onSelectStep: (step: number) => this.withCtrl((c: webview.WebviewController) => { const a = this.activeTab(); if (a !== null) { a.lastBrowserNavAt = Date.now(); } c.backOrForward(step); this.isToolbarVisible = true; this.isToolbarCollapsed = false; this.isToolbarManuallyCollapsed = false; }), onDismiss: () => { this.showTabHistorySheet = false; }
         })
       }
       if (this.showTabQuickActions) {

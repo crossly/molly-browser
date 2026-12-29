@@ -15,7 +15,7 @@ import { ResourceAccelerator } from '../main/ets/engine/ResourceAccelerator';
 import { UserAgentManager } from '../main/ets/engine/UserAgentManager';
 import { AppVersion } from '../main/ets/model/AppVersion';
 import {
-  buildWindowSafeInsets, classifyFormFactor, isSideFloatingSupported, layoutMetricsEqual, resolveChromeViewportMetrics,
+  buildWindowSafeInsets, classifyFormFactor, isSideFloatingSupported, layoutMetricsEqual, resolveBrowserViewportMetrics,
   resolveLayoutMetrics, resolveSnackbarLayout, resolveWidthBreakpoint, shouldImmersiveTopForFormFactor
 } from '../main/ets/model/LayoutMetrics';
 import { AdBlocker } from '../main/ets/engine/AdBlocker';
@@ -240,8 +240,8 @@ export default function mollyCoreTest(): void {
   });
 
   describe('UserAgentManagerTest', () => {
-    it('providesValidHarmonyNativeAndChromeUserAgents', 0, () => {
-      expect(UserAgentManager.CHROME_VERSION.startsWith('134.')).assertTrue();
+    it('providesValidHarmonyNativeAndStandardUserAgents', 0, () => {
+      expect(UserAgentManager.BLINK_COMPAT_VERSION.startsWith('134.')).assertTrue();
 
       const defaultMobileUa = UserAgentManager.getUserAgent(false);
       expect(defaultMobileUa).assertEqual(UserAgentManager.getHarmonyNativeUa());
@@ -252,16 +252,16 @@ export default function mollyCoreTest(): void {
       expect(defaultMobileUa).assertContain(AppVersion.UA_TOKEN);
       expect(defaultMobileUa.indexOf('Android') >= 0).assertFalse();
 
-      const chromeMobileUa = UserAgentManager.resolveUserAgent(UserAgentPresetId.CHROME_MOBILE, '', false);
-      expect(chromeMobileUa).assertEqual(UserAgentManager.CHROME_MOBILE_UA);
-      expect(chromeMobileUa).assertContain('Chrome/134.');
-      expect(chromeMobileUa).assertContain(AppVersion.UA_TOKEN);
-      expect(chromeMobileUa).assertContain('Mobile');
-      expect(chromeMobileUa).assertContain('Android');
-      expect(chromeMobileUa).assertContain('AppleWebKit/537.36');
+      const standardMobileUa = UserAgentManager.resolveUserAgent(UserAgentPresetId.STANDARD_MOBILE, '', false);
+      expect(standardMobileUa).assertEqual(UserAgentManager.STANDARD_MOBILE_UA);
+      expect(standardMobileUa).assertContain('Chrome/134.');
+      expect(standardMobileUa).assertContain(AppVersion.UA_TOKEN);
+      expect(standardMobileUa).assertContain('Mobile');
+      expect(standardMobileUa).assertContain('Android');
+      expect(standardMobileUa).assertContain('AppleWebKit/537.36');
 
       const desktopUa = UserAgentManager.getUserAgent(true);
-      expect(desktopUa).assertEqual(UserAgentManager.CHROME_DESKTOP_UA);
+      expect(desktopUa).assertEqual(UserAgentManager.DESKTOP_UA);
       expect(desktopUa).assertContain('Chrome/134.');
       expect(desktopUa).assertContain(AppVersion.UA_TOKEN);
       expect(desktopUa).assertContain('X11; Linux x86_64');
@@ -283,7 +283,7 @@ export default function mollyCoreTest(): void {
       expect(hybridUa).assertContain('ArkWeb/');
       expect(hybridUa).assertContain('Safari/537.36');
       expect(hybridUa).assertContain(AppVersion.UA_TOKEN);
-      expect(UserAgentManager.resolveUserAgent(UserAgentPresetId.HARMONY_COMPAT, '', true)).assertEqual(UserAgentManager.CHROME_DESKTOP_UA);
+      expect(UserAgentManager.resolveUserAgent(UserAgentPresetId.HARMONY_COMPAT, '', true)).assertEqual(UserAgentManager.DESKTOP_UA);
 
       const builtPhone = UserAgentManager.buildHarmonyCompatUa(
         'Mozilla/5.0 (Phone; OpenHarmony 7.0) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/144.0.0.0 Safari/537.36 ArkWeb/7.0.0.117 Mobile'
@@ -380,7 +380,7 @@ export default function mollyCoreTest(): void {
       expect(shouldImmersiveTopForFormFactor('wide_phone', true)).assertFalse();
     });
 
-    it('resolvesChromeViewportMetricsAcrossNavAndToolbarModes', 0, () => {
+    it('resolvesBrowserViewportMetricsAcrossNavAndToolbarModes', 0, () => {
       const compactLayout = resolveLayoutMetrics(376, 809, 'compact_phone');
       const wideLayout = resolveLayoutMetrics(440, 744, 'wide_phone');
       const landLayout = resolveLayoutMetrics(809, 376, 'phone_landscape');
@@ -389,7 +389,7 @@ export default function mollyCoreTest(): void {
       const gestureInsets = buildWindowSafeInsets(39, 0, 0, 0, 28, 39, 0, 0, false);
       expect(gestureInsets.navMode).assertEqual('gesture');
       expect(gestureInsets.isPortraitThreeButton).assertFalse();
-      const bfVisible = resolveChromeViewportMetrics(compactLayout, gestureInsets, ToolbarPosition.BOTTOM_FIXED, true, true, false, false, false);
+      const bfVisible = resolveBrowserViewportMetrics(compactLayout, gestureInsets, ToolbarPosition.BOTTOM_FIXED, true, true, false, false, false);
       expect(bfVisible.toolbarExpandBottom).assertTrue();
       expect(bfVisible.fixedToolbarHeight).assertEqual(48);
       expect(bfVisible.webPadBottom).assertEqual(48);
@@ -398,7 +398,7 @@ export default function mollyCoreTest(): void {
       expect(bfVisible.sheetExpandBottom).assertTrue();
       expect(bfVisible.sheetContentBottomPad).assertEqual(20);
 
-      const bfHidden = resolveChromeViewportMetrics(compactLayout, gestureInsets, ToolbarPosition.BOTTOM_FIXED, true, false, false, false, false);
+      const bfHidden = resolveBrowserViewportMetrics(compactLayout, gestureInsets, ToolbarPosition.BOTTOM_FIXED, true, false, false, false, false);
       expect(bfHidden.webPadBottom).assertEqual(0);
       expect(bfHidden.shouldExpandWebBottom).assertTrue();
 
@@ -406,7 +406,7 @@ export default function mollyCoreTest(): void {
       const threeBtnInsets = buildWindowSafeInsets(39, 44, 0, 0, 0, 39, 0, 0, false);
       expect(threeBtnInsets.navMode).assertEqual('three_button');
       expect(threeBtnInsets.isPortraitThreeButton).assertTrue();
-      const bfThree = resolveChromeViewportMetrics(compactLayout, threeBtnInsets, ToolbarPosition.BOTTOM_FIXED, true, true, false, false, false);
+      const bfThree = resolveBrowserViewportMetrics(compactLayout, threeBtnInsets, ToolbarPosition.BOTTOM_FIXED, true, true, false, false, false);
       expect(bfThree.toolbarExpandBottom).assertFalse();
       expect(bfThree.shouldExpandWebBottom).assertFalse();
       expect(bfThree.sheetExpandBottom).assertFalse();
@@ -420,34 +420,34 @@ export default function mollyCoreTest(): void {
       expect(landInsets.safeTop).assertEqual(0);
       expect(landInsets.safeLeft).assertEqual(40);
       expect(landInsets.safeRight).assertEqual(0);
-      const landMetrics = resolveChromeViewportMetrics(landLayout, landInsets, ToolbarPosition.BOTTOM, true, true, false, false, false);
+      const landMetrics = resolveBrowserViewportMetrics(landLayout, landInsets, ToolbarPosition.BOTTOM, true, true, false, false, false);
       expect(landMetrics.toolbarLeftPad).assertEqual(40);
       expect(landMetrics.toolbarRightPad).assertEqual(10);
       expect(landMetrics.shouldExpandWebTop).assertFalse();
 
       // 4. TOP toolbar mode: visible clears top toolbar; hidden keeps top safe area for dynamic status-bar color fusion
-      const topMetrics = resolveChromeViewportMetrics(wideLayout, gestureInsets, ToolbarPosition.TOP, true, true, false, false, false);
+      const topMetrics = resolveBrowserViewportMetrics(wideLayout, gestureInsets, ToolbarPosition.TOP, true, true, false, false, false);
       expect(topMetrics.shouldExpandWebTop).assertFalse();
       expect(topMetrics.webPadTop).assertEqual(52);
       expect(topMetrics.menuTopMargin).assertEqual(60);
-      const topNtpMetrics = resolveChromeViewportMetrics(wideLayout, gestureInsets, ToolbarPosition.TOP, true, true, true, false, false);
+      const topNtpMetrics = resolveBrowserViewportMetrics(wideLayout, gestureInsets, ToolbarPosition.TOP, true, true, true, false, false);
       expect(topNtpMetrics.webPadTop).assertEqual(52);
-      const topWideHidden = resolveChromeViewportMetrics(wideLayout, gestureInsets, ToolbarPosition.TOP, true, false, false, false, false);
+      const topWideHidden = resolveBrowserViewportMetrics(wideLayout, gestureInsets, ToolbarPosition.TOP, true, false, false, false, false);
       expect(topWideHidden.shouldExpandWebTop).assertFalse();
       expect(topWideHidden.shouldExpandWebBottom).assertTrue();
       expect(topWideHidden.webPadTop).assertEqual(0);
       expect(topWideHidden.showImmersiveTopScrim).assertFalse();
-      const topCompactHidden = resolveChromeViewportMetrics(compactLayout, gestureInsets, ToolbarPosition.TOP, true, false, false, false, false);
+      const topCompactHidden = resolveBrowserViewportMetrics(compactLayout, gestureInsets, ToolbarPosition.TOP, true, false, false, false, false);
       expect(topCompactHidden.shouldExpandWebTop).assertFalse();
       expect(topCompactHidden.webPadTop).assertEqual(0);
 
       // 5. Wide phone bottom mode: top keeps safe area (color-fused) while bottom remains full immersive; fullscreen video expands top
-      const wideBottom = resolveChromeViewportMetrics(wideLayout, gestureInsets, ToolbarPosition.BOTTOM, true, true, false, false, false);
+      const wideBottom = resolveBrowserViewportMetrics(wideLayout, gestureInsets, ToolbarPosition.BOTTOM, true, true, false, false, false);
       expect(wideBottom.shouldExpandWebTop).assertFalse();
       expect(wideBottom.shouldExpandWebBottom).assertTrue();
       expect(wideBottom.showImmersiveTopScrim).assertFalse();
       expect(wideBottom.webPadBottom).assertEqual(0);
-      const fullVideo = resolveChromeViewportMetrics(wideLayout, gestureInsets, ToolbarPosition.BOTTOM, true, true, false, true, false);
+      const fullVideo = resolveBrowserViewportMetrics(wideLayout, gestureInsets, ToolbarPosition.BOTTOM, true, true, false, true, false);
       expect(fullVideo.shouldExpandWebTop).assertTrue();
     });
   });
@@ -1466,7 +1466,7 @@ export default function mollyCoreTest(): void {
 
       // Wide phone + sideFloatingToolbar=true -> SIDE_FLOATING with 0 top/bottom chrome padding, top safe color fusion, bottom full immersion
       const wideLayout = resolveLayoutMetrics(440, 744, 'wide_phone');
-      const wideVp = resolveChromeViewportMetrics(wideLayout, gestureInsets, ToolbarPosition.TOP, true, true, false, false, false, true);
+      const wideVp = resolveBrowserViewportMetrics(wideLayout, gestureInsets, ToolbarPosition.TOP, true, true, false, false, false, true);
       expect(wideVp.effectiveToolbarPosition).assertEqual(ToolbarPosition.SIDE_FLOATING);
       expect(wideVp.webPadTop).assertEqual(0);
       expect(wideVp.webPadBottom).assertEqual(0);
@@ -1479,7 +1479,7 @@ export default function mollyCoreTest(): void {
       // Cutout side margins propagate cleanly into sideDockLeftMargin / sideDockRightMargin
       const cutoutInsets = buildWindowSafeInsets(36, 0, 0, 0, 20, 0, 28, 0, false);
       const foldLayout = resolveLayoutMetrics(749, 776, 'fold_expanded');
-      const foldVp = resolveChromeViewportMetrics(foldLayout, cutoutInsets, ToolbarPosition.BOTTOM_FIXED, true, true, false, false, false, true);
+      const foldVp = resolveBrowserViewportMetrics(foldLayout, cutoutInsets, ToolbarPosition.BOTTOM_FIXED, true, true, false, false, false, true);
       expect(foldVp.effectiveToolbarPosition).assertEqual(ToolbarPosition.SIDE_FLOATING);
       expect(foldVp.webPadTop).assertEqual(0);
       expect(foldVp.webPadBottom).assertEqual(0);
@@ -1490,15 +1490,15 @@ export default function mollyCoreTest(): void {
 
       // Narrow straight phone / folded outer screen -> seamlessly falls back to user's saved ToolbarPosition (TOP or BOTTOM_FIXED)
       const compactLayout = resolveLayoutMetrics(366, 809, 'compact_phone');
-      const compactTop = resolveChromeViewportMetrics(compactLayout, gestureInsets, ToolbarPosition.TOP, true, true, false, false, false, true);
+      const compactTop = resolveBrowserViewportMetrics(compactLayout, gestureInsets, ToolbarPosition.TOP, true, true, false, false, false, true);
       expect(compactTop.effectiveToolbarPosition).assertEqual(ToolbarPosition.TOP);
       expect(compactTop.webPadTop).assertLarger(0);
-      const compactFixed = resolveChromeViewportMetrics(compactLayout, gestureInsets, ToolbarPosition.BOTTOM_FIXED, true, true, false, false, false, true);
+      const compactFixed = resolveBrowserViewportMetrics(compactLayout, gestureInsets, ToolbarPosition.BOTTOM_FIXED, true, true, false, false, false, true);
       expect(compactFixed.effectiveToolbarPosition).assertEqual(ToolbarPosition.BOTTOM_FIXED);
       expect(compactFixed.webPadBottom).assertLarger(0);
 
       // Adaptive grip snackbar positioning: mirrors button on left hand, anchors to holding edge on wide/side-dock, avoids low side dock
-      const compactBottomVp = resolveChromeViewportMetrics(compactLayout, gestureInsets, ToolbarPosition.BOTTOM, true, true, false, false, false, false);
+      const compactBottomVp = resolveBrowserViewportMetrics(compactLayout, gestureInsets, ToolbarPosition.BOTTOM, true, true, false, false, false, false);
       const compactLeftSb = resolveSnackbarLayout(compactLayout, gestureInsets, compactBottomVp, true, 'left', 0.72, compactBottomVp.snackbarBottomMargin, false, true, 206);
       expect(compactLeftSb.mirrorActionLeft).assertTrue();
       expect(compactLeftSb.alignContent).assertEqual(Alignment.Bottom);
@@ -1531,17 +1531,17 @@ export default function mollyCoreTest(): void {
       expect(wideRightLowDock.marginLeft + wideRightLowDock.widthVp + wideRightLowDock.marginRight <= wideLayout.widthVp).assertTrue();
 
       // Find-in-page bar truly floats over the webpage without pushing up/down the web viewport in any toolbar mode
-      const findBottomVp = resolveChromeViewportMetrics(compactLayout, gestureInsets, ToolbarPosition.BOTTOM, true, true, false, false, true, false);
+      const findBottomVp = resolveBrowserViewportMetrics(compactLayout, gestureInsets, ToolbarPosition.BOTTOM, true, true, false, false, true, false);
       expect(findBottomVp.webPadBottom).assertEqual(0);
       expect(findBottomVp.shouldExpandWebBottom).assertTrue();
-      expect(findBottomVp.chromeBottomAboveSafe).assertEqual(58);
-      const findSideVp = resolveChromeViewportMetrics(wideLayout, gestureInsets, ToolbarPosition.BOTTOM, true, true, false, false, true, true);
+      expect(findBottomVp.toolbarBottomAboveSafe).assertEqual(58);
+      const findSideVp = resolveBrowserViewportMetrics(wideLayout, gestureInsets, ToolbarPosition.BOTTOM, true, true, false, false, true, true);
       expect(findSideVp.webPadBottom).assertEqual(0);
       expect(findSideVp.shouldExpandWebBottom).assertTrue();
-      expect(findSideVp.chromeBottomAboveSafe).assertEqual(58);
-      const findTopVp = resolveChromeViewportMetrics(compactLayout, gestureInsets, ToolbarPosition.TOP, true, true, false, false, true, false);
+      expect(findSideVp.toolbarBottomAboveSafe).assertEqual(58);
+      const findTopVp = resolveBrowserViewportMetrics(compactLayout, gestureInsets, ToolbarPosition.TOP, true, true, false, false, true, false);
       expect(findTopVp.webPadTop).assertEqual(0);
-      expect(findTopVp.chromeTopBelowSafe).assertEqual(58);
+      expect(findTopVp.toolbarTopBelowSafe).assertEqual(58);
     });
   });
 
@@ -2084,7 +2084,7 @@ export default function mollyCoreTest(): void {
       expect(UserAgentManager.getPresetTag(UserAgentPresetId.HARMONY_NATIVE)).assertEqual('Default');
       expect(UserAgentManager.getPresetName(UserAgentPresetId.HARMONY_COMPAT)).assertEqual('HarmonyOS Hybrid');
       expect(UserAgentManager.getPresetTag(UserAgentPresetId.HARMONY_COMPAT)).assertEqual('Hybrid');
-      expect(UserAgentManager.getPresetName(UserAgentPresetId.CHROME_DESKTOP)).assertEqual('Desktop Mode');
+      expect(UserAgentManager.getPresetName(UserAgentPresetId.DESKTOP)).assertEqual('Desktop Mode');
       expect(WebDavSyncService.getPresetLabel('jianguoyun')).assertEqual('Jianguoyun');
 
       I18n.setLocaleForTest('zh');
@@ -2098,7 +2098,7 @@ export default function mollyCoreTest(): void {
       expect(UserAgentManager.getPresetTag(UserAgentPresetId.HARMONY_NATIVE)).assertEqual('默认');
       expect(UserAgentManager.getPresetName(UserAgentPresetId.HARMONY_COMPAT)).assertEqual('鸿蒙融合模式');
       expect(UserAgentManager.getPresetTag(UserAgentPresetId.HARMONY_COMPAT)).assertEqual('融合');
-      expect(UserAgentManager.getPresetName(UserAgentPresetId.CHROME_DESKTOP)).assertEqual('桌面电脑模式');
+      expect(UserAgentManager.getPresetName(UserAgentPresetId.DESKTOP)).assertEqual('桌面电脑模式');
       expect(WebDavSyncService.getPresetLabel('jianguoyun')).assertEqual('坚果云');
 
       // Scoped offline archive file:// URL validation

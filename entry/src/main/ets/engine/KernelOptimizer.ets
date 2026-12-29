@@ -25,7 +25,7 @@ export class KernelOptimizer {
     });
     KernelOptimizer.runSafe(() => { webview.WebviewController.enableWholeWebPageDrawing(); });
     KernelOptimizer.runSafe(() => { webview.WebviewController.initializeWebEngine(); KernelOptimizer.initialized = true; });
-    UserAgentManager.applyGlobalChromeUserAgent();
+    UserAgentManager.applyGlobalUserAgent();
     KernelOptimizer.runSafe(() => {
       const f = new webview.BackForwardCacheSupportedFeatures();
       f.nativeEmbed = false; f.mediaTakeOver = false;

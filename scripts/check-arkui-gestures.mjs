@@ -84,7 +84,7 @@ function lineNumberAt(text, idx) {
 
 const errors = [];
 let checkedModifiers = 0;
-let chromeToolbarInlinePanCount = 0;
+let browserToolbarInlinePanCount = 0;
 
 for (const file of walkFiles(SRC_DIR, ['.ets'])) {
   const rel = path.relative(ROOT, file);
@@ -103,16 +103,16 @@ for (const file of walkFiles(SRC_DIR, ['.ets'])) {
         `[NON-INLINE GESTURE] ${rel}:${line} — .${match[1]}(...) must receive an inline ArkUI gesture literal ` +
         `(e.g. PanGesture(...)), NOT a helper call, variable, or ternary expression. Found: ${snippet}`
       );
-    } else if (rel.endsWith('ChromeToolbar.ets') && argHead.startsWith('PanGesture(')) {
-      chromeToolbarInlinePanCount++;
+    } else if (rel.endsWith('BrowserToolbar.ets') && argHead.startsWith('PanGesture(')) {
+      browserToolbarInlinePanCount++;
     }
   }
 }
 
-if (chromeToolbarInlinePanCount < 5) {
+if (browserToolbarInlinePanCount < 5) {
   errors.push(
-    `[MISSING TOOLBAR GESTURES] Expected >= 5 inline PanGesture(...) bindings in ChromeToolbar.ets ` +
-    `(native bottom/side + fallback bottom/side + fixed top/bottom), found ${chromeToolbarInlinePanCount}.`
+    `[MISSING TOOLBAR GESTURES] Expected >= 5 inline PanGesture(...) bindings in BrowserToolbar.ets ` +
+    `(native bottom/side + fallback bottom/side + fixed top/bottom), found ${browserToolbarInlinePanCount}.`
   );
 }
 
@@ -138,5 +138,5 @@ if (errors.length > 0) {
 
 console.log(
   `ArkUI Gesture Guard PASSED: ${checkedModifiers} gesture modifier(s) verified inline ` +
-  `(ChromeToolbar inline PanGestures: ${chromeToolbarInlinePanCount}).`
+  `(BrowserToolbar inline PanGestures: ${browserToolbarInlinePanCount}).`
 );

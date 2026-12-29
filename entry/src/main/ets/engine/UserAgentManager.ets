@@ -12,10 +12,10 @@ export interface UserAgentPreset {
 }
 
 export class UserAgentManager {
-  public static readonly CHROME_VERSION: string = '134.0.6998.135';
-  public static readonly CHROME_MOBILE_UA: string =
+  public static readonly BLINK_COMPAT_VERSION: string = '134.0.6998.135';
+  public static readonly STANDARD_MOBILE_UA: string =
     `Mozilla/5.0 (Linux; Android 14; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/134.0.6998.135 Mobile Safari/537.36 ${AppVersion.UA_TOKEN}`;
-  public static readonly CHROME_DESKTOP_UA: string =
+  public static readonly DESKTOP_UA: string =
     `Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/134.0.6998.135 Safari/537.36 ${AppVersion.UA_TOKEN}`;
   private static readonly SAFARI_IPHONE_UA: string =
     'Mozilla/5.0 (iPhone; CPU iPhone OS 18_3 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.3 Mobile/15E148 Safari/604.1';
@@ -38,8 +38,8 @@ export class UserAgentManager {
   public static readonly PRESETS: UserAgentPreset[] = [
     { id: UserAgentPresetId.HARMONY_NATIVE, name: '鸿蒙原生模式', tag: '默认', userAgent: UserAgentManager.HARMONY_NATIVE_FALLBACK_UA },
     { id: UserAgentPresetId.HARMONY_COMPAT, name: '鸿蒙融合模式', tag: '融合', userAgent: UserAgentManager.HARMONY_COMPAT_FALLBACK_UA },
-    { id: UserAgentPresetId.CHROME_DESKTOP, name: '桌面电脑模式', tag: '桌面', userAgent: UserAgentManager.CHROME_DESKTOP_UA },
-    { id: UserAgentPresetId.CHROME_MOBILE, name: '标准移动模式', tag: '移动', userAgent: UserAgentManager.CHROME_MOBILE_UA },
+    { id: UserAgentPresetId.DESKTOP, name: '桌面电脑模式', tag: '桌面', userAgent: UserAgentManager.DESKTOP_UA },
+    { id: UserAgentPresetId.STANDARD_MOBILE, name: '标准移动模式', tag: '移动', userAgent: UserAgentManager.STANDARD_MOBILE_UA },
     { id: UserAgentPresetId.SAFARI_IPHONE, name: '移动兼容 A', tag: 'WebKit', userAgent: UserAgentManager.SAFARI_IPHONE_UA },
     { id: UserAgentPresetId.SAFARI_MAC, name: '桌面兼容 B', tag: '桌面', userAgent: UserAgentManager.SAFARI_MAC_UA },
     { id: UserAgentPresetId.EDGE_MOBILE, name: '移动兼容 C', tag: '移动', userAgent: UserAgentManager.EDGE_MOBILE_UA },
@@ -147,13 +147,13 @@ export class UserAgentManager {
     UserAgentManager.activePresetId = presetId;
     UserAgentManager.customUserAgent = UserAgentManager.sanitizeUserAgent(customUa);
     if (applyToEngine) {
-      UserAgentManager.applyGlobalChromeUserAgent();
+      UserAgentManager.applyGlobalUserAgent();
     }
   }
 
   public static getPresetName(id: UserAgentPresetId): string {
-    if (id === UserAgentPresetId.CHROME_MOBILE) { return tr('标准移动模式', 'Standard Mobile'); }
-    if (id === UserAgentPresetId.CHROME_DESKTOP) { return tr('桌面电脑模式', 'Desktop Mode'); }
+    if (id === UserAgentPresetId.STANDARD_MOBILE) { return tr('标准移动模式', 'Standard Mobile'); }
+    if (id === UserAgentPresetId.DESKTOP) { return tr('桌面电脑模式', 'Desktop Mode'); }
     if (id === UserAgentPresetId.SAFARI_IPHONE) { return tr('移动兼容 A', 'Mobile Compat A'); }
     if (id === UserAgentPresetId.SAFARI_MAC) { return tr('桌面兼容 B', 'Desktop Compat B'); }
     if (id === UserAgentPresetId.EDGE_MOBILE) { return tr('移动兼容 C', 'Mobile Compat C'); }
@@ -167,8 +167,8 @@ export class UserAgentManager {
   public static getPresetTag(id: UserAgentPresetId): string {
     if (id === UserAgentPresetId.HARMONY_NATIVE) { return tr('默认', 'Default'); }
     if (id === UserAgentPresetId.HARMONY_COMPAT) { return tr('融合', 'Hybrid'); }
-    if (id === UserAgentPresetId.CHROME_MOBILE) { return tr('移动', 'Mobile'); }
-    if (id === UserAgentPresetId.CHROME_DESKTOP) { return tr('桌面', 'Desktop'); }
+    if (id === UserAgentPresetId.STANDARD_MOBILE) { return tr('移动', 'Mobile'); }
+    if (id === UserAgentPresetId.DESKTOP) { return tr('桌面', 'Desktop'); }
     if (id === UserAgentPresetId.SAFARI_IPHONE) { return 'WebKit'; }
     if (id === UserAgentPresetId.SAFARI_MAC) { return tr('桌面', 'Desktop'); }
     if (id === UserAgentPresetId.EDGE_MOBILE) { return tr('移动', 'Mobile'); }
@@ -203,7 +203,7 @@ export class UserAgentManager {
     tabDesktopOverride: boolean
   ): string {
     if (tabDesktopOverride) {
-      return UserAgentManager.isWebKitPreset(presetId) ? UserAgentManager.SAFARI_MAC_UA : UserAgentManager.CHROME_DESKTOP_UA;
+      return UserAgentManager.isWebKitPreset(presetId) ? UserAgentManager.SAFARI_MAC_UA : UserAgentManager.DESKTOP_UA;
     }
     if (presetId === UserAgentPresetId.CUSTOM) {
       const trimmed = UserAgentManager.sanitizeUserAgent(customUa);
@@ -226,12 +226,12 @@ export class UserAgentManager {
     if (isDesktopOverride) {
       return UserAgentManager.isWebKitPreset(UserAgentManager.activePresetId)
         ? UserAgentManager.getPresetName(UserAgentPresetId.SAFARI_MAC)
-        : UserAgentManager.getPresetName(UserAgentPresetId.CHROME_DESKTOP);
+        : UserAgentManager.getPresetName(UserAgentPresetId.DESKTOP);
     }
     return UserAgentManager.getPresetName(UserAgentManager.activePresetId);
   }
 
-  public static applyGlobalChromeUserAgent(): void {
+  public static applyGlobalUserAgent(): void {
     const nextUa = UserAgentManager.resolveUserAgent(UserAgentManager.activePresetId, UserAgentManager.customUserAgent, false);
     if (nextUa === UserAgentManager.lastAppliedGlobalUa) { return; }
     try {

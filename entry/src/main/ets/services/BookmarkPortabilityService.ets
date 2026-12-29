@@ -44,16 +44,16 @@ export interface BookmarkImportResult {
   message: string;
 }
 
-interface ChromeJsonNode {
+interface ChromiumBookmarkNode {
   type?: string;
   name?: string;
   url?: string;
   date_added?: string;
-  children?: ChromeJsonNode[];
+  children?: ChromiumBookmarkNode[];
 }
 
-interface ChromeJsonRoot {
-  roots?: Record<string, ChromeJsonNode>;
+interface ChromiumBookmarkRoot {
+  roots?: Record<string, ChromiumBookmarkNode>;
 }
 
 interface ExportFolderNode {
@@ -65,7 +65,7 @@ interface ExportFolderNode {
 
 const MAX_IMPORT_BYTES: number = 16 * 1024 * 1024;
 const MAX_IMPORT_ITEMS: number = 5000;
-const CHROME_EPOCH_OFFSET_US: number = 11644473600000000;
+const WEBKIT_EPOCH_OFFSET_US: number = 11644473600000000;
 
 export class BookmarkPortabilityService {
   public static defaultExportFileName(nowMs: number = Date.now()): string {
@@ -338,11 +338,11 @@ export class BookmarkPortabilityService {
         }
         return out;
       }
-      const chromeRoot = parsed as ChromeJsonRoot;
-      if (chromeRoot.roots) {
-        const keys = Object.keys(chromeRoot.roots);
+      const rootObj = parsed as ChromiumBookmarkRoot;
+      if (rootObj.roots) {
+        const keys = Object.keys(rootObj.roots);
         for (let i = 0; i < keys.length && out.length < MAX_IMPORT_ITEMS; i++) {
-          BookmarkPortabilityService.walkChromeJsonNode(chromeRoot.roots[keys[i]], '', out, nowMs);
+          BookmarkPortabilityService.walkChromiumJsonNode(rootObj.roots[keys[i]], '', out, nowMs);
         }
       }
       return out;
@@ -351,7 +351,7 @@ export class BookmarkPortabilityService {
     }
   }
 
-  private static walkChromeJsonNode(node: ChromeJsonNode | undefined, currentFolder: string, out: ParsedBookmark[], nowMs: number): void {
+  private static walkChromiumJsonNode(node: ChromiumBookmarkNode | undefined, currentFolder: string, out: ParsedBookmark[], nowMs: number): void {
     if (!node || out.length >= MAX_IMPORT_ITEMS) { return; }
     if (node.type === 'url' && typeof node.url === 'string' && BookmarkPortabilityService.isValidHttpUrl(node.url)) {
       const url = node.url.trim();
@@ -359,8 +359,8 @@ export class BookmarkPortabilityService {
       let createdAt = nowMs;
       if (typeof node.date_added === 'string') {
         const us = Number(node.date_added);
-        if (Number.isFinite(us) && us > CHROME_EPOCH_OFFSET_US) {
-          createdAt = Math.floor((us - CHROME_EPOCH_OFFSET_US) / 1000);
+        if (Number.isFinite(us) && us > WEBKIT_EPOCH_OFFSET_US) {
+          createdAt = Math.floor((us - WEBKIT_EPOCH_OFFSET_US) / 1000);
         }
       }
       out.push({ title, url, createdAt, folder: currentFolder });
@@ -375,7 +375,7 @@ export class BookmarkPortabilityService {
         ? (currentFolder.length > 0 ? `${currentFolder}/${cleanName}` : cleanName)
         : currentFolder;
       for (let i = 0; i < node.children.length && out.length < MAX_IMPORT_ITEMS; i++) {
-        BookmarkPortabilityService.walkChromeJsonNode(node.children[i], nextFolder, out, nowMs);
+        BookmarkPortabilityService.walkChromiumJsonNode(node.children[i], nextFolder, out, nowMs);
       }
     }
   }

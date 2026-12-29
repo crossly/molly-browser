@@ -22,8 +22,8 @@ export enum RenderModeSetting { BALANCED_SINGLE = 'single', ISOLATED_MULTI = 'mu
 export enum FabPositionMode { AUTO_GRIP = 'auto', LEFT = 'left', RIGHT = 'right' }
 
 export enum UserAgentPresetId {
-  CHROME_MOBILE = 'chrome_mobile',
-  CHROME_DESKTOP = 'chrome_desktop',
+  STANDARD_MOBILE = 'chrome_mobile',
+  DESKTOP = 'chrome_desktop',
   SAFARI_IPHONE = 'safari_iphone',
   SAFARI_MAC = 'safari_mac',
   EDGE_MOBILE = 'edge_mobile',
@@ -329,7 +329,7 @@ export class BrowserTab {
   navSeq: number = 0;
   committedHost: string = '';
   hasCommittedPage: boolean = false;
-  lastChromeNavAt: number = 0;
+  lastBrowserNavAt: number = 0;
   originTabId: string = '';
   private _controller: webview.WebviewController | null = null;
 

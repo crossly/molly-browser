@@ -1,4 +1,4 @@
-// HarmonyOS responsive breakpoint, real-time window geometry & unified viewport/chrome insets model
+// HarmonyOS responsive breakpoint, real-time window geometry & unified viewport/toolbar insets model
 import { isBottomToolbar, SIDE_DOCK_RATIO_MAX, SIDE_DOCK_RATIO_MIN, ToolbarPosition } from './BrowserTypes';
 
 export type WidthBreakpoint = 'xs' | 'sm' | 'md' | 'lg';
@@ -31,7 +31,7 @@ export interface LayoutMetrics {
   sheetMaxWidth: number; overflowMenuWidth: number; horizontalPadding: number;
 }
 
-export interface ChromeViewportMetrics {
+export interface BrowserViewportMetrics {
   effectiveToolbarPosition: ToolbarPosition;
   effectiveToolbarVisible: boolean;
   fixedToolbarHeight: number;
@@ -42,8 +42,8 @@ export interface ChromeViewportMetrics {
   webSafeAreaEdges: Array<SafeAreaEdge>;
   webPadTop: number;
   webPadBottom: number;
-  chromeTopBelowSafe: number;
-  chromeBottomAboveSafe: number;
+  toolbarTopBelowSafe: number;
+  toolbarBottomAboveSafe: number;
   menuTopMargin: number;
   menuBottomMargin: number;
   menuStartPad: number;
@@ -197,7 +197,7 @@ export function shouldImmersiveTopForFormFactor(_formFactor: ScreenFormFactor, _
   return false;
 }
 
-export function resolveChromeViewportMetrics(
+export function resolveBrowserViewportMetrics(
   layout: LayoutMetrics,
   insets: WindowSafeInsets,
   toolbarPosition: ToolbarPosition,
@@ -208,7 +208,7 @@ export function resolveChromeViewportMetrics(
   showFindBar: boolean,
   sideFloatingToolbar: boolean = false,
   isElementPickerActive: boolean = false
-): ChromeViewportMetrics {
+): BrowserViewportMetrics {
   const effectiveToolbarPosition: ToolbarPosition =
     ((sideFloatingToolbar || toolbarPosition === ToolbarPosition.SIDE_FLOATING) && isSideFloatingSupported(layout.formFactor))
       ? ToolbarPosition.SIDE_FLOATING
@@ -246,21 +246,21 @@ export function resolveChromeViewportMetrics(
   const webPadBottom = (!isFullScreenVideo && !activeIsNewTab && effectiveToolbarPosition === ToolbarPosition.BOTTOM_FIXED && effectiveToolbarVisible)
     ? fixedToolbarHeight : 0;
 
-  const chromeTopBelowSafe = isFullScreenVideo ? 0 : (effectiveToolbarPosition === ToolbarPosition.TOP
+  const toolbarTopBelowSafe = isFullScreenVideo ? 0 : (effectiveToolbarPosition === ToolbarPosition.TOP
     ? (showFindBar ? findBarClearance : (effectiveToolbarVisible ? layout.toolbarHeight : 0))
     : 0);
 
-  let chromeBottomAboveSafe = 0;
+  let toolbarBottomAboveSafe = 0;
   if (!isFullScreenVideo && isBottomToolbar(effectiveToolbarPosition)) {
     if (showFindBar) {
-      chromeBottomAboveSafe = findBarClearance;
+      toolbarBottomAboveSafe = findBarClearance;
     } else if (effectiveToolbarVisible) {
-      chromeBottomAboveSafe = effectiveToolbarPosition === ToolbarPosition.BOTTOM_FIXED
+      toolbarBottomAboveSafe = effectiveToolbarPosition === ToolbarPosition.BOTTOM_FIXED
         ? fixedToolbarHeight
         : (floatingCapHeight + floatingBottomPad);
     }
   } else if (!isFullScreenVideo && isSideDock && showFindBar) {
-    chromeBottomAboveSafe = findBarClearance;
+    toolbarBottomAboveSafe = findBarClearance;
   }
 
   let toolbarHideTranslateY = 0;
@@ -292,14 +292,14 @@ export function resolveChromeViewportMetrics(
     webSafeAreaEdges,
     webPadTop,
     webPadBottom,
-    chromeTopBelowSafe,
-    chromeBottomAboveSafe,
-    menuTopMargin: effectiveToolbarPosition === ToolbarPosition.TOP ? chromeTopBelowSafe + 8 : 0,
-    menuBottomMargin: isBottomToolbar(effectiveToolbarPosition) ? chromeBottomAboveSafe + 10 : (isSideDock ? 16 : 0),
+    toolbarTopBelowSafe,
+    toolbarBottomAboveSafe,
+    menuTopMargin: effectiveToolbarPosition === ToolbarPosition.TOP ? toolbarTopBelowSafe + 8 : 0,
+    menuBottomMargin: isBottomToolbar(effectiveToolbarPosition) ? toolbarBottomAboveSafe + 10 : (isSideDock ? 16 : 0),
     menuStartPad: Math.max(10, insets.safeLeft + 6),
     menuEndPad: Math.max(10, insets.safeRight + 6),
-    pullRefreshTopOffset: chromeTopBelowSafe + 10,
-    snackbarBottomMargin: chromeBottomAboveSafe + 14,
+    pullRefreshTopOffset: toolbarTopBelowSafe + 10,
+    snackbarBottomMargin: toolbarBottomAboveSafe + 14,
     showImmersiveTopScrim: shouldExpandWebTop && !isFullScreenVideo && !activeIsNewTab && insets.safeTop > 0,
     sheetExpandBottom,
     sheetContentBottomPad: listTailPad,
@@ -320,12 +320,12 @@ export function resolveChromeViewportMetrics(
 export function resolveSnackbarLayout(
   layout: LayoutMetrics,
   insets: WindowSafeInsets,
-  viewport: ChromeViewportMetrics,
+  viewport: BrowserViewportMetrics,
   smartAdaptiveLayout: boolean,
   lockedHand: 'left' | 'right',
   sideDockRatioY: number,
   bottomMargin: number,
-  hasBlockingChrome: boolean,
+  hasBlockingOverlay: boolean,
   sideDockVisible: boolean,
   sideDockHeightVp: number = 212
 ): SnackbarLayoutMetrics {
@@ -333,7 +333,7 @@ export function resolveSnackbarLayout(
   const isSideDock = viewport.effectiveToolbarPosition === ToolbarPosition.SIDE_FLOATING;
 
   let anchor: 'left' | 'right' | 'center' = 'center';
-  if (isSideDock && !hasBlockingChrome) {
+  if (isSideDock && !hasBlockingOverlay) {
     anchor = mirrorActionLeft ? 'left' : 'right';
   } else if (layout.floatingBarSideAnchor && smartAdaptiveLayout) {
     anchor = mirrorActionLeft ? 'left' : 'right';
@@ -348,7 +348,7 @@ export function resolveSnackbarLayout(
   }
 
   // In SIDE_FLOATING mode, avoid overlapping the vertical side dock when it sits near the bottom snackbar band
-  if (isSideDock && sideDockVisible && !hasBlockingChrome) {
+  if (isSideDock && sideDockVisible && !hasBlockingOverlay) {
     const availH = Math.max(240, layout.heightVp - viewport.sideDockSafeVerticalInset);
     const dockH = Math.max(126, sideDockHeightVp);
     const dockBoxH = dockH + 6;

@@ -114,7 +114,7 @@
 
       <h2>5. Permissions &amp; On-Device Sensors</h2>
       <ul>
-        <li><strong>Internet (<code>INTERNET</code>):</strong> Required to load web pages and user-configured sync/subscription endpoints.</li>
+        <li><strong>Internet &amp; Network State (<code>INTERNET</code>, <code>GET_NETWORK_INFO</code>):</strong> Required to load web pages, connect to user-configured sync/subscription endpoints, and report accurate online/offline connectivity status to the web engine (<code>navigator.onLine</code>).</li>
         <li><strong>Motion / Holding Hand &amp; Accelerometer (<code>DETECT_GESTURE</code>, <code>ACCELEROMETER</code>):</strong> Processed strictly on-device to automatically adapt one-handed toolbar and button alignment for left/right hand ergonomics. Never logged or transmitted.</li>
         <li><strong>Vibration (<code>VIBRATE</code>):</strong> Used strictly for subtle tactile feedback on gestures and long-press actions.</li>
         <li><strong>Location, Camera, Microphone, Screen Capture (<code>LOCATION</code>, <code>APPROXIMATELY_LOCATION</code>, <code>CAMERA</code>, <code>MICROPHONE</code>):</strong> Never requested at app startup. Requested strictly on-demand when a webpage asks and you explicitly tap Allow. Manage or revoke per-site permissions anytime in <strong>Site Info</strong> or <strong>Settings &rarr; Site Settings &amp; Permissions</strong>.</li>
@@ -163,7 +163,7 @@
 
       <h2>5. 权限与本地传感器说明</h2>
       <ul>
-        <li><strong>网络权限（<code>INTERNET</code>）：</strong>用于加载您主动访问的网页及用户配置的同步/订阅地址。</li>
+        <li><strong>网络与网络状态权限（<code>INTERNET</code>、<code>GET_NETWORK_INFO</code>）：</strong>用于加载您主动访问的网页、用户配置的同步/订阅地址，并向网页内核提供准确的在线/离线状态（<code>navigator.onLine</code>）。</li>
         <li><strong>握持手势与加速度传感器（<code>DETECT_GESTURE</code>、<code>ACCELEROMETER</code>）：</strong>仅在本地实时识别左右手握持姿态，自动镜像单手工具栏与按钮方向，绝不记录或上传。</li>
         <li><strong>震动权限（<code>VIBRATE</code>）：</strong>仅用于工具栏手势、下拉刷新与长按交互的轻微触觉反馈。</li>
         <li><strong>位置、摄像头、麦克风与屏幕共享：</strong>冷启动默认不申请，仅在您访问的网页主动请求且您明确允许后按需启用；您可随时在站点面板或<strong>设置 &rarr; 网站设置与权限</strong>中修改或撤销。</li>

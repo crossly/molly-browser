@@ -3,8 +3,8 @@ import { mediaSnifferText } from 'entry/ets/channel/MediaChannel';
 import { deviceInfo } from '@kit.BasicServicesKit';
 import { SIDE_DOCK_RATIO_MAX, SIDE_DOCK_RATIO_MIN, ToolbarPosition } from '../model/BrowserTypes';
 import {
-  ChromeViewportMetrics, createDefaultLayoutMetrics, createDefaultWindowSafeInsets,
-  LayoutMetrics, resolveChromeViewportMetrics, WindowSafeInsets
+  BrowserViewportMetrics, createDefaultLayoutMetrics, createDefaultWindowSafeInsets,
+  LayoutMetrics, resolveBrowserViewportMetrics, WindowSafeInsets
 } from '../model/LayoutMetrics';
 import {
   BrowserPalette, fastMotion, fireHaptic, HAPTIC_LONG_PRESS, HAPTIC_THRESHOLD, HAPTIC_TICK,
@@ -22,20 +22,20 @@ import { I18n, trLang } from '../theme/I18n';
 
 type GlassBarMode = 'bottom' | 'sideVertical';
 
-const DEFAULT_VIEWPORT: ChromeViewportMetrics = resolveChromeViewportMetrics(
+const DEFAULT_VIEWPORT: BrowserViewportMetrics = resolveBrowserViewportMetrics(
   createDefaultLayoutMetrics(), createDefaultWindowSafeInsets(), ToolbarPosition.BOTTOM, true, true, true, false, false
 );
 const TOUCH_SHEEN_LIGHT: Array<[ResourceColor, number]> = [['#44FFFFFF', 0.0], ['#00FFFFFF', 1.0]];
 const TOUCH_SHEEN_DARK: Array<[ResourceColor, number]> = [['#24FFFFFF', 0.0], ['#00FFFFFF', 1.0]];
 
 @Component
-export struct ChromeToolbar {
+export struct BrowserToolbar {
   @StorageProp('windowSafeInsets') windowSafeInsets: WindowSafeInsets = createDefaultWindowSafeInsets();
   @StorageProp('appIsZh') isZh: boolean = I18n.isZh();
   @Prop palette: BrowserPalette;
   @Prop @Watch('clearTouchSheen') toolbarPosition: ToolbarPosition = ToolbarPosition.BOTTOM;
   @Prop @Watch('clearTouchSheen') isVisible: boolean = true;
-  @Prop viewport: ChromeViewportMetrics = DEFAULT_VIEWPORT;
+  @Prop viewport: BrowserViewportMetrics = DEFAULT_VIEWPORT;
   @Prop reducedMotion: boolean = false;
   @Prop currentUrl: string = '';
   @Prop isNewTab: boolean = true;
