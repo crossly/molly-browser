@@ -30,6 +30,7 @@ export enum UserAgentPresetId {
   FIREFOX_MOBILE = 'firefox_mobile',
   WECHAT_MOBILE = 'wechat_mobile',
   HARMONY_NATIVE = 'harmony_native',
+  HARMONY_COMPAT = 'harmony_compat',
   CUSTOM = 'custom'
 }
 

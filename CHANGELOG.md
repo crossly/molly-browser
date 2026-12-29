@@ -3,6 +3,20 @@
 版本编码规范：`versionCode = MAJOR * 1_000_000 + MINOR * 10_000 + PATCH * 100 + BUILD`  
 后续迭代可通过 `node scripts/bump-version.mjs [build|patch|minor|major]` 自动同步更新 `AppScope/app.json5` 与 `AppVersion.ets`。
 
+## v1.6.2 · Build 1 (`versionCode: 1060201`)
+### 新增功能与兼容性升级
+- **新增「鸿蒙融合模式」User-Agent 预设（默认仍保持纯正「鸿蒙原生模式」）**：
+  - 严格保留 `OpenHarmony` 在前、`Android 14` 在后且不含 `Linux`，自动继承真实设备形态（`Phone` / `Tablet` / `PC`，兼容 `2in1`）及本机 `Chrome` / `ArkWeb` 版本号；既满足鸿蒙生态优先识别 `OpenHarmony`，又让 Google 搜索等尚未收录 `OpenHarmony` 白名单的站点正常下发现代移动版网页；
+  - 完善 API 12–13 多形态设备回退逻辑，并为自定义 User-Agent 补齐 RFC 9110 / HTTP/2 可见 US-ASCII 清洗（设置写入、存储回填与运行时全链路拦截 `\r`/`\n`/`\0`、零宽字符与非法控制字节）。
+
+### 核心问题修复与稳定性加固
+- **彻底修复 Speculation Rules / Prerender2 后台预渲染导致页面自动跳转与 URL 劫持**：
+  - 在 `onLoadIntercept`、`onInterceptRequest` 与 `onErrorReceive` 精准拦截主框架投机性预渲染/预取请求（`Sec-Purpose` / `Purpose` 含 `prerender` 或 `prefetch`），并返回 HTTP `503 Service Unavailable`（杜绝 `204` 被 Chromium `PrefetchContainer` 当作 `2xx` 缓存导致真实点击静默失效），解决 Google 搜索结果页数秒后被后台预渲染接管或覆盖错误页的问题。
+- **治理 3 处 `<Web>` 回调通病**：
+  - 升级 `onSslErrorEventReceive` 为 API 12+ `onSslErrorEvent`，按 `isMainFrame` 区分主文档与子资源证书错误，子资源/广告 iframe 证书失败时静默取消连接而不误伤整张正常网页；
+  - `onPageEnd` 增加 `tab.loadError` 错误态与合成空白页（`about:blank` / `chrome-error://`）防护并核验 `controller.getUrl()`，确保证书/网络错误页点击「重新加载」可靠重试原地址且不污染历史记录；
+  - `onLoadIntercept` 静默拦截无用户手势的隐藏子框架外部协议唤起，避免后台探测 iframe 弹出提示打断浏览；为错误页遮罩补齐系统安全区延展，消除底部内容露边。
+
 ## v1.6.1 · Build 1 (`versionCode: 1060101`)
 ### 新增功能与体验升级
 - **全量中英双语国际化 & 华为海外应用市场渠道构建（`appgallery`）**：

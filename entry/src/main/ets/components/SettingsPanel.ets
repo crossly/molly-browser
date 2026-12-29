@@ -552,9 +552,17 @@ export struct SettingsPanel {
                 Row({ space: 8 }) {
                   TextInput({ text: this.customUaDraft, placeholder: this.t('输入自定义 User-Agent...', 'Enter custom User-Agent...') }).fontSize(13).fontColor(this.palette.textPrimary).placeholderColor(this.palette.textSecondary)
                     .backgroundColor(this.palette.pageBg).borderRadius(RADIUS_INPUT).height(40).padding({ left: 12, right: 12 }).layoutWeight(1)
-                    .onChange((v: string) => { this.customUaDraft = v; }).onSubmit(() => this.patch((d: BrowserSettings) => { d.customUserAgent = this.customUaDraft.trim(); }))
+                    .onChange((v: string) => { this.customUaDraft = v; }).onSubmit(() => {
+                      const clean = UserAgentManager.sanitizeUserAgent(this.customUaDraft);
+                      this.customUaDraft = clean;
+                      this.patch((d: BrowserSettings) => { d.customUserAgent = clean; });
+                    })
                   Button(this.t('应用', 'Apply')).height(36).fontSize(12).fontWeight(FontWeight.Medium).fontColor(this.palette.onAccent).backgroundColor(this.palette.accent).borderRadius(18).padding({ left: 14, right: 14 })
-                    .onClick(() => this.patch((d: BrowserSettings) => { d.customUserAgent = this.customUaDraft.trim(); }))
+                    .onClick(() => {
+                      const clean = UserAgentManager.sanitizeUserAgent(this.customUaDraft);
+                      this.customUaDraft = clean;
+                      this.patch((d: BrowserSettings) => { d.customUserAgent = clean; });
+                    })
                 }.width('100%').transition(inlineRevealTransition(this.reducedMotion))
               }
               Column({ space: 5 }) {

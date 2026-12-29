@@ -171,6 +171,24 @@ export default function mollyCoreTest(): void {
       expect(ResourceAccelerator.isBlockedExternalLaunchScheme('tg://resolve?domain=mollybroswer')).assertFalse();
       expect(ResourceAccelerator.isExternalAppScheme('not a url')).assertFalse();
       expect(ResourceAccelerator.isExternalAppScheme('')).assertFalse();
+
+      expect(ResourceAccelerator.isSpeculativePrerenderRequest([
+        { headerKey: 'Sec-Purpose', headerValue: 'prefetch;prerender' }
+      ])).assertTrue();
+      expect(ResourceAccelerator.isSpeculativePrerenderRequest([
+        { headerKey: '  Sec-Purpose ', headerValue: ' PREFETCH ' }
+      ])).assertTrue();
+      expect(ResourceAccelerator.isSpeculativePrerenderRequest([
+        { headerKey: 'purpose', headerValue: 'prefetch' }
+      ])).assertTrue();
+      expect(ResourceAccelerator.isSpeculativePrerenderRequest([
+        { headerKey: 'Purpose', headerValue: 'navigate' }
+      ])).assertFalse();
+      expect(ResourceAccelerator.isSpeculativePrerenderRequest([
+        { headerKey: 'Accept', headerValue: 'text/html' }
+      ])).assertFalse();
+      expect(ResourceAccelerator.isSpeculativePrerenderRequest([])).assertFalse();
+      expect(ResourceAccelerator.isSpeculativePrerenderRequest(undefined)).assertFalse();
     });
 
     it('detectsOfficialHarmonyAppLinks', 0, () => {
@@ -255,6 +273,45 @@ export default function mollyCoreTest(): void {
       expect(harmonyUa).assertContain('AppleWebKit/537.36');
       expect(harmonyUa).assertContain(AppVersion.UA_TOKEN);
       expect(harmonyUa.indexOf('Android') >= 0).assertFalse();
+
+      expect(UserAgentManager.PRESETS.some((p) => p.id === UserAgentPresetId.HARMONY_COMPAT)).assertTrue();
+      const hybridUa = UserAgentManager.resolveUserAgent(UserAgentPresetId.HARMONY_COMPAT, '', false);
+      expect(hybridUa).assertContain('OpenHarmony');
+      expect(hybridUa).assertContain('; Android 14)');
+      expect(hybridUa.indexOf('OpenHarmony') < hybridUa.indexOf('Android 14')).assertTrue();
+      expect(hybridUa.indexOf('Linux') >= 0).assertFalse();
+      expect(hybridUa).assertContain('ArkWeb/');
+      expect(hybridUa).assertContain('Safari/537.36');
+      expect(hybridUa).assertContain(AppVersion.UA_TOKEN);
+      expect(UserAgentManager.resolveUserAgent(UserAgentPresetId.HARMONY_COMPAT, '', true)).assertEqual(UserAgentManager.CHROME_DESKTOP_UA);
+
+      const builtPhone = UserAgentManager.buildHarmonyCompatUa(
+        'Mozilla/5.0 (Phone; OpenHarmony 7.0) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/144.0.0.0 Safari/537.36 ArkWeb/7.0.0.117 Mobile'
+      );
+      expect(builtPhone).assertContain('(Phone; OpenHarmony 7.0; Android 14)');
+      expect(builtPhone).assertContain('Chrome/144.0.0.0 Mobile Safari/537.36 ArkWeb/7.0.0.117');
+      expect(builtPhone.indexOf('Linux') >= 0).assertFalse();
+
+      const builtTablet = UserAgentManager.buildHarmonyCompatUa(
+        'Mozilla/5.0 (Tablet; OpenHarmony 6.0) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/132.0.0.0 Safari/537.36 ArkWeb/6.0.0.12'
+      );
+      expect(builtTablet).assertContain('(Tablet; OpenHarmony 6.0; Android 14)');
+      expect(builtTablet.indexOf(' Mobile ') >= 0).assertFalse();
+
+      const built2in1 = UserAgentManager.buildHarmonyCompatUa(
+        'Mozilla/5.0 (2in1; OpenHarmony 6.0) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/132.0.0.0 Safari/537.36 ArkWeb/6.0.0.12'
+      );
+      expect(built2in1).assertContain('(PC; OpenHarmony 6.0; Android 14)');
+      expect(built2in1.indexOf(' Mobile ') >= 0).assertFalse();
+
+      const builtFallback = UserAgentManager.buildHarmonyCompatUa('AppleWebKit/537.36', 'tablet');
+      expect(builtFallback).assertContain('(Tablet; OpenHarmony 5.0; Android 14)');
+      expect(builtFallback.indexOf(' Mobile ') >= 0).assertFalse();
+
+      const sanitized = UserAgentManager.resolveUserAgent(UserAgentPresetId.CUSTOM, 'Mozilla/5.0\r\nEvil\u200b\u00a0中文\x07\0Test', false);
+      expect(sanitized).assertEqual('Mozilla/5.0 Evil Test');
+      expect(UserAgentManager.resolveUserAgent(UserAgentPresetId.CUSTOM, '\r\n\0\t \u200b中文', false))
+        .assertEqual(UserAgentManager.getHarmonyNativeUa());
     });
   });
 
@@ -1869,6 +1926,10 @@ export default function mollyCoreTest(): void {
       expect(getSearchEngineLabel(baiduOpt, true)).assertEqual('百度');
 
       expect(SitePermissionManager.getLabel('location')).assertEqual('Location');
+      expect(UserAgentManager.getPresetName(UserAgentPresetId.HARMONY_NATIVE)).assertEqual('HarmonyOS Native');
+      expect(UserAgentManager.getPresetTag(UserAgentPresetId.HARMONY_NATIVE)).assertEqual('Default');
+      expect(UserAgentManager.getPresetName(UserAgentPresetId.HARMONY_COMPAT)).assertEqual('HarmonyOS Hybrid');
+      expect(UserAgentManager.getPresetTag(UserAgentPresetId.HARMONY_COMPAT)).assertEqual('Hybrid');
       expect(UserAgentManager.getPresetName(UserAgentPresetId.CHROME_DESKTOP)).assertEqual('Desktop Mode');
       expect(WebDavSyncService.getPresetLabel('jianguoyun')).assertEqual('Jianguoyun');
 
@@ -1879,6 +1940,10 @@ export default function mollyCoreTest(): void {
       expect(getDefaultShortcuts().length).assertEqual(DEFAULT_SHORTCUTS.length);
       expect(getDefaultShortcuts()[0].url).assertEqual('https://www.baidu.com');
       expect(SitePermissionManager.getLabel('location')).assertEqual('位置信息');
+      expect(UserAgentManager.getPresetName(UserAgentPresetId.HARMONY_NATIVE)).assertEqual('鸿蒙原生模式');
+      expect(UserAgentManager.getPresetTag(UserAgentPresetId.HARMONY_NATIVE)).assertEqual('默认');
+      expect(UserAgentManager.getPresetName(UserAgentPresetId.HARMONY_COMPAT)).assertEqual('鸿蒙融合模式');
+      expect(UserAgentManager.getPresetTag(UserAgentPresetId.HARMONY_COMPAT)).assertEqual('融合');
       expect(UserAgentManager.getPresetName(UserAgentPresetId.CHROME_DESKTOP)).assertEqual('桌面电脑模式');
       expect(WebDavSyncService.getPresetLabel('jianguoyun')).assertEqual('坚果云');
 

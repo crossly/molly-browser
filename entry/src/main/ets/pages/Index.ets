@@ -3714,10 +3714,28 @@ struct Index {
         const req = e?.data;
         const u = req ? req.getRequestUrl() : '';
         if (!u || u.length === 0) { return false; }
+        if (req && req.isMainFrame()) {
+          let headers: Array<Header> | undefined = undefined;
+          try { headers = req.getRequestHeader(); } catch (_he) {}
+          if (ResourceAccelerator.isSpeculativePrerenderRequest(headers)) {
+            return true;
+          }
+        }
         if (u.trim().toLowerCase().startsWith('file:') && !this.isAllowedOfflineArchiveUrl(u)) {
           return true;
         }
-        if (this.handleExternalScheme(tab, u)) { return true; }
+        if (ResourceAccelerator.isExternalAppScheme(u)) {
+          let isMain = true;
+          let isGesture = true;
+          if (req) {
+            try { isMain = req.isMainFrame(); } catch (_me) {}
+            try { isGesture = req.isRequestGesture(); } catch (_ge) {}
+          }
+          if (!isMain && !isGesture) {
+            return true;
+          }
+          if (this.handleExternalScheme(tab, u)) { return true; }
+        }
         if (req && req.isMainFrame()) {
           const wasArchive = this.isAllowedOfflineArchiveUrl(tab.url);
           const nextArchive = this.isAllowedOfflineArchiveUrl(u);
@@ -3785,6 +3803,11 @@ struct Index {
       })
       .onInterceptRequest((e) => {
         if (tab.webGeneration !== boundGen || !e?.request) { return null; }
+        try {
+          if (e.request.isMainFrame() && ResourceAccelerator.isSpeculativePrerenderRequest(e.request.getRequestHeader())) {
+            return ResourceAccelerator.createEmptyCancelledPrerenderResponse();
+          }
+        } catch (_pe) {}
         const res = ResourceAccelerator.handleInterceptRequest(e.request, tab.id, tab.url, tab.isIncognito);
         if (res !== null) { tab.blockedCount = AdBlocker.getTabBlockedCount(tab.id); this.scheduleBlockedSync(); return res; }
         if (ENABLE_MEDIA_SNIFFER) {
@@ -3901,13 +3924,25 @@ struct Index {
         if (tab.webGeneration !== boundGen) { return; }
         this.clearRefreshWatchdogForTab(tab.id);
         tab.isRenderUnresponsive = false;
-        if (e?.url) { tab.url = e.url; }
+        if (tab.loadError.length === 0) {
+          let committedUrl = '';
+          if (tab.isControllerAttached && tab.hasController()) {
+            try { committedUrl = tab.controller.getUrl() || ''; } catch (_gu) {}
+          }
+          const isSyntheticBlank = (u: string): boolean =>
+            u === 'about:blank' || u.startsWith('chrome-error://');
+          if (committedUrl.length > 0 && (!isSyntheticBlank(committedUrl) || tab.url === 'about:blank')) {
+            tab.url = committedUrl;
+          } else if (e?.url && (!isSyntheticBlank(e.url) || tab.url === 'about:blank')) {
+            tab.url = e.url;
+          }
+        }
         if (!tab.isNewTab && tab.url.length > 0 && tab.url !== 'about:blank' && tab.loadError.length === 0) {
           tab.hasCommittedPage = true;
           tab.renderExitRecoveryCount = 0;
         }
         tab.isLoading = false; tab.progress = 100; if (tab.id === this.activeTabId) { this.isPullRefreshing = false; }
-        if (tab.isControllerAttached) {
+        if (tab.isControllerAttached && tab.loadError.length === 0) {
           this.injectHostCosmetic(tab);
           this.sampleTabThemeColor(tab);
           this.scheduleThemeColorSample(tab, 450, 3200);
@@ -3917,9 +3952,12 @@ struct Index {
         }
         try {
           tab.canGoBack = tab.controller.accessBackward(); tab.canGoForward = tab.controller.accessForward();
-          const t = tab.controller.getTitle(); if (t) { tab.title = t; }
+          if (tab.loadError.length === 0) {
+            const t = tab.controller.getTitle(); if (t) { tab.title = t; }
+          }
         } catch (_e) {}
-        this.recordHistory(tab); this.syncState(); this.persistSession();
+        if (tab.loadError.length === 0) { this.recordHistory(tab); }
+        this.syncState(); this.persistSession();
         if (tab.id === this.activeTabId) {
           if (this.showFindBar && this.findKeyword.trim().length > 0) {
             this.performFindInPage(this.findKeyword);
@@ -4034,10 +4072,11 @@ struct Index {
       .onPermissionRequest((e) => { if (tab.webGeneration === boundGen && e?.request) { this.handleWebPermissionRequest(tab, e.request); } })
       .onGeolocationShow((e) => { if (tab.webGeneration === boundGen && e?.geolocation) { this.handleWebGeolocationRequest(tab, e.origin || tab.url, e.geolocation); } })
       .onScreenCaptureRequest((e) => { if (tab.webGeneration === boundGen && e?.handler) { this.handleWebScreenCaptureRequest(tab, e.handler); } })
-      .onSslErrorEventReceive((e) => {
+      .onSslErrorEvent((e) => {
         if (tab.webGeneration !== boundGen) { return; }
-        this.clearRefreshWatchdogForTab(tab.id);
         if (e?.handler) { e.handler.handleCancel(); }
+        if (!e?.isMainFrame) { return; }
+        this.clearRefreshWatchdogForTab(tab.id);
         tab.isLoading = false; tab.loadError = tr('此网站安全证书校验未通过，Molly 已阻止连接以保护您的隐私安全。', 'Certificate verification failed. Molly blocked this connection to protect your privacy.');
         if (this.showFindBar && tab.id === this.activeTabId) {
           this.findActiveOrdinal = 0; this.findTotalMatches = 0; this.findSearchDone = true;
@@ -4059,6 +4098,9 @@ struct Index {
       .onPrompt((e) => { if (!e || tab.webGeneration !== boundGen) { return false; } this.openJsDialog(tab.id, 'prompt', e.url || tab.url, e.message || '', e.value || '', e.result); return true; })
       .onErrorReceive((e) => {
         if (tab.webGeneration !== boundGen || !e?.request?.isMainFrame()) { return; }
+        let errHeaders: Array<Header> | undefined = undefined;
+        try { errHeaders = e.request.getRequestHeader(); } catch (_eh) {}
+        if (ResourceAccelerator.isSpeculativePrerenderRequest(errHeaders)) { return; }
         this.clearRefreshWatchdogForTab(tab.id);
         const code = e.error ? e.error.getErrorCode() : 0; const info = e.error ? e.error.getErrorInfo() : tr('网页加载失败', 'Failed to load webpage');
         if (code === -3 || info.includes('ERR_ABORTED')) { return; }
@@ -4126,7 +4168,9 @@ struct Index {
               actionLabel: trLang(this.isZh, '重新加载', 'Reload'),
               onAction: () => this.reloadOrStop()
             })
-          }.width('100%').height('100%').backgroundColor(this.palette.pageBg).transition(fullPageTransition(this.reducedMotion))
+          }.width('100%').height('100%').backgroundColor(this.palette.pageBg)
+            .expandSafeArea([SafeAreaType.SYSTEM], this.viewport.webSafeAreaEdges)
+            .transition(fullPageTransition(this.reducedMotion))
         }
       }.width('100%').height('100%').padding({ top: this.viewport.webPadTop, bottom: this.viewport.webPadBottom }).clip(true)
         .backgroundColor(this.palette.pageBg)

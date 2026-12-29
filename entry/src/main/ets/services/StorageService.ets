@@ -126,7 +126,7 @@ export class StorageService {
       adBlockAiMode: (p.adBlockAiMode === 'balanced' || p.adBlockAiMode === 'aggressive') ? p.adBlockAiMode : 'safe',
       blockAppSchemes: StorageService.pickBool(p.blockAppSchemes, d.blockAppSchemes),
       userAgentPreset: UserAgentManager.PRESETS.some((u: UserAgentPreset) => u.id === p.userAgentPreset) ? p.userAgentPreset : d.userAgentPreset,
-      customUserAgent: typeof p.customUserAgent === 'string' ? p.customUserAgent : '',
+      customUserAgent: typeof p.customUserAgent === 'string' ? UserAgentManager.sanitizeUserAgent(p.customUserAgent) : '',
       fabPositionMode: p.fabPositionMode === FabPositionMode.LEFT || p.fabPositionMode === FabPositionMode.RIGHT ? p.fabPositionMode : FabPositionMode.AUTO_GRIP,
       smartAdaptiveLayout: StorageService.pickBool(p.smartAdaptiveLayout, d.smartAdaptiveLayout),
       textZoom: typeof p.textZoom === 'number' ? Math.max(75, Math.min(150, Math.round(p.textZoom))) : d.textZoom,

@@ -1,6 +1,33 @@
 import { AdBlocker } from './AdBlocker';
 
 export class ResourceAccelerator {
+  public static isSpeculativePrerenderRequest(headers: Array<Header> | undefined): boolean {
+    if (!headers || headers.length === 0) { return false; }
+    for (let i = 0; i < headers.length; i++) {
+      const h = headers[i];
+      if (!h || !h.headerKey || !h.headerValue) { continue; }
+      const k = h.headerKey.trim().toLowerCase();
+      if (k === 'sec-purpose' || k === 'purpose') {
+        const v = h.headerValue.trim().toLowerCase();
+        if (v.indexOf('prerender') >= 0 || v.indexOf('prefetch') >= 0) {
+          return true;
+        }
+      }
+    }
+    return false;
+  }
+
+  public static createEmptyCancelledPrerenderResponse(): WebResourceResponse {
+    const response = new WebResourceResponse();
+    response.setResponseCode(503);
+    response.setReasonMessage('Service Unavailable');
+    response.setResponseMimeType('text/plain');
+    response.setResponseEncoding('utf-8');
+    response.setResponseData('');
+    response.setResponseIsReady(true);
+    return response;
+  }
+
   private static createEmptyBlockedResponse(): WebResourceResponse {
     const response = new WebResourceResponse();
     response.setResponseCode(403);
