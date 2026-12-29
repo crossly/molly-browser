@@ -343,6 +343,7 @@ struct Index {
     const active = this.activeTab();
     if (active !== null && !active.isNewTab && active.isReaderMode && active.isControllerAttached) { this.toggleReader(); return true; }
     if (active !== null && !active.isNewTab && active.canGoBack && active.isControllerAttached) {
+      active.lastChromeNavAt = Date.now();
       this.withCtrl((c: webview.WebviewController) => { c.backward(); this.isToolbarVisible = true; this.isToolbarCollapsed = false; this.isToolbarManuallyCollapsed = false; }); return true;
     }
     return false;
@@ -1924,6 +1925,7 @@ struct Index {
     const prevHost = active.committedHost.length > 0 ? active.committedHost : UrlHelper.formatDisplayHost(active.url);
     const nextDisplayHost = UrlHelper.formatDisplayHost(url);
     active.navSeq++;
+    active.lastChromeNavAt = Date.now();
     if (prevHost !== nextDisplayHost) {
       active.themeColor = '';
       active.themeColorNativeDark = false;
@@ -3752,15 +3754,26 @@ struct Index {
             this.persistSession();
             return true;
           }
-          const decision = AdBlocker.evaluateMainFrameRedirect(tab.id, u, tab.url, tab.isIncognito);
+          let isNavGesture = false;
+          try { isNavGesture = req.isRequestGesture(); } catch (_ge) {}
+          const isRecentChromeNav = tab.lastChromeNavAt > 0 && (Date.now() - tab.lastChromeNavAt) < 4000;
+          const sitePopupDecision = SitePermissionManager.resolveDecision(tab.url, 'popups', tab.isIncognito);
+          const allowAiRedirect = tab.hasCommittedPage && !isNavGesture && !isRecentChromeNav && sitePopupDecision !== 'allow';
+          const decision = AdBlocker.evaluateMainFrameRedirect(tab.id, u, tab.url, tab.isIncognito, allowAiRedirect);
           if (decision.blocked) {
-            tab.blockedCount = AdBlocker.recordBlocked(tab.id, 1);
+            tab.blockedCount = decision.reason === 'ai_redirect'
+              ? AdBlocker.recordAiNetHit(tab.id)
+              : AdBlocker.recordBlocked(tab.id, 1);
             this.scheduleBlockedSync();
             const blockedUrl = u;
             const targetTab = tab;
             const host = UrlHelper.formatDisplayHost(blockedUrl) || tr('外部网站', 'External site');
-            this.showUndo(tr(`已拦截广告跳转（${host}）`, `Blocked ad redirect (${host})`), () => {
+            const msg = decision.reason === 'ai_redirect'
+              ? tr(`已拦截可疑自动跳转（${host}）`, `Blocked suspicious redirect (${host})`)
+              : tr(`已拦截广告跳转（${host}）`, `Blocked ad redirect (${host})`);
+            this.showUndo(msg, () => {
               AdBlocker.allowSiteTemporarily(targetTab.id, blockedUrl);
+              targetTab.lastChromeNavAt = Date.now();
               if (targetTab.isControllerAttached) {
                 try { targetTab.controller.loadUrl(blockedUrl); } catch (_err) {}
               }
@@ -4033,7 +4046,9 @@ struct Index {
         }
 
         if (blocked) {
-          tab.blockedCount = AdBlocker.recordBlocked(tab.id, 1);
+          tab.blockedCount = blockReason === 'ai_popup'
+            ? AdBlocker.recordAiNetHit(tab.id)
+            : AdBlocker.recordBlocked(tab.id, 1);
           this.scheduleBlockedSync();
           const popHost = UrlHelper.formatDisplayHost(rawTarget) || tr('新窗口', 'Popup');
           const ledger = SitePermissionManager.recordBlockedPopup(
@@ -4251,8 +4266,8 @@ struct Index {
           onCollapseToCapsule: () => this.collapseToolbarToCapsule(),
           onCollapsedTap: () => this.expandToolbarFromCapsule(),
           onScrollToTop: () => this.scrollActivePageToTop(),
-          onBack: () => this.withCtrl((c: webview.WebviewController) => { if (c.accessBackward()) { c.backward(); this.isToolbarVisible = true; this.isToolbarCollapsed = false; this.isToolbarManuallyCollapsed = false; } }),
-          onForward: () => this.withCtrl((c: webview.WebviewController) => { if (c.accessForward()) { c.forward(); this.isToolbarVisible = true; this.isToolbarCollapsed = false; this.isToolbarManuallyCollapsed = false; } }),
+          onBack: () => this.withCtrl((c: webview.WebviewController) => { if (c.accessBackward()) { const a = this.activeTab(); if (a !== null) { a.lastChromeNavAt = Date.now(); } c.backward(); this.isToolbarVisible = true; this.isToolbarCollapsed = false; this.isToolbarManuallyCollapsed = false; } }),
+          onForward: () => this.withCtrl((c: webview.WebviewController) => { if (c.accessForward()) { const a = this.activeTab(); if (a !== null) { a.lastChromeNavAt = Date.now(); } c.forward(); this.isToolbarVisible = true; this.isToolbarCollapsed = false; this.isToolbarManuallyCollapsed = false; } }),
           onBackLongPress: () => this.openTabHistory(false), onForwardLongPress: () => this.openTabHistory(true),
           onReloadOrStop: () => this.reloadOrStop(), onOmniboxTap: () => this.openOmnibox(),
           onSiteInfoTap: () => { this.prepareOverlay(); this.syncSitePermissionUiState(false, true); this.showSiteInfo = true; },
@@ -4591,7 +4606,7 @@ struct Index {
       if (this.showTabHistorySheet) {
         TabHistorySheet({
           palette: this.palette, title: this.tabHistoryTitle, entries: this.tabHistoryEntries, isIncognito: this.activeIsIncognito, layout: this.layout,
-          onSelectStep: (step: number) => this.withCtrl((c: webview.WebviewController) => { c.backOrForward(step); this.isToolbarVisible = true; this.isToolbarCollapsed = false; this.isToolbarManuallyCollapsed = false; }), onDismiss: () => { this.showTabHistorySheet = false; }
+          onSelectStep: (step: number) => this.withCtrl((c: webview.WebviewController) => { const a = this.activeTab(); if (a !== null) { a.lastChromeNavAt = Date.now(); } c.backOrForward(step); this.isToolbarVisible = true; this.isToolbarCollapsed = false; this.isToolbarManuallyCollapsed = false; }), onDismiss: () => { this.showTabHistorySheet = false; }
         })
       }
       if (this.showTabQuickActions) {

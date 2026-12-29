@@ -1,7 +1,7 @@
 import { util } from '@kit.ArkTS';
 import { AdBlockAiMode } from '../model/BrowserTypes';
 
-export const NUM_NET_FEATURES: number = 32;
+export const NUM_NET_FEATURES: number = 38;
 export const NET_URL_BUCKETS: number = 24576;
 export const NET_URL_DIM: number = 48;
 
@@ -35,6 +35,7 @@ export interface NetShieldDecision {
 interface ParsedUrlParts {
   scheme: string;
   host: string;
+  port: number;
   path: string;
   query: string;
 }
@@ -71,12 +72,28 @@ const AD_TOKEN_EXACT: Set<string> = new Set<string>([
   'adslot', 'adunit', 'adtag', 'adsense', 'adsbygoogle', 'adnxs', 'admob',
   'doubleclick', 'googlesyndication', 'pagead', 'prebid', 'pubads', 'gpt',
   'dfp', 'taboola', 'outbrain', 'criteo', 'mgid', 'revcontent', 'popads',
-  'popunder', 'banner', 'banners', 'sponsor', 'sponsored', 'promo', 'promoted',
+  'popunder', 'clickunder', 'popcash', 'interstitial', 'banner', 'banners',
+  'sponsor', 'sponsored', 'promo', 'promoted',
   'tracker', 'tracking', 'telemetry', 'beacon', 'pixel', 'analytics', 'metrics',
   'collect', 'impression', 'impressions', 'clicktrack', 'retarget', 'rtb',
   'bidder', 'bidswitch', 'ssp', 'dsp', 'cpro', 'pos', 'tanx', 'alimama',
   'eclick', 'union', 'pangle', 'csj', 'gdt', 'miaozhen', 'cnzz', 'hm'
 ]);
+
+const POP_REDIRECT_PATH_RE: RegExp =
+  /(?:\/(?:pu|cc|go|clk|jump|pop|popunder|clickunder|out|redir|redirect|afu\.php|zeropark|middle\.html|back\.html|sc\/\d+|d\/\d+|tag\d+\/)(?:\/|$|\?))/i;
+
+const SUSPICIOUS_REDIRECT_QUERY_KEYS: Set<string> = new Set<string>([
+  'zoneid', 'clickid', 'subid', 'subid1', 'subid2', 'impid', 'campaignid',
+  'agent_id', 'channelcode', 'psid', 'dpid', 'ms_rnd', 'is_not', 'ymid',
+  'var_1', 'var_2', 'var_3', 'jumpreferrer', 'pstool'
+]);
+
+const COMMON_HOST_PREFIX_RE: RegExp =
+  /^(?:cdn|static|assets|media|cloud|img|video|api|edge|node|srv|proxy|mail|shop|store|news|blog|docs|help|auth|login|account|pay|mall)/i;
+const LEADING_DIGITS_ALPHA_RE: RegExp = /^\d{3,}[a-z]/;
+const MIXED_DIGIT_CORE_RE: RegExp = /[a-z]\d{2,}[a-z]/;
+const DIGITS_ONLY_RE: RegExp = /^\d+$/;
 
 const AD_SIZE_URL_RE: RegExp =
   /(?:^|[^0-9])(300x250|728x90|320x50|320x100|160x600|300x600|970x250|336x280|468x60|1x1)(?:$|[^0-9])/i;
@@ -160,10 +177,19 @@ function normalizePathHashes(path: string): string {
   return path.replace(ALNUM_RUN_RE, (m: string): string => (isContentHashToken(m) ? 'h' : m));
 }
 
+function isRandomAlnumHostLabel(label: string): boolean {
+  if (label.length < 7) { return false; }
+  if (!HAS_DIGIT_RE.test(label) || !HAS_ALPHA_RE.test(label)) { return false; }
+  if (COMMON_HOST_PREFIX_RE.test(label)) { return false; }
+  if (LEADING_DIGITS_ALPHA_RE.test(label) || MIXED_DIGIT_CORE_RE.test(label)) { return true; }
+  if (label.length >= 10 && shannonEntropy(label) >= 3.0) { return true; }
+  return false;
+}
+
 function parseUrlParts(rawUrl: string): ParsedUrlParts {
   const schemeSep = rawUrl.indexOf('://');
   if (schemeSep <= 0) {
-    return { scheme: '', host: '', path: '/', query: '' };
+    return { scheme: '', host: '', port: 0, path: '/', query: '' };
   }
   const scheme = rawUrl.slice(0, schemeSep).toLowerCase();
   const restStart = schemeSep + 3;
@@ -183,16 +209,33 @@ function parseUrlParts(rawUrl: string): ParsedUrlParts {
     authority = authority.slice(atIdx + 1);
   }
   let host = authority;
+  let port = 0;
   if (host.startsWith('[')) {
     const closeBracket = host.indexOf(']');
     if (closeBracket > 0) {
+      if (closeBracket + 1 < host.length && host.charAt(closeBracket + 1) === ':') {
+        const portStr = host.slice(closeBracket + 2);
+        if (DIGITS_ONLY_RE.test(portStr)) {
+          const n = parseInt(portStr, 10);
+          if (n > 0 && n <= 65535) { port = n; }
+        }
+      }
       host = host.slice(0, closeBracket + 1);
     }
   } else {
     const colonIdx = host.indexOf(':');
     if (colonIdx >= 0) {
+      const portStr = host.slice(colonIdx + 1);
+      if (DIGITS_ONLY_RE.test(portStr)) {
+        const n = parseInt(portStr, 10);
+        if (n > 0 && n <= 65535) { port = n; }
+      }
       host = host.slice(0, colonIdx);
     }
+  }
+  if (((scheme === 'http' || scheme === 'ws') && port === 80) ||
+    ((scheme === 'https' || scheme === 'wss') && port === 443)) {
+    port = 0;
   }
   host = host.toLowerCase();
   const path = (slashIdx >= 0 && slashIdx < pathEnd)
@@ -201,7 +244,7 @@ function parseUrlParts(rawUrl: string): ParsedUrlParts {
   const query = (queryIdx >= 0 && queryIdx < effectiveEnd)
     ? rawUrl.slice(queryIdx + 1, effectiveEnd)
     : '';
-  return { scheme, host, path, query };
+  return { scheme, host, port, path, query };
 }
 
 export function normalizeNetResourceType(rt: string): string {
@@ -227,9 +270,14 @@ export function inferResourceTypeFromRequest(url: string, headers?: Array<Header
   let isEmptyFetchDest = false;
   if (headers !== undefined) {
     for (let i = 0; i < headers.length; i++) {
-      const k = headers[i].headerKey.toLowerCase();
-      if (k === 'sec-fetch-dest') {
-        const dest = headers[i].headerValue.toLowerCase();
+      const h = headers[i];
+      if (!h || !h.headerKey || !h.headerValue) { continue; }
+      const k = h.headerKey.toLowerCase();
+      if (k === 'upgrade') {
+        if (h.headerValue.toLowerCase().indexOf('websocket') >= 0) { return 'websocket'; }
+      } else if (k === 'sec-fetch-dest') {
+        const dest = h.headerValue.toLowerCase();
+        if (dest === 'websocket') { return 'websocket'; }
         if (dest === 'script' || dest === 'worker' || dest === 'sharedworker') { return 'script'; }
         if (dest === 'image') { return 'image'; }
         if (dest === 'iframe' || dest === 'frame' || dest === 'document') { return 'sub_frame'; }
@@ -238,11 +286,12 @@ export function inferResourceTypeFromRequest(url: string, headers?: Array<Header
         if (dest === 'video' || dest === 'audio') { return 'media'; }
         if (dest === 'empty') { isEmptyFetchDest = true; }
       } else if (k === 'accept') {
-        accept = headers[i].headerValue.toLowerCase();
+        accept = h.headerValue.toLowerCase();
       }
     }
   }
   const parts = parseUrlParts(url);
+  if (parts.scheme === 'ws' || parts.scheme === 'wss') { return 'websocket'; }
   const p = parts.path;
   // Detect HLS/DASH/streaming media segments BEFORE sec-fetch-dest: empty -> xhr so playback is never interrupted
   if (isMediaStreamPath(p)) { return 'media'; }
@@ -285,6 +334,7 @@ export function extractNetFeatures(
 ): NetFeatureResult {
   const parsed = parseUrlParts(url);
   const host = parsed.host;
+  const port = parsed.port;
   const path = parsed.path;
   const query = parsed.query;
   const scheme = parsed.scheme;
@@ -292,14 +342,14 @@ export function extractNetFeatures(
   const urlLower = url.toLowerCase();
   const rtNorm = normalizeNetResourceType(resourceType);
 
-  let hostPartCount = 0;
+  const hostParts: string[] = [];
   if (host.length > 0) {
     const hp = host.split('.');
     for (let i = 0; i < hp.length; i++) {
-      if (hp[i].length > 0) { hostPartCount++; }
+      if (hp[i].length > 0) { hostParts.push(hp[i]); }
     }
   }
-  const subdomainCount = Math.max(0, hostPartCount - 2);
+  const subdomainCount = Math.max(0, hostParts.length - 2);
 
   let pathSegCount = 0;
   const rawSegs = path.split('/');
@@ -320,11 +370,14 @@ export function extractNetFeatures(
   }
 
   let hasTracking = 0;
+  let hasSuspRedirectQuery = 0;
   for (let i = 0; i < queryKeys.length; i++) {
     const k = queryKeys[i];
-    if (TRACKING_PARAMS.has(k) || k.startsWith('utm_')) {
+    if (hasTracking === 0 && (TRACKING_PARAMS.has(k) || k.startsWith('utm_'))) {
       hasTracking = 1;
-      break;
+    }
+    if (hasSuspRedirectQuery === 0 && SUSPICIOUS_REDIRECT_QUERY_KEYS.has(k)) {
+      hasSuspRedirectQuery = 1;
     }
   }
 
@@ -341,6 +394,15 @@ export function extractNetFeatures(
   }
 
   const normPath = normalizePathHashes(path);
+  const hasNonStandardPort = (port > 0 && port !== 80 && port !== 443) ? 1 : 0;
+  const isUncommonHighPort = (port >= 1024 && port !== 8080 && port !== 8443) ? 1 : 0;
+  const isWebSocket = (scheme === 'ws' || scheme === 'wss' || resourceType.toLowerCase() === 'websocket') ? 1 : 0;
+  const hasPopRedirectPath = POP_REDIRECT_PATH_RE.test(path) ? 1 : 0;
+  let hasRandomAlnumHost = 0;
+  for (let i = 0; i < hostParts.length - 1; i++) {
+    if (isRandomAlnumHostLabel(hostParts[i])) { hasRandomAlnumHost = 1; break; }
+  }
+
   const numeric = reuseNumeric !== undefined ? reuseNumeric : new Float32Array(NUM_NET_FEATURES);
   numeric[0] = isThirdParty ? 1 : 0;
   for (let i = 0; i < RESOURCE_TYPES.length; i++) {
@@ -369,6 +431,12 @@ export function extractNetFeatures(
   numeric[29] = (path.endsWith('.gif') || path.indexOf('pixel') >= 0 || urlLower.indexOf('1x1') >= 0) ? 1 : 0;
   numeric[30] = scheme === 'https' ? 1 : 0;
   numeric[31] = hasAdTok;
+  numeric[32] = hasNonStandardPort;
+  numeric[33] = isUncommonHighPort;
+  numeric[34] = isWebSocket;
+  numeric[35] = hasPopRedirectPath;
+  numeric[36] = hasSuspRedirectQuery;
+  numeric[37] = hasRandomAlnumHost;
 
   const seen = new Set<number>();
   const urlIds: number[] = [];
@@ -380,6 +448,15 @@ export function extractNetFeatures(
     }
     return urlIds.length >= 96;
   };
+
+  if (hasNonStandardPort !== 0) {
+    if (add('port:nonstd')) { return { numeric, urlIds }; }
+    if (add('port:' + port)) { return { numeric, urlIds }; }
+    if (isUncommonHighPort !== 0 && add('port:high')) { return { numeric, urlIds }; }
+  }
+  if (isWebSocket !== 0 && add('scheme:ws')) {
+    return { numeric, urlIds };
+  }
 
   for (let i = 0; i < hostToks.length; i++) {
     if (hostToks[i].length >= 2 && add('h:' + hostToks[i].slice(0, 32))) {
@@ -499,6 +576,7 @@ export class MollyNetModel {
   public readonly meta: MollyBinMeta;
   public readonly urlBuckets: number;
   public readonly urlDim: number;
+  private readonly numFeatures: number;
   private readonly numHidden: number;
   private readonly useMaxPool: boolean;
   private readonly h1Dim: number;
@@ -522,6 +600,7 @@ export class MollyNetModel {
 
   // Pre-allocated scratch buffers (single-threaded onInterceptRequest hot path)
   private readonly bufNumeric: Float32Array = new Float32Array(NUM_NET_FEATURES);
+  private readonly bufNumIn: Float32Array;
   private readonly bufNumH: Float32Array;
   private readonly bufConcat: Float32Array;
   private readonly bufH1: Float32Array;
@@ -552,7 +631,15 @@ export class MollyNetModel {
     const embShape = requireTensorShape(parsedMeta.tensors, 'url_emb.weight');
     this.urlBuckets = embShape[0];
     this.urlDim = embShape[1];
-    this.numHidden = requireTensorShape(parsedMeta.tensors, 'num_fc.weight')[0];
+    const numFcShape = requireTensorShape(parsedMeta.tensors, 'num_fc.weight');
+    this.numHidden = numFcShape[0];
+    this.mean = new Float32Array(parsedMeta.num_mean);
+    this.std = new Float32Array(parsedMeta.num_std);
+    this.numFeatures = this.mean.length;
+    if (this.numFeatures <= 0 || this.numFeatures > NUM_NET_FEATURES ||
+      this.std.length !== this.numFeatures || numFcShape[1] !== this.numFeatures) {
+      throw new Error(`Invalid net num_features: ${this.numFeatures} (std=${this.std.length}, num_fc in=${numFcShape[1]})`);
+    }
     const fc1Shape = requireTensorShape(parsedMeta.tensors, 'fc1.weight');
     this.h1Dim = fc1Shape[0];
     this.useMaxPool = fc1Shape[1] === this.numHidden + this.urlDim * 2;
@@ -562,13 +649,13 @@ export class MollyNetModel {
     }
     this.h2Dim = requireTensorShape(parsedMeta.tensors, 'fc2.weight')[0];
 
+    this.bufNumIn = this.numFeatures === NUM_NET_FEATURES
+      ? this.bufNumeric
+      : this.bufNumeric.subarray(0, this.numFeatures);
     this.bufNumH = new Float32Array(this.numHidden);
     this.bufConcat = new Float32Array(this.numHidden + (this.useMaxPool ? this.urlDim * 2 : this.urlDim));
     this.bufH1 = new Float32Array(this.h1Dim);
     this.bufH2 = new Float32Array(this.h2Dim);
-
-    this.mean = new Float32Array(parsedMeta.num_mean);
-    this.std = new Float32Array(parsedMeta.num_std);
 
     const payloadRel = 12 + metaLen;
     const payloadAbs = bytes.byteOffset + payloadRel;
@@ -611,8 +698,8 @@ export class MollyNetModel {
 
   public predictProbability(url: string, resourceType: string, isThirdParty: boolean): number {
     const feat = extractNetFeatures(url, resourceType, isThirdParty, this.bufNumeric, this.urlBuckets);
-    const num = feat.numeric;
-    for (let i = 0; i < NUM_NET_FEATURES; i++) {
+    const num = this.bufNumIn;
+    for (let i = 0; i < this.numFeatures; i++) {
       num[i] = (num[i] - this.mean[i]) / this.std[i];
     }
 
@@ -744,5 +831,15 @@ export class MollyAiNetShield {
     }
     this.cache.set(cacheKey, { blocked, probability });
     return { blocked, probability, cached: false };
+  }
+
+  /** Evaluates a cross-site popup or script-triggered auto-redirect landing URL. */
+  public evaluateNavigation(url: string, isThirdParty: boolean): NetShieldDecision {
+    return this.evaluate(url, 'sub_frame', isThirdParty);
+  }
+
+  /** Evaluates a third-party WebSocket URL (`ws://` / `wss://`) for stealth ad payload loaders. */
+  public evaluateWebSocket(url: string, isThirdParty: boolean): NetShieldDecision {
+    return this.evaluate(url, 'websocket', isThirdParty);
   }
 }

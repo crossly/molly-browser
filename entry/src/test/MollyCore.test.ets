@@ -20,7 +20,7 @@ import {
 } from '../main/ets/model/LayoutMetrics';
 import { AdBlocker } from '../main/ets/engine/AdBlocker';
 import { AdBlockRuleEngine } from '../main/ets/engine/AdBlockRuleEngine';
-import { inferResourceTypeFromRequest, MollyAiNetShield, MollyNetModel } from '../main/ets/engine/MollyAiNetShield';
+import { extractNetFeatures, inferResourceTypeFromRequest, MollyAiNetShield, MollyNetModel, NUM_NET_FEATURES } from '../main/ets/engine/MollyAiNetShield';
 import { FaviconService } from '../main/ets/services/FaviconService';
 import { ShareService } from '../main/ets/services/ShareService';
 import { BookmarkPortabilityService } from '../main/ets/services/BookmarkPortabilityService';
@@ -951,6 +951,72 @@ export default function mollyCoreTest(): void {
       expect(MediaSniffer.captureNativeRequest('t_enc', dec, 'https://video.example.com/watch', '测试')).assertTrue();
       expect(MediaSniffer.getCountForTab('t_enc')).assertEqual(1);
       expect(MediaSniffer.getItemsForTab('t_enc').length).assertEqual(1);
+
+      // 1. Rotating signed auth/timestamp params dedupe into 1 row while preserving freshest signed URL
+      const s1 = 'https://svip.tyghyj.com/wug/cloud/flv/2026/index.m3u8?auth_key=1766985000-0-0-aaa&t=1';
+      const s2 = 'https://svip.tyghyj.com/wug/cloud/flv/2026/index.m3u8?auth_key=1766985060-0-0-bbb&t=2';
+      expect(MediaSniffer.captureNativeRequest('t_auth', s1, 'https://dm84.top/p/1.html', '动漫第1集')).assertTrue();
+      expect(MediaSniffer.captureNativeRequest('t_auth', s2, 'https://dm84.top/p/1.html', '动漫第1集')).assertTrue();
+      expect(MediaSniffer.getCountForTab('t_auth')).assertEqual(1);
+      expect(MediaSniffer.getItemsForTab('t_auth')[0].url).assertEqual(s2);
+
+      // Content-identifying query params (itag/qn) stay distinct
+      expect(MediaSniffer.captureNativeRequest('t_itag', 'https://cdn.example.com/videoplayback?itag=18&mime=video%2Fmp4&expire=100&sig=a', 'https://video.example.com', 'Demo')).assertTrue();
+      expect(MediaSniffer.captureNativeRequest('t_itag', 'https://cdn.example.com/videoplayback?itag=22&mime=video%2Fmp4&expire=100&sig=b', 'https://video.example.com', 'Demo')).assertTrue();
+      expect(MediaSniffer.getCountForTab('t_itag')).assertEqual(2);
+
+      // 2. Cross-origin iframe HLS parent/child subdirectory playlists collapse without needing JS isMaster
+      expect(MediaSniffer.captureNativeRequest('t_xframe', 'https://cdn.lzcdn2.com/20260401/abc123/index.m3u8', 'https://dm84.top/p/1.html', '动漫第1集')).assertTrue();
+      expect(MediaSniffer.captureNativeRequest('t_xframe', 'https://cdn.lzcdn2.com/20260401/abc123/2000k/hls/mixed.m3u8', 'https://dm84.top/p/1.html', '动漫第1集')).assertTrue();
+      expect(MediaSniffer.getCountForTab('t_xframe')).assertEqual(1);
+      expect(MediaSniffer.getItemsForTab('t_xframe')[0].url).assertEqual('https://cdn.lzcdn2.com/20260401/abc123/index.m3u8');
+
+      // Sibling episodes in different directories are NEVER merged
+      expect(MediaSniffer.captureNativeRequest('t_eps', 'https://cdn.lzcdn2.com/20260401/ep1/index.m3u8', 'https://dm84.top/p/1.html', '动漫')).assertTrue();
+      expect(MediaSniffer.captureNativeRequest('t_eps', 'https://cdn.lzcdn2.com/20260401/ep2/index.m3u8', 'https://dm84.top/p/1.html', '动漫')).assertTrue();
+      expect(MediaSniffer.getCountForTab('t_eps')).assertEqual(2);
+
+      // 3. Same-site CDN edge-node mirror with identical deep path & HTTP/HTTPS/default-port variants collapse
+      expect(MediaSniffer.captureNativeRequest('t_mirror', 'http://node1.tyghyj.com:80/wug/cloud/flv/2026/abc123/index.m3u8?auth_key=aaa', 'https://dm84.top/p/1.html', '动漫')).assertTrue();
+      expect(MediaSniffer.captureNativeRequest('t_mirror', 'https://node2.tyghyj.com:443/wug/cloud/flv/2026/abc123/index.m3u8?auth_key=bbb', 'https://dm84.top/p/1.html', '动漫')).assertTrue();
+      expect(MediaSniffer.getCountForTab('t_mirror')).assertEqual(1);
+
+      // 4. Negative non-collision guards: multi-tenant CDN, ?key= router, shallow preroll, query-differentiated HLS, IPv6, 3-level HLS rollup
+      expect(MediaSniffer.captureNativeRequest('t_mtcdn', 'https://d111.cloudfront.net/assets/video/intro-1080p.mp4', 'https://example.com', 'Demo')).assertTrue();
+      expect(MediaSniffer.captureNativeRequest('t_mtcdn', 'https://d222.cloudfront.net/assets/video/intro-1080p.mp4', 'https://example.com', 'Demo')).assertTrue();
+      expect(MediaSniffer.getCountForTab('t_mtcdn')).assertEqual(2);
+
+      expect(MediaSniffer.captureNativeRequest('t_key', 'https://vod.site.com/play.php?type=m3u8&key=ep01', 'https://vod.site.com', 'Demo')).assertTrue();
+      expect(MediaSniffer.captureNativeRequest('t_key', 'https://vod.site.com/play.php?type=m3u8&key=ep02', 'https://vod.site.com', 'Demo')).assertTrue();
+      expect(MediaSniffer.getCountForTab('t_key')).assertEqual(2);
+
+      expect(MediaSniffer.captureNativeRequest('t_preroll', 'https://cdn.example.com/videos/preroll.m3u8', 'https://example.com', 'Demo')).assertTrue();
+      expect(MediaSniffer.captureNativeRequest('t_preroll', 'https://cdn.example.com/videos/2026/ep01/index.m3u8', 'https://example.com', 'Demo')).assertTrue();
+      expect(MediaSniffer.getCountForTab('t_preroll')).assertEqual(2);
+
+      expect(MediaSniffer.captureNativeRequest('t_qdiff', 'https://cdn.example.com/live/index.m3u8?id=1', 'https://example.com', 'Live')).assertTrue();
+      expect(MediaSniffer.captureNativeRequest('t_qdiff', 'https://cdn.example.com/live/stream.m3u8?id=2', 'https://example.com', 'Live')).assertTrue();
+      expect(MediaSniffer.getCountForTab('t_qdiff')).assertEqual(2);
+
+      expect(MediaSniffer.captureNativeRequest('t_ipv6', 'https://[2408:8000::1]/2026/ep1/index.m3u8', 'https://example.com', 'V6')).assertTrue();
+      expect(MediaSniffer.captureNativeRequest('t_ipv6', 'https://[2408:9000::2]/2026/ep1/1080p/index.m3u8', 'https://example.com', 'V6')).assertTrue();
+      expect(MediaSniffer.getCountForTab('t_ipv6')).assertEqual(2);
+
+      // 3-level transitive HLS tree (inserted out of order) rolls up metadata onto root copy cleanly
+      expect(MediaSniffer.ingestBridgePayload('t_3lvl', JSON.stringify({
+        url: 'https://cdn.lzcdn2.com/20260401/abc123/1080p/index.m3u8', kind: 'hls', via: 'xhr', pageUrl: 'https://dm84.top/p/1.html', title: '动漫'
+      }), 'https://dm84.top/p/1.html', '动漫')).assertTrue();
+      expect(MediaSniffer.ingestBridgePayload('t_3lvl', JSON.stringify({
+        url: 'https://cdn.lzcdn2.com/20260401/abc123/index.m3u8', kind: 'hls', via: 'xhr', pageUrl: 'https://dm84.top/p/1.html', title: '动漫'
+      }), 'https://dm84.top/p/1.html', '动漫')).assertTrue();
+      expect(MediaSniffer.ingestBridgePayload('t_3lvl', JSON.stringify({
+        url: 'https://cdn.lzcdn2.com/20260401/abc123/1080p/hls/chunklist.m3u8', kind: 'hls', via: 'xhr', width: 1920, height: 1080, duration: 1420, pageUrl: 'https://dm84.top/p/1.html', title: '动漫'
+      }), 'https://dm84.top/p/1.html', '动漫')).assertTrue();
+      const lvlItems = MediaSniffer.getItemsForTab('t_3lvl');
+      expect(lvlItems.length).assertEqual(1);
+      expect(lvlItems[0].url).assertEqual('https://cdn.lzcdn2.com/20260401/abc123/index.m3u8');
+      expect(lvlItems[0].width).assertEqual(1920);
+      expect(lvlItems[0].durationSec).assertEqual(1420);
     });
 
     it('parsesInPageAnchorProbeResults', 0, () => {
@@ -1721,7 +1787,7 @@ export default function mollyCoreTest(): void {
   });
 
   describe('MollyAiNetShieldTest', () => {
-    const buildSyntheticNetMollyBin = (outBias: number): Uint8Array => {
+    const buildSyntheticNetMollyBin = (outBias: number, numFeatures: number = 38): Uint8Array => {
       const urlBuckets = 16;
       const urlDim = 4;
       const numHidden = 4;
@@ -1730,14 +1796,14 @@ export default function mollyCoreTest(): void {
       const concatDim = numHidden + urlDim * 2;
       const numMean: number[] = [];
       const numStd: number[] = [];
-      for (let i = 0; i < 32; i++) { numMean.push(0); numStd.push(1); }
+      for (let i = 0; i < numFeatures; i++) { numMean.push(0); numStd.push(1); }
 
       const f32Bytes = (arr: Float32Array): Uint8Array => new Uint8Array(arr.buffer, arr.byteOffset, arr.byteLength);
       const urlEmb = new Uint8Array(urlBuckets * urlDim);
       urlEmb.fill(10);
       const urlScale = new Float32Array(urlBuckets);
       urlScale.fill(0.01);
-      const numW = new Float32Array(numHidden * 32);
+      const numW = new Float32Array(numHidden * numFeatures);
       const numB = new Float32Array(numHidden);
       const fc1W = new Float32Array(h1Dim * concatDim);
       const fc1B = new Float32Array(h1Dim);
@@ -1755,7 +1821,7 @@ export default function mollyCoreTest(): void {
       const entries: SynthTensorEntry[] = [
         { name: 'url_emb.weight', shape: [urlBuckets, urlDim], dtype: 'int8', bytes: urlEmb },
         { name: 'url_emb.weight.scale', shape: [urlBuckets], dtype: 'float32', bytes: f32Bytes(urlScale) },
-        { name: 'num_fc.weight', shape: [numHidden, 32], dtype: 'float32', bytes: f32Bytes(numW) },
+        { name: 'num_fc.weight', shape: [numHidden, numFeatures], dtype: 'float32', bytes: f32Bytes(numW) },
         { name: 'num_fc.bias', shape: [numHidden], dtype: 'float32', bytes: f32Bytes(numB) },
         { name: 'fc1.weight', shape: [h1Dim, concatDim], dtype: 'float32', bytes: f32Bytes(fc1W) },
         { name: 'fc1.bias', shape: [h1Dim], dtype: 'float32', bytes: f32Bytes(fc1B) },
@@ -1781,8 +1847,8 @@ export default function mollyCoreTest(): void {
 
       const metaObj: SynthMollyBinMeta = {
         model_type: 'net',
-        version: 'test-synth-1',
-        num_features: 32,
+        version: `test-synth-${numFeatures}`,
+        num_features: numFeatures,
         num_mean: numMean,
         num_std: numStd,
         temperature: 1.0,
@@ -1826,17 +1892,48 @@ export default function mollyCoreTest(): void {
       expect(inferResourceTypeFromRequest('https://api.example.com/v1/feed', [
         { headerKey: 'Sec-Fetch-Dest', headerValue: 'empty' }
       ])).assertEqual('xhr');
+      expect(inferResourceTypeFromRequest('wss://6bccebb2f7edbd929gw.06k3zie.com:20095/8063')).assertEqual('websocket');
+      expect(inferResourceTypeFromRequest('https://example.com/ws', [
+        { headerKey: 'Upgrade', headerValue: 'websocket' }
+      ])).assertEqual('websocket');
+      expect(inferResourceTypeFromRequest('https://example.com/h2ws', [
+        { headerKey: 'Sec-Fetch-Dest', headerValue: 'websocket' }
+      ])).assertEqual('websocket');
+
+      expect(NUM_NET_FEATURES).assertEqual(38);
+      const hijackFeat = extractNetFeatures('wss://6bccebb2f7edbd929gw.06k3zie.com:20095/cc/8063?zoneid=123', 'websocket', true);
+      expect(hijackFeat.numeric.length).assertEqual(38);
+      expect(hijackFeat.numeric[32]).assertEqual(1);
+      expect(hijackFeat.numeric[33]).assertEqual(1);
+      expect(hijackFeat.numeric[34]).assertEqual(1);
+      expect(hijackFeat.numeric[35]).assertEqual(1);
+      expect(hijackFeat.numeric[36]).assertEqual(1);
+      expect(hijackFeat.numeric[37]).assertEqual(1);
+
+      const benignFeat = extractNetFeatures('https://cdn12345.example.com:443/assets/app.js', 'script', true);
+      expect(benignFeat.numeric[32]).assertEqual(0);
+      expect(benignFeat.numeric[33]).assertEqual(0);
+      expect(benignFeat.numeric[34]).assertEqual(0);
+      expect(benignFeat.numeric[35]).assertEqual(0);
+      expect(benignFeat.numeric[36]).assertEqual(0);
+      expect(benignFeat.numeric[37]).assertEqual(0);
     });
 
     it('parsesDynamicShapesEvaluatesCachesAndClearsCacheCleanly', 0, () => {
+      // Verify backward compatibility with 32-dim legacy models AND native 38-dim v13 models
+      const legacyBytes = buildSyntheticNetMollyBin(1.25, 32);
+      const legacyModel = new MollyNetModel(legacyBytes);
+      const legacyProb = legacyModel.predictProbability('https://ads.example.net/banner/300x250.js', 'script', true);
+      expect(legacyProb > 0.76 && legacyProb < 0.80).assertTrue();
+
       // outBias = 1.25 -> sigmoid(1.25) ~= 0.7773: allowed in safe (0.85), blocked in balanced (0.75)
-      const bytes = buildSyntheticNetMollyBin(1.25);
+      const bytes = buildSyntheticNetMollyBin(1.25, 38);
       const model = new MollyNetModel(bytes);
       const prob = model.predictProbability('https://ads.example.net/banner/300x250.js', 'script', true);
       expect(prob > 0.76 && prob < 0.80).assertTrue();
 
       const shield = new MollyAiNetShield(bytes, 'safe', 64);
-      expect(shield.getModelVersion()).assertEqual('test-synth-1');
+      expect(shield.getModelVersion()).assertEqual('test-synth-38');
       // First-party requests are never blocked
       const fp = shield.evaluate('https://example.com/banner.js', 'script', false);
       expect(fp.blocked).assertFalse();
@@ -1853,6 +1950,40 @@ export default function mollyCoreTest(): void {
       shield.clearCache();
       const r3 = shield.evaluate('https://ads.example.net/banner/300x250.js', 'script', true);
       expect(r3.cached).assertFalse();
+
+      // Navigation and WebSocket semantic entrypoints respect first-party safety
+      expect(shield.evaluateNavigation('https://hm9988t.vip:9527/', false).blocked).assertFalse();
+      expect(shield.evaluateWebSocket('wss://6bccebb2f7edbd929gw.06k3zie.com:20095/8063', false).blocked).assertFalse();
+
+      // Explicit @@ rules for ws://, wss://, $popup, $document and private-IP / navigation-intent gating
+      const ruleSet = AdBlockRuleEngine.createEmptyRuleSet();
+      AdBlockRuleEngine.parseRulesInto([
+        '@@||ws-ok.example.com^',
+        '@@||popup-ok.example.com^$popup',
+        '@@||doc-ok.example.com^$document'
+      ].join('\n'), ruleSet);
+      expect(AdBlockRuleEngine.isRequestExplicitlyAllowed(ruleSet, 'wss://ws-ok.example.com:8443/live')).assertTrue();
+      expect(AdBlockRuleEngine.isRequestExplicitlyAllowed(ruleSet, 'ws://ws-ok.example.com/live')).assertTrue();
+      expect(AdBlockRuleEngine.isPopupExplicitlyAllowed(ruleSet, 'https://popup-ok.example.com/a', 'https://source.test')).assertTrue();
+      expect(AdBlockRuleEngine.isDocumentExplicitlyAllowed(ruleSet, 'https://doc-ok.example.com/page')).assertTrue();
+
+      const hotShield = new MollyAiNetShield(buildSyntheticNetMollyBin(5.0, 38), 'safe', 64);
+      AdBlocker.setEnabled(true);
+      AdBlocker.setAiConfig(true, 'safe');
+      AdBlocker.setAiNetShieldForTest(hotShield);
+      try {
+        // Private / LAN hosts are never blocked by AI navigation guard
+        expect(AdBlocker.shouldBlockNavigationByAi('http://192.168.1.100:8096/web/index.html', 'https://example.com')).assertFalse();
+        expect(AdBlocker.shouldBlockNavigationByAi('http://localhost:3000/callback', 'https://example.com')).assertFalse();
+        expect(AdBlocker.shouldBlockNavigationByAi('http://[::1]:8080/', 'https://example.com')).assertFalse();
+        // Public cross-site redirect blocked ONLY when allowAiRedirect is true
+        expect(AdBlocker.evaluateMainFrameRedirect('t_nav', 'https://hm9988t.vip:9527/go', 'https://dm84.top/p/1.html', false, false).blocked).assertFalse();
+        expect(AdBlocker.evaluateMainFrameRedirect('t_nav', 'https://hm9988t.vip:9527/go', 'https://dm84.top/p/1.html', false, true).reason).assertEqual('ai_redirect');
+      } finally {
+        AdBlocker.setAiNetShieldForTest(null);
+      }
+      expect(SitePermissionManager.blockedPopupReasonLabel('ai_popup').length > 0).assertTrue();
+      expect(SitePermissionManager.blockedPopupReasonLabel('ai_redirect').length > 0).assertTrue();
 
       // Switching mode to balanced (resolveThresholdForMode -> 0.75) blocks p~=0.7773
       shield.setMode('balanced');

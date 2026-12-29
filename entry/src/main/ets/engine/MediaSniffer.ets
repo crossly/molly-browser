@@ -1,6 +1,7 @@
 import { webview } from '@kit.ArkWeb';
 import { http } from '@kit.NetworkKit';
 import { formatBytes } from '../services/DownloadManager';
+import { AdBlockRuleEngine } from './AdBlockRuleEngine';
 import { UrlHelper } from './UrlHelper';
 import { tr } from '../theme/I18n';
 
@@ -713,12 +714,70 @@ export class MediaSniffer {
     return UrlHelper.stripQueryAndHash(url);
   }
 
+  private static readonly VOLATILE_MEDIA_PARAMS: Set<string> = new Set<string>([
+    'bytestart', 'byteend', 'range', 'bytes', 'rn', 'rbuf', 'ump', 'srfvp',
+    'auth_key', 'sign', 'sig', 'signature', 'token', 'access_token', 'wssecret', 'wstime',
+    'txsecret', 'txtime', 'expires', 'expire', 'exp', 'deadline', 'e', 'k', 'hdnts',
+    'hmac', 'verify', 'm_sign', 'st', 'et', 't', 'ts', 'timestamp', '_', '_t',
+    'rnd', 'rand', 'random', 'cb', 'cachebuster', 'nocache', 'nonce'
+  ]);
+  private static readonly PURE_VOLATILE_TS_PARAMS: Set<string> = new Set<string>([
+    'bytestart', 'byteend', 'range', 'bytes', 'rn', 'rbuf', 'ump', 'srfvp',
+    '_', '_t', 'ts', 'timestamp', 'rnd', 'rand', 'random', 'cb', 'cachebuster', 'nocache', 'nonce'
+  ]);
+  private static readonly MULTI_TENANT_CDN_BASES: Set<string> = new Set<string>([
+    'cloudfront.net', 'aliyuncs.com', 'myqcloud.com', 'amazonaws.com', 'bcebos.com',
+    'myhuaweicloud.com', 'clouddn.com', 'r2.dev', 'pages.dev', 'workers.dev',
+    'vercel.app', 'netlify.app', 'github.io'
+  ]);
+
   private static isVolatileNavParam(keyLower: string): boolean {
     return keyLower.startsWith('utm_') || keyLower === 'fbclid' || keyLower === 'gclid' || keyLower === 'msclkid';
   }
 
   private static isRangeParam(keyLower: string): boolean {
-    return keyLower === 'bytestart' || keyLower === 'byteend' || keyLower === 'range';
+    return keyLower === 'bytestart' || keyLower === 'byteend' || keyLower === 'range' || keyLower === 'bytes';
+  }
+
+  private static isVolatileMediaParam(keyLower: string): boolean {
+    return MediaSniffer.VOLATILE_MEDIA_PARAMS.has(keyLower);
+  }
+
+  private static isPureRangeOrTsParam(keyLower: string): boolean {
+    return MediaSniffer.PURE_VOLATILE_TS_PARAMS.has(keyLower);
+  }
+
+  private static splitHostAndPort(authorityLower: string): [string, string] {
+    if (authorityLower.startsWith('[')) {
+      const cb = authorityLower.indexOf(']');
+      if (cb > 0) {
+        const host = authorityLower.substring(0, cb + 1);
+        const rest = authorityLower.substring(cb + 1);
+        return [host, rest.startsWith(':') ? rest : ''];
+      }
+      return [authorityLower, ''];
+    }
+    const colonIdx = authorityLower.indexOf(':');
+    if (colonIdx >= 0) {
+      return [authorityLower.substring(0, colonIdx), authorityLower.substring(colonIdx)];
+    }
+    return [authorityLower, ''];
+  }
+
+  private static isRouterLikePath(pathLower: string, segCount: number): boolean {
+    if (segCount <= 1) { return true; }
+    return /\.(?:php|jsp|aspx|do|cgi)$/.test(pathLower) ||
+      /\/(?:play|stream|video|get|watch|media|proxy)$/.test(pathLower);
+  }
+
+  private static hasContentIdSegment(segs: string[]): boolean {
+    for (let i = 0; i < segs.length; i++) {
+      const s = segs[i];
+      if (s.length >= 6 && /\d/.test(s) && !/^(?:1080p?|720p?|480p?|360p?|intro-1080p|video-\d+p)$/i.test(s)) {
+        return true;
+      }
+    }
+    return false;
   }
 
   private static filterQueryString(mainPart: string, shouldDrop: (keyLower: string) => boolean): string {
@@ -772,6 +831,29 @@ export class MediaSniffer {
     return pairs.join('&');
   }
 
+  private static normalizeUrlOriginAndPath(urlWithoutQuery: string, unifySchemeToHttps: boolean): string {
+    const schemeSep = urlWithoutQuery.indexOf('://');
+    if (schemeSep <= 0) { return urlWithoutQuery; }
+    const rawScheme = urlWithoutQuery.substring(0, schemeSep).toLowerCase();
+    const rest = urlWithoutQuery.substring(schemeSep + 3);
+    const slashIdx = rest.indexOf('/');
+    const authority = slashIdx >= 0 ? rest.substring(0, slashIdx) : rest;
+    const rawPath = slashIdx >= 0 ? rest.substring(slashIdx) : '/';
+    let host = authority.toLowerCase();
+    if (!host.startsWith('[')) {
+      const colonIdx = host.indexOf(':');
+      if (colonIdx >= 0) {
+        const port = host.substring(colonIdx + 1);
+        if ((rawScheme === 'http' && port === '80') || (rawScheme === 'https' && port === '443')) {
+          host = host.substring(0, colonIdx);
+        }
+      }
+    }
+    const cleanPath = rawPath.replace(/\/{2,}/g, '/');
+    const scheme = unifySchemeToHttps && rawScheme === 'http' ? 'https' : rawScheme;
+    return `${scheme}://${host}${cleanPath}`;
+  }
+
   public static normalizeMediaUrl(raw: string): string {
     if (!raw || raw.length < 10) { return ''; }
     const trimmed = raw.trim();
@@ -780,8 +862,71 @@ export class MediaSniffer {
     const noHash = hashIdx >= 0 ? trimmed.substring(0, hashIdx) : trimmed;
     const filtered = MediaSniffer.filterQueryString(noHash, MediaSniffer.isRangeParam);
     const qIdx = filtered.indexOf('?');
-    if (qIdx < 0) { return filtered; }
-    return filtered.substring(0, qIdx) + '?' + MediaSniffer.canonicalizeQueryForDedupe(filtered.substring(qIdx + 1));
+    if (qIdx < 0) { return MediaSniffer.normalizeUrlOriginAndPath(filtered, false); }
+    const base = MediaSniffer.normalizeUrlOriginAndPath(filtered.substring(0, qIdx), false);
+    return base + '?' + MediaSniffer.canonicalizeQueryForDedupe(filtered.substring(qIdx + 1));
+  }
+
+  /**
+   * Builds a canonical deduplication key for a media URL:
+   * - Normalizes scheme (`http` -> `https`), lowercase host, default ports (`:80`/`:443`), duplicate slashes
+   * - Strips ephemeral auth/signature/timestamp/cache-buster/range params while keeping content IDs (`id`, `itag`, `qn`, `vid`, etc.)
+   * - Collapses same-site CDN edge-node mirrors sharing an identical deep pathname (`>= 20` chars & `>= 2` segments)
+   * Note: Playable/downloadable `item.url` is NEVER stripped of auth params — it always preserves the freshest valid URL.
+   */
+  public static buildDedupeKey(raw: string): string {
+    if (!raw || raw.length < 10) { return ''; }
+    const trimmed = raw.trim();
+    if (!UrlHelper.isHttpUrl(trimmed)) { return ''; }
+    const hashIdx = trimmed.indexOf('#');
+    const noHash = hashIdx >= 0 ? trimmed.substring(0, hashIdx) : trimmed;
+    const rawQIdx = noHash.indexOf('?');
+    const baseRaw = rawQIdx >= 0 ? noHash.substring(0, rawQIdx) : noHash;
+    const canonBase = MediaSniffer.normalizeUrlOriginAndPath(baseRaw, true);
+
+    const filtered = MediaSniffer.filterQueryString(noHash, MediaSniffer.isVolatileMediaParam);
+    const qIdx = filtered.indexOf('?');
+    let canonQuery = qIdx >= 0 ? MediaSniffer.canonicalizeQueryForDedupe(filtered.substring(qIdx + 1)) : '';
+
+    // Collapse same-site CDN edge mirrors for deep content-ID media paths (excluding multi-tenant CDNs & quality subdomains)
+    let dedupeBase = canonBase;
+    const schemeSep = canonBase.indexOf('://');
+    if (schemeSep > 0) {
+      const rest = canonBase.substring(schemeSep + 3);
+      const slashIdx = rest.indexOf('/');
+      if (slashIdx > 0) {
+        const hostWithPort = rest.substring(0, slashIdx);
+        const path = rest.substring(slashIdx);
+        const hp = MediaSniffer.splitHostAndPort(hostWithPort);
+        const hostOnly = hp[0];
+        const portSuffix = hp[1];
+        const segs: string[] = [];
+        const rawSegs = path.split('/');
+        for (let i = 0; i < rawSegs.length; i++) {
+          if (rawSegs[i].length > 0) { segs.push(rawSegs[i]); }
+        }
+        // On shallow/router endpoints (e.g. /play.php?t=... or /stream?k=...), avoid stripping all distinguishing params
+        if (rawQIdx >= 0 && canonQuery.length === 0 && MediaSniffer.isRouterLikePath(path.toLowerCase(), segs.length)) {
+          const tsFiltered = MediaSniffer.filterQueryString(noHash, MediaSniffer.isPureRangeOrTsParam);
+          const tsQIdx = tsFiltered.indexOf('?');
+          if (tsQIdx >= 0) {
+            canonQuery = MediaSniffer.canonicalizeQueryForDedupe(tsFiltered.substring(tsQIdx + 1));
+          }
+        }
+        const isIpHost = hostOnly.startsWith('[') || /^\d{1,3}(?:\.\d{1,3}){3}$/.test(hostOnly);
+        if (!isIpHost && path.length >= 20 && (segs.length >= 3 || (segs.length >= 2 && MediaSniffer.hasContentIdSegment(segs)))) {
+          const site = AdBlockRuleEngine.extractRegistrableDomain(hostOnly);
+          if (site.length > 0 && site !== hostOnly && !MediaSniffer.MULTI_TENANT_CDN_BASES.has(site)) {
+            const sub = hostOnly.substring(0, Math.max(0, hostOnly.length - site.length - 1));
+            const hasQualitySub = /(?:^|[._-])(?:1080p?|720p?|480p?|360p?|4k|2k|uhd|hd\d+|sd\d+|audio)(?:$|[._-])/i.test(sub);
+            if (!hasQualitySub) {
+              dedupeBase = `https://${site}${portSuffix}${path}`;
+            }
+          }
+        }
+      }
+    }
+    return canonQuery.length > 0 ? `${dedupeBase}?${canonQuery}` : dedupeBase;
   }
 
   private static hasRangeQueryParams(url: string): boolean {
@@ -1142,35 +1287,169 @@ export class MediaSniffer {
     return false;
   }
 
-  public static getCountForTab(tabId: string): number {
-    if (!MediaSniffer.enabled || tabId.length === 0) { return 0; }
-    const bucket = MediaSniffer.tabMedia.get(tabId);
-    if (!bucket || bucket.size === 0) { return 0; }
-    const variants = MediaSniffer.tabVariantUrls.get(tabId);
-    const audioVariants = MediaSniffer.tabAudioVariantUrls.get(tabId);
-    let hasMaster = false;
-    bucket.forEach((item: SniffedMediaItem) => { if (item.isMaster) { hasMaster = true; } });
+  private static extractSitePathAndQuery(url: string): [string, string, string] {
+    const hashIdx = url.indexOf('#');
+    const noHash = hashIdx >= 0 ? url.substring(0, hashIdx) : url;
+    const filtered = MediaSniffer.filterQueryString(noHash, MediaSniffer.isVolatileMediaParam);
+    const qIdx = filtered.indexOf('?');
+    const clean = MediaSniffer.normalizeUrlOriginAndPath(qIdx >= 0 ? filtered.substring(0, qIdx) : filtered, true);
+    const canonQuery = qIdx >= 0 ? MediaSniffer.canonicalizeQueryForDedupe(filtered.substring(qIdx + 1)) : '';
+    const sep = clean.indexOf('://');
+    if (sep <= 0) { return ['', '', '']; }
+    const rest = clean.substring(sep + 3);
+    const slash = rest.indexOf('/');
+    if (slash <= 0) { return ['', '', '']; }
+    const hp = MediaSniffer.splitHostAndPort(rest.substring(0, slash));
+    const host = hp[0];
+    const isIpHost = host.startsWith('[') || /^\d{1,3}(?:\.\d{1,3}){3}$/.test(host);
+    const reg = isIpHost ? host : (AdBlockRuleEngine.extractRegistrableDomain(host) || host);
+    const site = MediaSniffer.MULTI_TENANT_CDN_BASES.has(reg) ? host : reg;
+    const path = rest.substring(slash).toLowerCase();
+    return [site, path, canonQuery];
+  }
+
+  private static isGenericMasterLeaf(leafLower: string): boolean {
+    return leafLower === 'index.m3u8' || leafLower === 'master.m3u8' || leafLower === 'playlist.m3u8' || leafLower === 'manifest.m3u8';
+  }
+
+  private static isLikelyVariantLeaf(leafLower: string): boolean {
+    return /(?:^|[._-])(?:chunklist|mixed|variant|stream|video|audio|hd|sd|ld|\d{3,4}p|\d{3,5}k)/i.test(leafLower);
+  }
+
+  private static isLikelyVariantRelSubdir(relSubdir: string): boolean {
+    return /^(?:\d{3,5}[pk]|hls|hd|sd|ld|video|audio|stream|chunklist|media|sub|variant)(?:\/|$)/i.test(relSubdir);
+  }
+
+  private static countDirSegments(dir: string): number {
     let count = 0;
-    bucket.forEach((item: SniffedMediaItem) => {
-      if (hasMaster && MediaSniffer.isCollapsedVariant(item, variants, audioVariants)) { return; }
-      count++;
-    });
+    const parts = dir.split('/');
+    for (let i = 0; i < parts.length; i++) {
+      if (parts[i].length > 0) { count++; }
+    }
     return count;
   }
 
-  public static getItemsForTab(tabId: string): SniffedMediaItem[] {
+  private static cloneItemWithRollup(base: SniffedMediaItem, extra: SniffedMediaItem): SniffedMediaItem {
+    return {
+      id: base.id,
+      url: base.url,
+      normalizedKey: base.normalizedKey,
+      kind: base.kind,
+      formatLabel: base.formatLabel,
+      title: base.title,
+      posterUrl: base.posterUrl.length > 0 ? base.posterUrl : extra.posterUrl,
+      pageUrl: base.pageUrl,
+      frameUrl: base.frameUrl,
+      capturedReferer: base.capturedReferer,
+      hasCapturedReferer: base.hasCapturedReferer,
+      via: base.via,
+      mime: base.mime,
+      width: Math.max(base.width, extra.width),
+      height: Math.max(base.height, extra.height),
+      durationSec: Math.max(base.durationSec, extra.durationSec),
+      sizeBytes: base.sizeBytes,
+      isMaster: base.isMaster,
+      audioOnly: base.audioOnly,
+      isDrmProtected: base.isDrmProtected,
+      firstSeenAt: base.firstSeenAt,
+      lastSeenAt: base.lastSeenAt
+    };
+  }
+
+  private static getVisibleItemsForTab(tabId: string, withRollupCopies: boolean): SniffedMediaItem[] {
     if (!MediaSniffer.enabled || tabId.length === 0) { return []; }
     const bucket = MediaSniffer.tabMedia.get(tabId);
     if (!bucket || bucket.size === 0) { return []; }
     const variants = MediaSniffer.tabVariantUrls.get(tabId);
     const audioVariants = MediaSniffer.tabAudioVariantUrls.get(tabId);
     let hasMaster = false;
-    bucket.forEach((item: SniffedMediaItem) => { if (item.isMaster) { hasMaster = true; } });
+    const hlsEntries: Array<[string, string, string, string, number, SniffedMediaItem]> = [];
+    bucket.forEach((item: SniffedMediaItem) => {
+      if (item.isMaster) { hasMaster = true; }
+      if (item.kind === 'hls' && !item.isDrmProtected) {
+        const spq = MediaSniffer.extractSitePathAndQuery(item.url);
+        if (spq[0].length > 0 && spq[1].length > 1) {
+          const lastSlash = spq[1].lastIndexOf('/');
+          if (lastSlash > 0) {
+            const dir = spq[1].substring(0, lastSlash + 1);
+            const leaf = spq[1].substring(lastSlash + 1);
+            const dirSegs = MediaSniffer.countDirSegments(dir);
+            if (dirSegs >= 1) {
+              hlsEntries.push([spq[0], dir, leaf, spq[2], dirSegs, item]);
+            }
+          }
+        }
+      }
+    });
+
+    // Sort outermost directory first (master manifests first on ties) so 3-level chains always roll up to the root
+    if (hlsEntries.length >= 2) {
+      hlsEntries.sort((a, b) => {
+        if (a[1].length !== b[1].length) { return a[1].length - b[1].length; }
+        const am = a[5].isMaster ? 0 : 1;
+        const bm = b[5].isMaster ? 0 : 1;
+        return am - bm;
+      });
+    }
+
+    const collapsedKeys: Set<string> = new Set<string>();
+    const rolledUpByParentKey: Map<string, SniffedMediaItem> = new Map<string, SniffedMediaItem>();
+    if (hlsEntries.length >= 2) {
+      for (let i = 0; i < hlsEntries.length; i++) {
+        const childSite = hlsEntries[i][0];
+        const childDir = hlsEntries[i][1];
+        const childLeaf = hlsEntries[i][2];
+        const childQuery = hlsEntries[i][3];
+        const childItem = hlsEntries[i][5];
+        if (childItem.isMaster) { continue; }
+        for (let j = 0; j < hlsEntries.length; j++) {
+          if (i === j) { continue; }
+          const parentSite = hlsEntries[j][0];
+          const parentDir = hlsEntries[j][1];
+          const parentLeaf = hlsEntries[j][2];
+          const parentQuery = hlsEntries[j][3];
+          const parentDirSegs = hlsEntries[j][4];
+          const parentItem = hlsEntries[j][5];
+          if (collapsedKeys.has(parentItem.normalizedKey)) { continue; }
+          if (childSite !== parentSite || childQuery !== parentQuery) { continue; }
+          if (parentItem.audioOnly) { continue; }
+          const parentLooksMaster = parentItem.isMaster || MediaSniffer.isGenericMasterLeaf(parentLeaf);
+          if (!parentLooksMaster) { continue; }
+          const isStrictSubdir = childDir.length > parentDir.length && childDir.startsWith(parentDir) &&
+            (parentDirSegs >= 2 || MediaSniffer.isLikelyVariantRelSubdir(childDir.substring(parentDir.length)));
+          const isSameDirSubVariant = childDir === parentDir &&
+            !MediaSniffer.isGenericMasterLeaf(childLeaf) &&
+            MediaSniffer.isLikelyVariantLeaf(childLeaf);
+          if (isStrictSubdir || isSameDirSubVariant) {
+            collapsedKeys.add(childItem.normalizedKey);
+            if (withRollupCopies) {
+              const cur = rolledUpByParentKey.get(parentItem.normalizedKey) ?? parentItem;
+              rolledUpByParentKey.set(parentItem.normalizedKey, MediaSniffer.cloneItemWithRollup(cur, childItem));
+            }
+            break;
+          }
+        }
+      }
+    }
+
     const out: SniffedMediaItem[] = [];
     bucket.forEach((item: SniffedMediaItem) => {
       if (hasMaster && MediaSniffer.isCollapsedVariant(item, variants, audioVariants)) { return; }
-      out.push(item);
+      if (collapsedKeys.has(item.normalizedKey)) { return; }
+      const merged = withRollupCopies ? rolledUpByParentKey.get(item.normalizedKey) : undefined;
+      out.push(merged !== undefined ? merged : item);
     });
+    return out;
+  }
+
+  public static getCountForTab(tabId: string): number {
+    return MediaSniffer.getVisibleItemsForTab(tabId, false).length;
+  }
+
+  public static getItemsForTab(tabId: string): SniffedMediaItem[] {
+    const out = MediaSniffer.getVisibleItemsForTab(tabId, true);
+    if (out.length <= 1) { return out; }
+    const variants = MediaSniffer.tabVariantUrls.get(tabId);
     out.sort((a: SniffedMediaItem, b: SniffedMediaItem) => {
       const diff = MediaSniffer.itemPriority(b, variants) - MediaSniffer.itemPriority(a, variants);
       return diff !== 0 ? diff : (b.lastSeenAt - a.lastSeenAt);
@@ -1273,7 +1552,7 @@ export class MediaSniffer {
     }
     const bucket = MediaSniffer.tabMedia.get(tabId);
     for (let i = 0; i < variants.length; i++) {
-      const normV = MediaSniffer.normalizeMediaUrl(variants[i]);
+      const normV = MediaSniffer.buildDedupeKey(variants[i]);
       if (normV.length > 0) {
         set.add(normV);
         if (audioOnlyVariants && audioSet) {
@@ -1376,10 +1655,14 @@ export class MediaSniffer {
   ): boolean {
     if (!MediaSniffer.enabled || tabId.length === 0) { return false; }
     if (MediaSniffer.isIgnoredUrl(url, kind)) { return false; }
-    const normKey = MediaSniffer.normalizeMediaUrl(url);
+    const normKey = MediaSniffer.buildDedupeKey(url);
     if (normKey.length === 0) { return false; }
-    // Strip bytestart/byteend/range query params so playback/download always uses the full media URL
-    const effectiveUrl = MediaSniffer.hasRangeQueryParams(url) ? normKey : url;
+    // Strip only range query params from the playable URL so signed auth/token params remain intact
+    const hashIdx = url.indexOf('#');
+    const noHash = hashIdx >= 0 ? url.substring(0, hashIdx) : url;
+    const effectiveUrl = MediaSniffer.hasRangeQueryParams(noHash)
+      ? MediaSniffer.filterQueryString(noHash, MediaSniffer.isRangeParam)
+      : url;
 
     let bucket = MediaSniffer.tabMedia.get(tabId);
     if (!bucket) {
@@ -1412,13 +1695,16 @@ export class MediaSniffer {
       const nextFrameUrl = existing.frameUrl.length > 0 ? existing.frameUrl : frameUrl;
       const nextHasRef = existing.hasCapturedReferer || hasCapturedReferer;
       const nextRef = hasCapturedReferer ? capturedReferer : existing.capturedReferer;
-      const changed = upgradedKind !== existing.kind || mergedMime !== existing.mime ||
+      const shouldKeepExistingUrl = existing.url.toLowerCase().startsWith('https://') &&
+        effectiveUrl.toLowerCase().startsWith('http://') && via === 'api';
+      const nextUrl = shouldKeepExistingUrl ? existing.url : effectiveUrl;
+      const changed = nextUrl !== existing.url || upgradedKind !== existing.kind || mergedMime !== existing.mime ||
         nextPoster !== existing.posterUrl || nextTitle !== existing.title ||
         nextWidth !== existing.width || nextHeight !== existing.height ||
         Math.abs(nextDuration - existing.durationSec) >= 1 || nextSize !== existing.sizeBytes ||
         nextDrm !== existing.isDrmProtected || nextMaster !== existing.isMaster ||
         nextAudioOnly !== existing.audioOnly || nextFrameUrl !== existing.frameUrl;
-      existing.url = effectiveUrl;
+      existing.url = nextUrl;
       existing.kind = upgradedKind;
       existing.mime = mergedMime;
       existing.formatLabel = MediaSniffer.resolveFormatLabel(upgradedKind, existing.url, mergedMime);

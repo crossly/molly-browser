@@ -313,6 +313,7 @@ export class BrowserTab {
   navSeq: number = 0;
   committedHost: string = '';
   hasCommittedPage: boolean = false;
+  lastChromeNavAt: number = 0;
   originTabId: string = '';
   private _controller: webview.WebviewController | null = null;
 

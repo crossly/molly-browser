@@ -29,7 +29,7 @@ export interface AdBlockBridgeEvent {
   lastPassMs: number;
 }
 
-export type NavBlockReason = '' | 'ad_popup' | 'untriggered_popup' | 'burst_popup' | 'ad_document';
+export type NavBlockReason = '' | 'ad_popup' | 'ai_popup' | 'untriggered_popup' | 'burst_popup' | 'ad_document' | 'ai_redirect';
 
 export interface NavBlockDecision {
   blocked: boolean;
@@ -435,6 +435,10 @@ export class AdBlocker {
     }
   }
 
+  public static setAiNetShieldForTest(shield: MollyAiNetShield | null): void {
+    AdBlocker.aiNetShield = shield;
+  }
+
   public static ensureAiNetReadyAsync(onReady?: () => void): void {
     if (AdBlocker.aiNetShield !== null) {
       if (onReady !== undefined) { onReady(); }
@@ -560,7 +564,66 @@ export class AdBlocker {
     // Never risk interrupting video/audio streaming playback
     if (resType === 'media') { return false; }
 
+    if (resType === 'websocket') {
+      return AdBlocker.aiNetShield.evaluateWebSocket(requestUrl, true).blocked;
+    }
     return AdBlocker.aiNetShield.evaluate(requestUrl, resType, true).blocked;
+  }
+
+  private static isPrivateOrLocalHost(rawHost: string): boolean {
+    const host = (rawHost || '').trim().toLowerCase();
+    if (host.length === 0) { return true; }
+    if (host === 'localhost' || host.endsWith('.localhost') || host === '::1' || host === '[::1]') {
+      return true;
+    }
+    if (host.startsWith('[')) {
+      const inner = host.slice(1, host.endsWith(']') ? host.length - 1 : host.length);
+      return inner === '::1' || inner.startsWith('fe80:') || inner.startsWith('fc') || inner.startsWith('fd');
+    }
+    const m = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(host);
+    if (m) {
+      const a = parseInt(m[1], 10);
+      const b = parseInt(m[2], 10);
+      if (a === 127 || a === 10 || a === 0) { return true; }
+      if (a === 192 && b === 168) { return true; }
+      if (a === 172 && b >= 16 && b <= 31) { return true; }
+      if (a === 100 && b >= 64 && b <= 127) { return true; } // CGNAT / Tailscale
+      if (a === 169 && b === 254) { return true; }
+    }
+    return false;
+  }
+
+  /**
+   * Evaluates a cross-site popup or script-triggered main-frame redirect with the L4 AI Net shield.
+   * Respects site whitelists, explicit @@ / @@$document exceptions, private/local hosts, and first-party boundaries.
+   */
+  public static shouldBlockNavigationByAi(
+    targetUrl: string,
+    sourcePageUrl: string,
+    isIncognito: boolean = false
+  ): boolean {
+    if (!AdBlocker.enabled || !AdBlocker.aiEnabled || AdBlocker.aiNetShield === null) { return false; }
+    if (targetUrl.length < 10 || sourcePageUrl.length < 8) { return false; }
+    if (AdBlocker.isWhitelisted(sourcePageUrl, isIncognito)) { return false; }
+
+    if (isIncognito && AdBlocker.ephemeralCustomRules.length > 0 &&
+      AdBlockRuleEngine.isDocumentExplicitlyAllowed(AdBlocker.ephemeralCompiled, targetUrl)) {
+      return false;
+    }
+    if (AdBlockRuleEngine.isDocumentExplicitlyAllowed(AdBlocker.compiled, targetUrl)) {
+      return false;
+    }
+
+    const targetHost = AdBlockRuleEngine.extractHost(targetUrl);
+    const sourceHost = AdBlockRuleEngine.extractHost(sourcePageUrl);
+    if (targetHost.length === 0 || sourceHost.length === 0) { return false; }
+    if (AdBlocker.isPrivateOrLocalHost(targetHost)) { return false; }
+    const targetSite = AdBlockRuleEngine.extractRegistrableDomain(targetHost);
+    const sourceSite = AdBlockRuleEngine.extractRegistrableDomain(sourceHost);
+    if (targetSite.length === 0 || targetSite === sourceSite) {
+      return false;
+    }
+    return AdBlocker.aiNetShield.evaluateNavigation(targetUrl, true).blocked;
   }
 
   /**
@@ -991,15 +1054,23 @@ export class AdBlocker {
 
     // 2. Match EasyList $popup & ad network rules (ephemeral incognito rules take precedence in incognito)
     if (isIncognito && AdBlocker.ephemeralCustomRules.length > 0) {
-      if (AdBlockRuleEngine.isRequestExplicitlyAllowed(AdBlocker.ephemeralCompiled, targetUrl)) {
+      if (AdBlockRuleEngine.isPopupExplicitlyAllowed(AdBlocker.ephemeralCompiled, targetUrl, sourcePageUrl)) {
         return allow;
       }
       if (AdBlockRuleEngine.shouldBlockPopupByRules(AdBlocker.ephemeralCompiled, targetUrl, sourcePageUrl)) {
         return { blocked: true, reason: 'ad_popup' };
       }
     }
+    if (AdBlockRuleEngine.isPopupExplicitlyAllowed(AdBlocker.compiled, targetUrl, sourcePageUrl)) {
+      return allow;
+    }
     if (AdBlockRuleEngine.shouldBlockPopupByRules(AdBlocker.compiled, targetUrl, sourcePageUrl)) {
       return { blocked: true, reason: 'ad_popup' };
+    }
+
+    // 2.5 L4 AI cross-site malicious popup landing guard
+    if (AdBlocker.shouldBlockNavigationByAi(targetUrl, sourcePageUrl, isIncognito)) {
+      return { blocked: true, reason: 'ai_popup' };
     }
 
     // 3. Burst throttle (<300ms) prevents a single click from spawning multiple popups at once
@@ -1054,16 +1125,27 @@ export class AdBlocker {
     tabId: string,
     targetUrl: string,
     sourcePageUrl: string = '',
-    isIncognito: boolean = false
+    isIncognito: boolean = false,
+    allowAiRedirect: boolean = true
   ): NavBlockDecision {
     const allow: NavBlockDecision = { blocked: false, reason: '' };
     if (AdBlocker.enabled && AdBlockRuleEngine.getHttpSchemeEnd(targetUrl) >= 0) {
       if (sourcePageUrl.length > 0 && AdBlocker.isWhitelisted(sourcePageUrl, isIncognito)) { return allow; }
       const targetHost = AdBlockRuleEngine.extractHost(targetUrl);
       if (targetHost.length > 0 && AdBlocker.isSiteTemporarilyAllowed(tabId, targetHost, Date.now())) { return allow; }
+      if (isIncognito && AdBlocker.ephemeralCustomRules.length > 0 &&
+        AdBlockRuleEngine.isDocumentExplicitlyAllowed(AdBlocker.ephemeralCompiled, targetUrl)) {
+        return allow;
+      }
+      if (AdBlockRuleEngine.isDocumentExplicitlyAllowed(AdBlocker.compiled, targetUrl)) {
+        return allow;
+      }
       const docSet = (isIncognito && AdBlocker.ephemeralCustomRules.length > 0) ? AdBlocker.ephemeralCompiled : AdBlocker.compiled;
       if (AdBlockRuleEngine.shouldBlockDocumentNavigation(docSet, targetUrl)) {
         return { blocked: true, reason: 'ad_document' };
+      }
+      if (allowAiRedirect && AdBlocker.popupGuardEnabled && AdBlocker.shouldBlockNavigationByAi(targetUrl, sourcePageUrl, isIncognito)) {
+        return { blocked: true, reason: 'ai_redirect' };
       }
     }
     return allow;

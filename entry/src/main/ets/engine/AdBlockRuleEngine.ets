@@ -25,6 +25,7 @@ export interface CompiledRuleSet {
   popupRules: PopupRule[];
   popupExceptions: PopupRule[];
   documentBlockedDomains: Set<string>;
+  documentExceptionDomains: Set<string>;
   exceptionDomains: Set<string>;
   hostPathBlocks: Map<string, string[]>;
   hostPathExceptions: Map<string, string[]>;
@@ -104,6 +105,7 @@ export class AdBlockRuleEngine {
       popupRules: [],
       popupExceptions: [],
       documentBlockedDomains: new Set<string>(),
+      documentExceptionDomains: new Set<string>(),
       exceptionDomains: new Set<string>(),
       hostPathBlocks: new Map<string, string[]>(),
       hostPathExceptions: new Map<string, string[]>(),
@@ -127,6 +129,17 @@ export class AdBlockRuleEngine {
     const c4 = url.charCodeAt(4);
     if (c4 === 58 && url.charCodeAt(5) === 47 && url.charCodeAt(6) === 47) { return 7; }
     return ((c4 | 32) === 115 && url.charCodeAt(5) === 58 && url.charCodeAt(6) === 47 && url.charCodeAt(7) === 47) ? 8 : -1;
+  }
+
+  public static getHttpOrWsSchemeEnd(url: string): number {
+    const httpEnd = AdBlockRuleEngine.getHttpSchemeEnd(url);
+    if (httpEnd >= 0) { return httpEnd; }
+    if (url.length < 6 || (url.charCodeAt(0) | 32) !== 119 || (url.charCodeAt(1) | 32) !== 115) {
+      return -1;
+    }
+    const c2 = url.charCodeAt(2);
+    if (c2 === 58 && url.charCodeAt(3) === 47 && url.charCodeAt(4) === 47) { return 5; }
+    return ((c2 | 32) === 115 && url.charCodeAt(3) === 58 && url.charCodeAt(4) === 47 && url.charCodeAt(5) === 47) ? 6 : -1;
   }
 
   public static extractHttpHostEnd(lowerUrl: string, schemeEnd: number): number {
@@ -726,12 +739,16 @@ export class AdBlockRuleEngine {
         return false;
       }
 
-      // $document rules: block top-level navigation to matching ad landing domains (main-frame only)
+      // $document rules: block or explicitly allow top-level navigation to matching domains (main-frame only)
       if (hasDocument && !hasPopup) {
         if (hasDomain || hasTypeOpt || thirdParty !== 0) { return false; }
         const docDomain = AdBlockRuleEngine.extractPureAnchorDomain(preBody);
         if (docDomain.length === 0) { return false; }
-        if (!isException && target.documentBlockedDomains.size < MAX_ARKTS_BLOCKED_DOMAINS) {
+        if (isException) {
+          if (target.documentExceptionDomains.size < MAX_ARKTS_BLOCKED_DOMAINS) {
+            target.documentExceptionDomains.add(docDomain);
+          }
+        } else if (target.documentBlockedDomains.size < MAX_ARKTS_BLOCKED_DOMAINS) {
           target.documentBlockedDomains.add(docDomain);
         }
         return true;
@@ -930,6 +947,15 @@ export class AdBlockRuleEngine {
     return false;
   }
 
+  public static isDocumentExplicitlyAllowed(ruleSet: CompiledRuleSet, targetUrl: string): boolean {
+    const host = AdBlockRuleEngine.extractHost(targetUrl);
+    if (host.length === 0) { return false; }
+    if (ruleSet.documentExceptionDomains.size > 0 && AdBlockRuleEngine.findSuffixInSet(host, ruleSet.documentExceptionDomains).length > 0) {
+      return true;
+    }
+    return AdBlockRuleEngine.isRequestExplicitlyAllowed(ruleSet, targetUrl);
+  }
+
   /**
    * Pure $document rule matcher for top-level navigations (onLoadIntercept main frame).
    * Tackles click-hijack ads that set window.location.href = adUrl (no window.open, so $popup can't see it).
@@ -938,7 +964,7 @@ export class AdBlockRuleEngine {
     if (ruleSet.documentBlockedDomains.size === 0) { return false; }
     const host = AdBlockRuleEngine.extractHost(targetUrl);
     if (host.length === 0) { return false; }
-    if (ruleSet.exceptionDomains.size > 0 && AdBlockRuleEngine.findSuffixInSet(host, ruleSet.exceptionDomains).length > 0) {
+    if (AdBlockRuleEngine.isDocumentExplicitlyAllowed(ruleSet, targetUrl)) {
       return false;
     }
     return AdBlockRuleEngine.findSuffixInSet(host, ruleSet.documentBlockedDomains).length > 0;
@@ -1026,8 +1052,30 @@ export class AdBlockRuleEngine {
     return AdBlockRuleEngine.shouldBlockNetworkRequest(ruleSet, targetUrl, sourcePageUrl);
   }
 
+  public static isPopupExplicitlyAllowed(ruleSet: CompiledRuleSet, targetUrl: string, sourcePageUrl: string): boolean {
+    const schemeEnd = AdBlockRuleEngine.getHttpSchemeEnd(targetUrl);
+    if (schemeEnd < 0) { return false; }
+    const lowerUrl = targetUrl.toLowerCase();
+    const hostEnd = AdBlockRuleEngine.extractHttpHostEnd(lowerUrl, schemeEnd);
+    const targetHost = AdBlockRuleEngine.cleanHost(lowerUrl.substring(schemeEnd, hostEnd));
+    if (targetHost.length === 0) { return false; }
+    if (ruleSet.exceptionDomains.size > 0 && AdBlockRuleEngine.findSuffixInSet(targetHost, ruleSet.exceptionDomains).length > 0) {
+      return true;
+    }
+    if (ruleSet.popupExceptions.length > 0) {
+      const sourceHost = sourcePageUrl.length > 0 ? AdBlockRuleEngine.extractHost(sourcePageUrl) : '';
+      const pathAndQuery = AdBlockRuleEngine.extractPathAndQuery(lowerUrl, hostEnd);
+      for (let i = 0; i < ruleSet.popupExceptions.length; i++) {
+        if (AdBlockRuleEngine.matchesPopupRule(ruleSet.popupExceptions[i], targetHost, pathAndQuery, sourceHost)) {
+          return true;
+        }
+      }
+    }
+    return AdBlockRuleEngine.isRequestExplicitlyAllowed(ruleSet, targetUrl);
+  }
+
   public static isRequestExplicitlyAllowed(ruleSet: CompiledRuleSet, requestUrl: string): boolean {
-    const schemeEnd = AdBlockRuleEngine.getHttpSchemeEnd(requestUrl);
+    const schemeEnd = AdBlockRuleEngine.getHttpOrWsSchemeEnd(requestUrl);
     if (schemeEnd < 0) { return false; }
     const lowerUrl = requestUrl.toLowerCase();
     const hostEnd = AdBlockRuleEngine.extractHttpHostEnd(lowerUrl, schemeEnd);

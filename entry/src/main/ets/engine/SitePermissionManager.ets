@@ -278,9 +278,11 @@ export class SitePermissionManager {
   public static blockedPopupReasonLabel(reason: NavBlockReason | 'site_popup_block'): string {
     if (reason === 'site_popup_block') { return tr('此站点禁止弹窗', 'Pop-ups blocked for this site'); }
     if (reason === 'ad_popup') { return tr('广告弹窗规则拦截', 'Blocked by ad pop-up filter'); }
+    if (reason === 'ai_popup') { return tr('AI 拦截可疑弹窗', 'Blocked suspicious pop-up (AI)'); }
     if (reason === 'burst_popup') { return tr('连续爆发弹窗拦截', 'Blocked rapid pop-up burst'); }
     if (reason === 'untriggered_popup') { return tr('无用户手势脚本强弹', 'Blocked unsolicited script pop-up'); }
     if (reason === 'ad_document') { return tr('广告跳转规则拦截', 'Blocked by ad redirect filter'); }
+    if (reason === 'ai_redirect') { return tr('AI 拦截可疑跳转', 'Blocked suspicious redirect (AI)'); }
     return tr('已拦截弹窗', 'Pop-up blocked');
   }
 
@@ -727,7 +729,7 @@ export class SitePermissionManager {
 
     // 3A notice policy: only notify once per page load for non-ad-rule blocks
     // (ad_popup stays silent in address-bar badge + SiteInfoSheet list)
-    const isNonAdPopup = reason === 'untriggered_popup' || reason === 'burst_popup' || reason === 'site_popup_block';
+    const isNonAdPopup = reason === 'untriggered_popup' || reason === 'burst_popup' || reason === 'site_popup_block' || reason === 'ai_popup';
     let shouldNotifyBanner = false;
     if (isNonAdPopup && !SitePermissionManager.tabPopupNotified.has(tabId)) {
       SitePermissionManager.tabPopupNotified.add(tabId);

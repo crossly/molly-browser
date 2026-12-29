@@ -3,6 +3,19 @@
 版本编码规范：`versionCode = MAJOR * 1_000_000 + MINOR * 10_000 + PATCH * 100 + BUILD`  
 后续迭代可通过 `node scripts/bump-version.mjs [build|patch|minor|major]` 自动同步更新 `AppScope/app.json5` 与 `AppVersion.ets`。
 
+## v1.6.3 · Build 1 (`versionCode: 1060301`)
+### 新增功能与 AI 净盾重大升级
+- **L4 端侧 AI 智能去广告净盾升级至 v13（零硬编码 38 维网络特征 + 62 维 DOM 防点击劫持）**：
+  - 升级内置模型 `molly-net-v1.mollybin`（`13.0.0-distilled-medium`，`528.7 KB`，38 维特征 + `16,384 桶 × 24 维`）与 `molly-dom-v1.mollybin`（`13.0.0-distilled-compact`，`499.5 KB`，62 维 DOM 特征，双模型合计 `1.004 MB`），同步升级 `molly_ai_l4_dom.js` 修复 `<body>` 尾部透明微切片聚类盲区；
+  - 专项攻克移动端影视/动漫站隐藏跳转、点击劫持与高端口隐蔽 WebSocket（`wss://`）：在 `onWindowNew`、非用户手势脚本跨站自动重定向及第三方 WebSocket（含 HTTP/2 `Sec-Fetch-Dest: websocket`）处接入端侧 AI 守卫；
+  - 坚持零规则硬编码路线，经多轮纯数据重训使第三方 `.m3u8` `xhr` 正片流及主流跨站短链/分享页/网盘/PaaS 预览/OAuth 回调（`youtu.be`、`t.co`、`vercel.app`、`mp.weixin.qq.com` 等）全部自然低分放行，高端口劫持与隐蔽 `wss` 保持高召回拦截；
+  - 同步完善导航意图与权限门控：豁免用户主动点击、浏览器地址栏/前进/后退/历史步进及 301/302 链、首帧未提交跳转、局域网/私有 IP 与单站「始终允许弹窗与跳转」授权，并补齐 `ws://`/`wss://` 及 `@@...$popup` / `@@...$document` 例外放行规则。
+
+### 视频嗅探去重加固
+- **彻底解决视频嗅探列表出现多条同名重复资源的问题**：
+  - 分离「去重 Key（`buildDedupeKey`）」与「播放/下载 URL」：去重 Key 自动剥离易变鉴权/时间戳/缓存破除/Range 参数并归一化 `http→https`、默认端口、IPv6 及非多租户同主域深路径 CDN 边缘镜像，而播放/下载链接始终保留最新有效签名且不误合并 `?key=` 路由、多租户 CDN 或清晰度子域；
+  - 新增跨源 iframe 播放器 HLS 父子目录及同目录主从变体结构化折叠（兼容无 JS 注入的跨源播放器，按最外层主清单无副作用浅拷贝归并三层链分辨率与时长，且严格区分不同剧集、浅层片头与带差异查询参数的流）。
+
 ## v1.6.2 · Build 1 (`versionCode: 1060201`)
 ### 新增功能与兼容性升级
 - **新增「鸿蒙融合模式」User-Agent 预设（默认仍保持纯正「鸿蒙原生模式」）**：
