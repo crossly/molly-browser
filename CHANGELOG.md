@@ -4,6 +4,18 @@
 `versionCode = YYYY * 1_000_000 + MM * 10_000 + DD * 100 + MICRO`（严格递增且符合 HarmonyOS 32 位整型上限）。  
 后续迭代可通过 `node scripts/bump-version.mjs [auto|micro]` 自动同步更新 `AppScope/app.json5` 与 `AppVersion.ets`。
 
+## v2026.12.29.1 (`versionCode: 2026122901`)
+### 核心修复
+- **修复 PWA / 现代 Web 应用误报离线（如 `seek.li` 显示「当前离线，部分功能不可用」）**：
+  - 在 `entry/src/main/module.json5` 补齐 HarmonyOS 基础网络状态权限 `ohos.permission.GET_NETWORK_INFO`（系统自动授予、零弹窗），消除 ArkWeb 内核 `get default net failed, ret = 201` 权限拒绝报错，使所有网页正常读取准确的 `navigator.onLine` 与在线/离线事件。
+
+### 海外商店合规与体验升级
+- **撤回隐私政策同意升级为 GDPR 级一键清理**：撤回确认框新增默认勾选的「同时清除本地浏览记录、Cookie、缓存、站点权限与 WebDAV 凭证」，并同步上线公网 HTTPS 隐私政策（`https://crossly.github.io/molly-browser/privacy-policy.html`），补充同意后预连接/快捷图标披露、GDPR 合法性基础与数据留存期限，以及 HarmonyOS ArkWeb / EasyList 开源致谢。
+- **海外英文与港澳台彻底去大陆硬编码**：新增 `I18n.isMainlandChina()` 解耦语言与大陆区域，非大陆环境下 `Bing` 自动切换国际版 `www.bing.com`，`appgallery` 海外渠道隐藏大陆搜索引擎分组与坚果云预设；精简 `querySchemes` 至 28 个全球友好协议；修复窄屏英文隐私按钮截断并重制全新纯英文多形态商店截图与 `1500×870` 宣传横幅。
+
+### 工程命名收敛
+- **全仓去 Chrome 历史命名重构**：将 `ChromeToolbar` 重命名为 `BrowserToolbar`、`ChromeViewportMetrics` / `resolveChromeViewportMetrics` 重命名为 `BrowserViewportMetrics` / `resolveBrowserViewportMetrics`、`applyGlobalChromeUserAgent` 重命名为 `applyGlobalUserAgent`，全面收敛内部类/接口/方法命名并保持历史用户偏好 100% 兼容。
+
 ## v2026.12.29.0 (`versionCode: 2026122900`)
 ### 版本体系升级与工程规范
 - **正式迁移至 [CalVer](https://calver.org/) 版本管理规范（`YYYY.0M.0D.MICRO`）**：

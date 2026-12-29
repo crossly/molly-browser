@@ -45,7 +45,7 @@ Molly Browser uses HarmonyOS Stage Model `buildProfileFields` combined with per-
   ```
 - **What's New**:
   ```text
-  • CalVer release (v2026.12.29.0) with full English & Chinese support and clean overseas defaults (Google, international Bing, DuckDuckGo, Yahoo, global speed-dial shortcuts, Nextcloud-first WebDAV presets).
+  • CalVer release (v2026.12.29.1) with full English & Chinese support and clean overseas defaults (Google, international Bing, DuckDuckGo, Yahoo, global speed-dial shortcuts, Nextcloud-first WebDAV presets).
   • Upgraded on-device AI Privacy & Anti-Hijack Shield (v13 zero-hardcode compact INT8 models, ~1.00 MB total) with 3 sensitivity levels and instant one-tap Undo.
   • WebDAV Bookmark Sync with ETag incremental sync, conflict merging, and hardware-encrypted Asset Store credentials.
   • Enhanced GDPR/CCPA Privacy Consent withdrawal with one-tap local data & credential erasure.
