@@ -2,7 +2,7 @@
   <img src="assets/molly_icon.png" width="92" height="92" alt="Molly Browser Icon">
 </p>
 
-<h1 align="center">茉莉浏览器 · Molly</h1>
+<h1 align="center">茉莉浏览器 · Molly Browser</h1>
 
 <p align="center">
   面向 <strong>HarmonyOS NEXT / HarmonyOS 7.0</strong> 多形态设备的轻量级原生浏览器（内置端侧 AI 净盾模型，未签名约 <strong>2.9 MB</strong>）<br>

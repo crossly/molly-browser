@@ -52,8 +52,8 @@ export struct PrivacyDialog {
           Image($r('app.media.ic_molly_logo')).width(42).height(42).borderRadius(RADIUS_INPUT).objectFit(ImageFit.Cover).interpolation(ImageInterpolation.High)
           Column({ space: 2 }) {
             Text(this.t(`${AppVersion.APP_NAME_ZH}隐私保护指引`, `${AppVersion.APP_NAME_EN} Privacy Policy`))
-              .fontSize(17).fontWeight(FontWeight.Bold).fontColor(this.palette.textPrimary)
-              .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
+              .fontSize(16).fontWeight(FontWeight.Bold).fontColor(this.palette.textPrimary)
+              .maxLines(2).textOverflow({ overflow: TextOverflow.Ellipsis })
             Text(this.t(
               `纯本地运行 · 零账号收集 · ${AppVersion.DISPLAY_VERSION}`,
               `Local-first · Zero Account · v${AppVersion.VERSION_NAME}`

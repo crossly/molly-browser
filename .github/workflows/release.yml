@@ -126,7 +126,7 @@ jobs:
           SHA=$(awk '{print $1}' dist/SHA256SUMS.txt)
 
           {
-            echo "## 茉莉浏览器 · Molly ${VERSION} (\`${VCODE}\`)"
+            echo "## 茉莉浏览器 · Molly Browser ${VERSION} (\`${VCODE}\`)"
             echo ""
             echo "### 产物说明"
             echo "- 文件：\`${ASSET}\`（**Release 未签名包 / Unsigned HAP**，已开启混淆优化，不含私钥签名）"
@@ -165,7 +165,7 @@ jobs:
               EXTRA_FLAGS="--prerelease"
             fi
             gh release create "$TAG" "dist/${ASSET}" "dist/SHA256SUMS.txt" \
-              --title "Molly ${TAG}" \
+              --title "Molly Browser ${TAG}" \
               --notes-file release-notes.md \
               $EXTRA_FLAGS
           fi

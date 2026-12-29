@@ -30,7 +30,7 @@ Molly Browser uses HarmonyOS Stage Model `buildProfileFields` combined with per-
 
 ## 3. Store Listing Copy (English — Global Regions)
 
-- **App Name**: `Molly` (or `Molly Browser`)
+- **App Name**: `Molly Browser`
 - **One-line Introduction (<= 80 chars)**:
   `Light, private HarmonyOS browser with Liquid Glass UI & on-device AI shield.`
 - **Full Description**:

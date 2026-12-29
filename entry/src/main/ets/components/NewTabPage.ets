@@ -148,9 +148,10 @@ export struct NewTabPage {
             .interpolation(ImageInterpolation.High)
             .shadow({ radius: 18, color: this.palette.isDark ? '#3866B8FF' : '#2C185EA8', offsetX: 0, offsetY: 6 })
           Column({ space: 2 }) {
-            Text('Molly')
-              .fontSize(this.layout.isCompactHeight ? 26 : 34).fontWeight(FontWeight.Bold)
+            Text('Molly Browser')
+              .fontSize(this.layout.isCompactHeight ? 24 : 28).fontWeight(FontWeight.Bold)
               .fontColor(this.palette.brandTitle)
+              .maxLines(1)
             Text(this.t(`ArkWeb 内核 · ${this.engineLabel()}搜索`, `ArkWeb Engine · ${this.engineLabel()} Search`))
               .fontSize(12).fontColor(this.palette.textSecondary)
           }.alignItems(HorizontalAlign.Start)
