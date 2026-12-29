@@ -4,6 +4,11 @@
 `versionCode = YYYY * 1_000_000 + MM * 10_000 + DD * 100 + MICRO`（严格递增且符合 HarmonyOS 32 位整型上限）。  
 后续迭代可通过 `node scripts/bump-version.mjs [auto|micro]` 自动同步更新 `AppScope/app.json5` 与 `AppVersion.ets`。
 
+## v2026.12.29.2 (`versionCode: 2026122902`)
+### 海外商店品牌与包体一致性更新
+- **统一英文应用名称为 `Molly Browser`**：将 `AppScope` 与 `entry` 资源中的英文 `app_name`、`EntryAbility_label` 及 `AppVersion.APP_NAME_EN` 统一为 `Molly Browser`（中文保持 `茉莉浏览器` 不变），确保设备桌面图标名称与 Huawei AppGallery 海外商店名称 100% 一致。
+- **双渠道独立包名隔离**：`appgallery` 海外商店渠道使用独立包名 `dev.mollystudio.browser`，`default`（GitHub / 第三方渠道）保持 `dev.ricky.molly` 独立共存。
+
 ## v2026.12.29.1 (`versionCode: 2026122901`)
 ### 核心修复
 - **修复 PWA / 现代 Web 应用误报离线（如 `seek.li` 显示「当前离线，部分功能不可用」）**：

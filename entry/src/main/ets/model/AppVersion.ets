@@ -3,9 +3,9 @@
 export class AppVersion {
   public static readonly APP_NAME_EN: string = 'Molly';
   public static readonly APP_NAME_ZH: string = '茉莉浏览器';
-  public static readonly VERSION_NAME: string = '2026.12.29.1';
-  public static readonly BUILD_NUMBER: number = 1;
-  public static readonly VERSION_CODE: number = 2026122901;
+  public static readonly VERSION_NAME: string = '2026.12.29.2';
+  public static readonly BUILD_NUMBER: number = 2;
+  public static readonly VERSION_CODE: number = 2026122902;
   public static readonly UA_TOKEN: string = `Molly/${AppVersion.VERSION_NAME}`;
   public static readonly DISPLAY_VERSION: string = `v${AppVersion.VERSION_NAME} (Build ${AppVersion.VERSION_CODE})`;
 }
