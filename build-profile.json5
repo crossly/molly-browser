@@ -12,14 +12,16 @@
           "arkOptions": {
             "buildProfileFields": {
               "DISTRIBUTION_CHANNEL": "default",
-              "ENABLE_MEDIA_SNIFFER": true
+              "ENABLE_MEDIA_SNIFFER": true,
+              "APP_BUNDLE_NAME": "dev.ricky.molly"
             }
           }
         }
       },
       {
         "name": "appgallery",
-        "signingConfig": "default",
+        "signingConfig": "appgallery",
+        "bundleName": "dev.mollystudio.browser",
         "compatibleSdkVersion": "5.0.0(12)",
         "targetSdkVersion": "26.0.1",
         "runtimeOS": "HarmonyOS",
@@ -27,7 +29,8 @@
           "arkOptions": {
             "buildProfileFields": {
               "DISTRIBUTION_CHANNEL": "appgallery",
-              "ENABLE_MEDIA_SNIFFER": false
+              "ENABLE_MEDIA_SNIFFER": false,
+              "APP_BUNDLE_NAME": "dev.mollystudio.browser"
             }
           }
         }

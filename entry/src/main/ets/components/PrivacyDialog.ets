@@ -64,8 +64,8 @@ export struct PrivacyDialog {
         Scroll() {
           Column({ space: 10 }) {
             Text(this.t(
-              `欢迎使用${AppVersion.APP_NAME_ZH}（${AppVersion.APP_NAME_EN} · dev.ricky.molly）。开发者：${AppConfig.DEVELOPER_NAME}（联系邮箱：${AppConfig.CONTACT_EMAIL}）。更新日期：${AppConfig.PRIVACY_UPDATED_DATE}。请阅读以下核心说明：`,
-              `Welcome to ${AppVersion.APP_NAME_EN} (dev.ricky.molly). Developer: ${AppConfig.DEVELOPER_NAME} (Contact: ${AppConfig.CONTACT_EMAIL}). Effective & Updated: ${AppConfig.PRIVACY_UPDATED_DATE}. Please review how we protect your privacy:`
+              `欢迎使用${AppVersion.APP_NAME_ZH}（${AppVersion.APP_NAME_EN} · ${AppConfig.BUNDLE_NAME}）。开发者：${AppConfig.DEVELOPER_NAME}（联系邮箱：${AppConfig.CONTACT_EMAIL}）。更新日期：${AppConfig.PRIVACY_UPDATED_DATE}。请阅读以下核心说明：`,
+              `Welcome to ${AppVersion.APP_NAME_EN} (${AppConfig.BUNDLE_NAME}). Developer: ${AppConfig.DEVELOPER_NAME} (Contact: ${AppConfig.CONTACT_EMAIL}). Effective & Updated: ${AppConfig.PRIVACY_UPDATED_DATE}. Please review how we protect your privacy:`
             )).fontSize(12.5).lineHeight(19).fontColor(this.palette.textPrimary)
 
             this.PolicyBullet(

@@ -19,7 +19,8 @@ Molly Browser uses HarmonyOS Stage Model `buildProfileFields` combined with per-
 
 - **Developer**: `Ricky`
 - **Contact Email**: `pub2free@gmail.com`
-- **Package Name**: `dev.ricky.molly`
+- **AGC App Name / APP ID**: `Molly Browser` / `6917625785314002506` (Project: `MollyStudio`)
+- **Package Name (AppGallery Overseas)**: `dev.mollystudio.browser` (configured per-product in `build-profile.json5`; `default` GitHub/third-party edition remains `dev.ricky.molly`)
 - **Standalone Privacy Policy HTML**: `docs/privacy-policy.html` (bilingual EN/ZH; publish via GitHub Pages to `https://crossly.github.io/molly-browser/privacy-policy.html` or your own HTTPS host and enter that URL in AGC).
 - **In-App Controls**:
   - First-launch consent gate blocks all ArkWeb initialization, network requests, remote favicons, and sensors until **Agree & Continue**.
@@ -92,7 +93,15 @@ Molly Browser uses HarmonyOS Stage Model `buildProfileFields` combined with per-
 
 ## 6. Store Visual Assets
 
-- **English 50:29 Header Banner**: `assets/store_banner_50x29_en_1500x870.png` (`1500 × 870`, exact `50:29`, pure English `v2026.12.29.0` mockups, zero third-party logos)
-- **English Overseas Store Screenshots**: `assets/store-screenshots-en/` (`01_phone_liquid_glass_menu_en.png` ~ `06_foldable_settings_en.png`, covering Phone, 16:10 Wide Display, and Foldable)
-- **Chinese 50:29 Header Banner**: `assets/store_banner_50x29_1500x870.png` (`1500 × 870`, exact `50:29`)
-- **16:9 Banner**: `assets/store_banner_1280x720.png` (`1280 × 720`)
+- **App Icons (PNG, RGB)**:
+  - `assets/molly_icon_512.png` (`512 × 512` — AGC primary icon)
+  - `assets/molly_icon_216.png` (`216 × 216` — compact store icon)
+- **English Promotional Banners (Zero Chinese, Zero Third-Party Logos)**:
+  - `assets/store_banner_50x29_en_1500x870.png` (`1500 × 870`, exact `50:29` header banner)
+  - `assets/store_banner_1280x720_en.png` (`1280 × 720`, `16:9` showcase banner)
+- **English Overseas Store Screenshots (`assets/store-screenshots-en/`)**:
+  - **Phone / Wide Display (5 screenshots)**: `01_phone_liquid_glass_menu_en.png`, `02_phone_global_search_settings_en.png`, `03_phone_webdav_sync_en.png`, `04_phone_one_handed_toolbar_en.png`, `05_wide_screen_menu_en.png`
+  - **Foldable / Tablet (3 screenshots — satisfies AGC >= 3 minimum)**: `06_foldable_settings_en.png`, `07_foldable_menu_en.png`, `08_foldable_webdav_en.png`
+- **Chinese Banners (Optional / Reference)**:
+  - `assets/store_banner_50x29_1500x870.png` (`1500 × 870`, exact `50:29`)
+  - `assets/store_banner_1280x720.png` (`1280 × 720`)

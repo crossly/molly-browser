@@ -1,6 +1,7 @@
 import { notificationManager } from '@kit.NotificationKit';
 import { common, wantAgent, WantAgent } from '@kit.AbilityKit';
 import { DownloadRecord, formatBytes, formatSpeed } from './DownloadManager';
+import { AppConfig } from '../model/AppConfig';
 import { tr } from '../theme/I18n';
 
 export class DownloadNotificationService {
@@ -178,7 +179,7 @@ export class DownloadNotificationService {
       } catch (_e) {}
     };
     if (DownloadNotificationService.cachedAgent !== null) { doPublish(DownloadNotificationService.cachedAgent); return; }
-    const bundleName = DownloadNotificationService.hostContext?.abilityInfo?.bundleName || 'dev.ricky.molly';
+    const bundleName = DownloadNotificationService.hostContext?.abilityInfo?.bundleName || AppConfig.BUNDLE_NAME;
     const abilityName = DownloadNotificationService.hostContext?.abilityInfo?.name || 'EntryAbility';
     try {
       wantAgent.getWantAgent({

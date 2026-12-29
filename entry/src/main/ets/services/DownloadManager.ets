@@ -4,6 +4,7 @@ import { fileIo, fileUri, picker } from '@kit.CoreFileKit';
 import { common } from '@kit.AbilityKit';
 import { StorageService } from './StorageService';
 import { DownloadNotificationService } from './DownloadNotificationService';
+import { AppConfig } from '../model/AppConfig';
 import { tr } from '../theme/I18n';
 
 export type DownloadState = 'downloading' | 'paused' | 'completed' | 'failed' | 'canceled';
@@ -254,7 +255,7 @@ export class DownloadManager {
   public getEffectiveDownloadDir(): string { return this.systemDownloadDir.length > 0 ? this.systemDownloadDir : this.sandboxDir; }
   public getDisplayDownloadDir(): string {
     return this.systemDownloadDir.length > 0
-      ? tr('系统「下载 / dev.ricky.molly」', 'System Downloads / dev.ricky.molly')
+      ? tr(`系统「下载 / ${AppConfig.BUNDLE_NAME}」`, `System Downloads / ${AppConfig.BUNDLE_NAME}`)
       : tr('应用目录（点此授权保存至系统「下载」）', 'App folder (tap to grant System Downloads access)');
   }
 
